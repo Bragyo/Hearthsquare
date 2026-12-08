@@ -1,0 +1,5 @@
+<Bindings>
+  <Binding name="HEARTHSQUARE_TOGGLE" header="HEARTHSQUARE" category="ADDONS">
+    Hearthsquare_Toggle()
+  </Binding>
+</Bindings>

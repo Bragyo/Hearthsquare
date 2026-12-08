@@ -1,0 +1,27 @@
+# Hearthsquare Loot Data
+
+Vanilla dungeon and raid loot tables (bosses, chests, notable trash drops and drop chances) for the Loot Atlas in **Hearthsquare**. Hearthsquare works without this add-on; with it, the Atlas starts out complete.
+
+## Where the data comes from
+
+The tables are built by Hearthsquare's `tools/build-lootdata.js` from the **CMaNGOS Classic DB** (<https://github.com/cmangos/classic-db>), a community recreation of the vanilla 1.12 world. They may not match WoW: Forever exactly. Inside Hearthsquare, a drop is marked **confirmed on Forever** once you or a guildmate loots it from that boss.
+
+The dungeons that are new in WoW: Forever (The Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands, City of Dalaran) are in `ForeverLoot.lua`: their bosses and the loot players saw there. **Data from ForeverDB.net (<https://foreverdb.net>)**, taken from the ForeverDB.net Companion by Hearthsquare's `tools/import-foreverdb/import.js`. Only facts are taken (places, bosses, items, measured chances), and only rows ForeverDB marks as seen in Forever. The chances come from few kills so far.
+
+Since version 1.0.0 two more things come from the same source, both only what ForeverDB's players saw in WoW: Forever: the extra items the vanilla dungeon bosses drop there (in `ForeverLoot.lua`), and open-world facts in `ForeverWorld.lua` (where items drop, vendors and what they sell, rare spawns). **Data from ForeverDB.net (<https://foreverdb.net>).**
+
+The other five dungeons that are new in WoW: Forever (The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold, Shaper's Terrace) are in `EverlookLoot.lua`: their bosses and the items the game's own item data names for each, with no drop chances. **Game data read from EverlookDB (<https://everlookdb.com>)**, taken by Hearthsquare's `tools/import-everlook/import.js`. Only item numbers, dungeon names and boss names are taken.
+
+The add-on is load on demand: the game reads it only when Hearthsquare first needs it.
+
+## How it is built
+
+The tables are written by small scripts from the sources named above: one reads the CMaNGOS Classic DB dump and writes `LootData.lua`, the others write `ForeverLoot.lua`, `ForeverWorld.lua` and `EverlookLoot.lua`. The scripts are GPL v3 like this add-on. They are not needed to use it and are not in this folder: they come as a separate download, `Hearthsquare_LootData-<version>-source.zip`, from the place you got this add-on or from its author on request.
+
+## License
+
+This add-on is released under the **GNU General Public License v3**, the same license as the CMaNGOS Classic DB it is built from. The full text is in `LICENSE.md`. CMaNGOS contributors are listed in `CMaNGOS-AUTHORS.txt`.
+
+`ForeverLoot.lua` and `ForeverWorld.lua` come from ForeverDB.net under the GPL v3 with an attribution term (section 7(b)): whoever passes it on keeps the line `-- Data: ForeverDB.net (https://foreverdb.net)` at the top of each file and shows **Data from ForeverDB.net (https://foreverdb.net)** where credits are listed. ForeverDB's own licence text, with that term, is `ForeverDB-LICENSE.txt`; its notice is `ForeverDB-NOTICE.txt`.
+
+World of Warcraft content and materials are trademarks and copyrights of Blizzard Entertainment or its licensors (see `COPYRIGHT.md`). This add-on is free, non-commercial and not affiliated with Blizzard, CMaNGOS, ForeverDB.net or EverlookDB.

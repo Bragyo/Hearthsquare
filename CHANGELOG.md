@@ -1,0 +1,381 @@
+# Changelog
+
+## 1.0.5 (2026-12-08)
+
+### New
+- **Chess:** a new game in the Game Hall, against a guildmate, a friend or the computer. Full rules with castling, en passant and promotion, painted pieces and a list of the moves. Both players need this version.
+- **Party Deathroll:** one Deathroll for your whole party or raid on the game's own /roll. Players without Hearthsquare join by typing 1 in chat.
+- **Deathroll:** the number spins, the bar falls, a skull for the loser and a banner for the winner. The check box Game animations turns it off.
+
+### Changed
+- **Checkers:** jumping is a choice. You may make another move instead; a piece that jumps still finishes its chain. At a table with a player on an older version the old rule stays.
+- **Game Hall, How to play:** the page shows one game at a time, picked in a box at the top. The Checkers rules say that a jump is a choice.
+- **Game Hall:** the line about sealed dice shows under Deathroll only.
+- **Game Hall, Records:** a line says that games against the computer are not counted in the tiles.
+
+### Fixes
+- **Game Hall:** a player's name and the line under it were drawn too close. They no longer touch.
+
+## 1.0.4 (2026-12-07)
+
+### Changed
+- **Game Hall:** in a game against another player, some players could not move a piece. The cause is not found yet. The Game Hall now writes down what happens at a table (clicks, moves and messages, with no names, on your own computer only), so a report can show what went wrong.
+
+### Fixes
+- **Checkers:** a move that was not taken left the picked piece marked. The board is now drawn again.
+- **Hall of Legends, Dungeons:** the table only knew the bosses Hearthsquare had counted since it was installed. It now also reads the boss kills the game itself keeps for a character, so older runs show too.
+
+## 1.0.3 (2026-12-06)
+
+### Fixes
+- **Right-click menu:** the line "Hearthsquare card" also showed in the menu of a creature or a pet, and a click on it could crash the game. The line now only shows for players.
+
+## 1.0.2 (2026-12-06)
+
+### Fixes
+- **Dressing room:** with a Hearthsquare window open, a Ctrl-click on an item opened the game's dressing room behind the window, so nothing seemed to happen. The dressing room now comes to the front.
+- **Dressing room in a fight:** in a fight, a Ctrl-click on an item in a Hearthsquare window did nothing and the chat said an action had failed because of an add-on. The dressing room now opens.
+
+## 1.0.1 (2026-12-06)
+
+### Fixes
+- **Game Hall:** a move in a game between two players could fail to reach the other player, who then never got a turn. Moves are now always sent, and a lost move is sent again within seconds.
+
+## 1.0.0 (2026-12-04)
+
+The first full release. Everything since the beta is below.
+
+### Getting started
+- **The introduction:** short walks through Hearthsquare: your evening, settings, your own corner, loot, officers and the guild. Take them in any order and stop at any stop. Start them with `/hsq tutorial` or from Settings, Help.
+- **First steps on the Hub:** a small card with things to try first: say hello in guild chat, sign up for an event, fill in your page, and for officers the To do list. Each one ticks itself.
+- **Loot practice round:** try both loot windows with pretend items and pretend raiders. Nothing is sent, recorded or given. Start it from the Loot Office or the loot walk.
+- **About:** the version, the licence, the data sources and the credits on one page. `/hsq about` opens it.
+
+### New dungeons in the Loot Atlas
+- **Four new Forever dungeons, filled in:** The Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands and City of Dalaran show their bosses and the loot players saw there, with drop chances. It comes with the Hearthsquare Loot Data add-on. Data from ForeverDB.net (https://foreverdb.net).
+- **The other five new dungeons, listed:** The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold and Shaper's Terrace show their bosses and the items the game names for each. Nobody has measured drop chances there yet, so none are shown: the rows say "listed by the game". It is the game's own item data, read from EverlookDB.
+- **Where an item comes from:** an item's tooltip says where it comes from outside dungeons: a rare spawn, a vendor or a zone. The older dungeons also show the new items Forever gives their bosses, marked "new in Forever", and the drops players saw there, marked "seen in Forever". Data from ForeverDB.net (https://foreverdb.net).
+- **Dungeon and raid loot, checked boss by boss:** every table was gone over. Raid bosses that had lost their own items have them back (Zul'Gurub's priests, Razorgore, Vaelastrasz, Maexxna, Loatheb, Thaddius, the Ruins of Ahn'Qiraj), fights with several bosses show all their loot (Ring of Law, the Four Horsemen, the Twin Emperors), 15 summoned and rare bosses are new, and world drops, holiday items and random greens no longer crowd a boss's list.
+- **Loads only when needed:** the game no longer reads the Loot Data add-on at login, only when the Atlas, a search or a tooltip first asks for it.
+- **Search finds every item:** the "Every item in the game" entry is gone from the Loot Atlas: it was a list with no order and no reason to be there. Type a name in the search box instead and items from the whole game show up, wherever you are in the Atlas.
+- **Paintings for the new dungeons:** all nine Forever dungeons have their own painted picture in the Loot Atlas, on event banners and in the group finder.
+
+### Enchant quality
+- **Best, Acceptable, Weak, Missing:** Be Prepared has a new Enchants tab. It shows every enchant you wear with your guild's verdict and what the guild rates as better for that slot and your role.
+- **The guild decides:** Hearthsquare learns enchants from the gear guildmates share; nothing is typed in. Officers and Consumable Managers sort them into tiers per slot and role, and can require a slot.
+- **Readiness:** a weak or missing enchant on a required slot counts against a raider on the Readiness tab, and the member card says which slot.
+
+### Flowers
+- **Who supplied the guild:** the Treasury's new Flowers tab lists every kind of item members put into the guild bank, who gave it and how much. Gold has its own line. It is read from the guild bank's own log when a member opens the bank.
+- **You are told where your things came from:** when the guild hands you raid supplies, a bank request or a store order, a notice names who supplied it, with amounts, and who gave the materials. One button: Say thanks.
+- **Say thanks:** one click thanks every giver of that hand-out. Each of them gets a small notice and their count goes up: "Thanked 14 times" shows on the member card and the social page.
+- **Tonight's flowers:** an alert to everyone in the raid, inside Hearthsquare and never in chat, naming who supplied tonight's flasks and consumables. Officers choose: by itself when raid night begins, by hand, or off.
+- **Providers:** a new board in the Hall of Legends (this week, this month, all time; by items supplied or by thanks), and "Tonight's raid was supplied by" in the Town Hall's This week.
+- **Officers can correct the list:** add a giver, change an amount or take a line off. The officer's name and the time stay with every correction.
+- **Your choice:** switch off "Name me when I supply the guild" under Settings, Privacy and you are shown as "a guildmate" everywhere, you are on no board, and thanks still reach you. Who received what is seen by the receiver and officers unless officers open it to the guild.
+
+### Lighter and sturdier
+- **Your saved data is safe on updates:** before a new version changes how your data is kept, Hearthsquare keeps one copy of it. If the change fails, your data stays exactly as it was and you are told. `/hsq data status` shows what is saved and `/hsq data restore` puts the copy back.
+- **Nothing is dropped at login:** a loot session, a raid in progress and its Be Prepared night now wait until the game has named your guild. Before, a slow login could throw them away. A profession window that is still filling in no longer empties your recipe list, and one short roster no longer forgets your other characters.
+- **A lighter login:** the game now reads only the text of your own language. An English game no longer reads five translations it does not use.
+- **Loot sessions:** a raider could stop hearing the loot master after the loot master reloaded in the middle of sending. Short messages (item up, award, session ended) now always get through.
+- **Fair loot, checked end to end:** with several items from one boss up together, each item's winner is worked out again after every award, so a raider who just paid no longer stays first in line for the next item. An award is saved for the guild before anything changes. Answers by whisper count only from players in the group. Nobody can bid Warmarks they do not have. A locked reserve sheet for a full raid is always saved, so the reserve bonus counts. Guild loot records are checked field by field on every member's addon.
+- **Older saved data:** the Tavern, the Hall of Records, Artisan's Row and the Loot Office no longer stop on saved data from an earlier build that lacks newer fields.
+- **A save from a newer version is never written to:** if you go back to an older Hearthsquare, or an upgrade of your data fails, the session runs on a copy and your saved file stays exactly as it was. You are told, and `/hsq data status` says so too.
+- **Changing guild without a reload:** when a character leaves one guild and joins another in the same session, nothing of the first guild stays in memory: not its records, its roster, its rights or what was waiting to sync. Going back shows the first guild as it was.
+- **One raid, one recording:** a second officer can no longer start a second raid for a team whose raid is already being recorded. The War Room says who records it and offers to take the recording over; it stays the same raid, and the first recorder's addon stops by itself.
+- **A raid that could not be saved is not called saved:** ending a raid keeps it open when its end cannot be written for the guild, and says so. A boss kill that cannot be written at that moment is kept and written with the next record, and its notice says "not saved yet" until then.
+- **Gear sharing switched off means off:** your gear is no longer part of your guild profile while "Gear sharing" is off. When a member asks to keep professions private, the professions inside gear copies that others keep are dropped and never passed on.
+- **Inspecting:** if you change target before the game answers an inspection, the answer is thrown away. Before, the second player's gear could be kept under the first player's name.
+- **Loot, collect first:** when "Collect first" runs out of time with records still missing, loot does not start by itself. You are told the data is still behind and choose: collect again, or start anyway.
+- **Reserve sheets in parts:** a large sheet saved in several parts counts for the reserve bonus only when every part was saved. Before, a sheet whose second part failed gave some raiders their night and others not. Pressing Lock again saves the whole sheet.
+- **A pick by hand that costs more than the player has:** in sealed bidding the loot master's own pick still pays at least the minimum bid. Before the award the question now says so: "It costs 10 Warmarks and Lia has 3: this puts them at -7."
+- **One roll, one item:** with several items open, each of your rolls counts for one item, in the order you answered. Before, the first roll could fill two items and the second was lost. A roll made before the answer never counts, so nobody can roll first and answer only when the roll is good. Your addon sends your answer first and rolls right after.
+- **Awarded, not handed over:** when the game refuses a master-loot hand-over (also silently: full bags, too far away), the item goes on the "To hand out" list for a trade.
+- **Leaving the guild needs two looks:** a member is marked as gone only when two complete roster readings in a row lack them. One incomplete roster from the game no longer writes "left the guild".
+- **Bank readings:** a guild bank tab whose reading could not be saved is tried again the next time, and a renamed tab or a new icon is shared too.
+- **Shared bank tabs:** the Guild Master chooses which guild bank tabs the guild sees (Treasury, Contents, the Shared tabs button). Until they choose, every tab is shared as before. A tab taken out is no longer read by anybody's addon, and what was read before is hidden for everyone.
+- **Deposit Crowns:** a payment for an older deposit that has left the bank's log no longer makes a new deposit of the same amount look paid. The list of deposits to pay uses the same day and week as the caps.
+- **Event reminders:** an event moved to another time reminds again. A reminder in guild chat for "Molten Core 2" no longer counts as the one for "Molten Core".
+- **Team leaders and their events:** a team's leader can delete the events they created for their team (and only those).
+- **Weekly events keep their hour** across a change to or from summer time. With "Also in the game calendar", you are told that only the first date went into the game's calendar.
+- **Exports:** the reserves CSV can be read back in (names with a surname, item names with a comma), skipped rows are reported, and the loot CSV keeps the item ID for records without a link.
+- **A very slow login:** when the game takes minutes to name your guild, Hearthsquare keeps waiting. Before, it gave up after two minutes and a loot session, a raid in progress and its Be Prepared night did not come back.
+- **Setup, run again:** `/hsq setup` opens on what your guild has now, not on the first setup's answers. Going through it without changing anything changes nothing, a list of what will change is shown before anything does, and "Yes" for gold deposits after an earlier "No" switches them back on.
+
+### Small fixes from the first play-test
+- **Loot Atlas, a place of its own:** the Loot Atlas has its own line in the menu, right under the Loot Office, with a page that shows the dungeons for your level and your loot lists. A gold button beside the search box opens the Atlas from every page.
+- **Character page, new backdrops:** twelve paintings made for the page stand behind your character: a tavern hearth, a city gate at dusk, a forest clearing, a throne hall and more. Pick one under Edit my page, Scene. A town picture behind the character is no longer drawn too wide.
+- **Artisan's Row, real pictures:** a recipe shows the picture of what it makes, not the game's gold W. A recipe the game has no name for takes the name of its item, and a recipe the game does not know at all is left out.
+- **Be Prepared, pick from a list:** a button "Browse consumables" under My list, Keep on me and the Guild list opens a window with the consumables by kind and a search box. Click an item to add it, as many as you like. Typing an item number or shift-clicking an item still works.
+- **Be Prepared, right-click a line:** right-click a line of your list to change how many you want or to take it off. Officers do the same on the guild's list.
+- **Loot Atlas page, pictures:** every dungeon shows its painting in the list, and your loot lists have icons.
+- **Loot Atlas, every item:** the page "Every item in the game" says what it is for and how far the game is with naming the items.
+- **Be Prepared, keep on me:** a new tab for the consumables you like to carry for dungeons. Set how many of each you want, see what is in your bags and bank, and get a reminder at login, when you enter a dungeon or when something runs low. The list is yours alone.
+- **Be Prepared, your role in sight:** a box "My role" sits on every Be Prepared tab. Your list, your shopping and the enchant advice follow it.
+- **Be Prepared, shop and change:** on the Shopping tab you can change how many you want of a line or take it off your list. Members also read who sets the guild's requirements.
+- **Raid teams, roles:** officers and raid leaders set the role each member raids in, on the Raid teams tab under "Roles".
+- **Character page, your own light:** in "Edit my page" you choose how bright the backdrop is, the color of the light, and how large your character stands and which way it faces. Visitors see your page the way you set it.
+- **Loot windows in front:** the loot window opened behind the main window and could not be clicked forward. It now opens in front and stays there.
+- **Loot Charter, fully yours:** when you customize the loot rules you can now name them, click any rule to change what it is about and how the item is handed out, set the reserve bonus, say who gets banked items, and add a rule anywhere in the order. Members without the right to run loot are told who can change the rules.
+- **Invite invites:** the Invite buttons (Friends' Hall, member card, character page, roster, group finder, Officers' Quarters) send the invite at once. They no longer only type the command into the chat box.
+- **Right-click a name:** in any list, right-click a player for a small menu: Whisper, Invite to group, See their page, Member card, Add friend. Shift-click whispers.
+- **Loot Atlas, dungeons only for now:** the classic raids are not in WoW: Forever, so the Atlas no longer lists them. The outdoor world bosses and the open world are out as well; they will come back in a place of their own. An item's tooltip still says where it comes from.
+- **Welcome, step 2:** the list of what you share no longer overlaps, and the window is taller.
+- **Smaller things:** the end card of a walk no longer writes over its minutes. The Game Hall's rules are shown in full. A long guild name stays inside its row in the Friends list. A member's card no longer says "Member since" the day Hearthsquare was installed.
+- **Artisan's Row, Cooldowns:** recipes of one crafter that share a cooldown (ten Transmutes) are one row, "Transmute: Arcanite and 9 more", with the full list on hover.
+- **Hall of Records:** the side panel of a picked member also shows raid attendance and the last three items they won.
+- **Loot Atlas:** "New list" and "Rename" use the Atlas's own dialog, one at a time, not the game's pop-up.
+- **Loot session:** a row with a suggested winner says why on hover.
+- **Character page:** the header no longer reads "Warrior (Warrior)" when no spec is known.
+- **Treasury, Request an item:** an empty slot instead of a red question mark before an item is picked. **Town:** a wider "More places" list.
+- A faster start: about 200 translations per language that no page used any more are gone.
+- **Guild families:** the hidden family channel is now kept out of the chat windows on this client too.
+- **Bounty Board:** no more error on every mouse-over inside a dungeon or raid (the game hides who is under the mouse there; the board's tooltip line now stays quiet).
+
+### Easier to read
+- **Search opens the setting itself:** picking a setting in the title bar search opens Settings scrolled to that setting and marks it for a moment.
+- **Text size (Settings, Appearance):** Small, Normal or Large text for the whole addon, in every theme. It changes at once; a `/reload` afterwards lets every page fit the new size. The window scale in Settings, General still sizes the whole window.
+
+### Find anything
+- **Search Hearthsquare:** one box in the title bar finds members, pages and tabs, settings, items and help while you type. Arrow keys and Enter work. `/hsq find <words>` does the same.
+- **Roster, Group alts:** one row per player. The main's row shows "+2", the best level and item level, and "On <alt>" when only an alt is online; unfold it to see the alts.
+- **Alt claims:** officers confirm or refuse who is whose alt, in the Officers' Quarters To do list or with "Set main" on a member card. A claim that is not confirmed is marked and never folded.
+- **Event reminders:** a note 30 minutes (or 15 or 60) and 5 minutes before an event you signed up for, and "starts in 25 minutes" on the Hub. Event managers can let Hearthsquare post one reminder line to guild chat (off by default).
+
+### You choose what runs
+- **Features (in the left menu, by Settings):** a switch for each feature and four profiles: Everything (the default), Balanced, Raid night only and Minimal.
+- **Off means off:** a feature you switch off handles no game events, sends and answers no messages and runs no timers. Its page says it is off, with a button to turn it back on. Nothing needs a reload.
+- **The cost of each feature:** messages and time used in the last minute, beside every switch.
+- **Always on:** the roster, rights, settings and the guild's records, so your guild's data stays whole. Loot can be switched off only after a warning.
+
+### The guild's week
+- **Town Hall, This week:** the week's boss kills, loot, who joined and who left, top contributors and what is coming. Step back up to eight weeks.
+- **Post the summary to guild chat:** for members who may post news or manage events. It shows the lines first and asks.
+- **What's new:** after an update, a short page of what changed. Always in Settings, Help, and by `/hsq news`.
+- **Tab rows fit:** a row of many tabs now shrinks to the window instead of running off its edge.
+
+### Raid night
+- **War Room, Readiness:** one look before a raid. Every raider who signed up, with item level, missing enchants, Be Prepared state, attendance and one verdict: Ready, Almost, Not ready or No data. Not ready comes first. Members who keep gear or supplies private show as private, never guessed.
+- **Post who is not ready:** raid leaders and officers can post the names and what is missing to raid chat (guild chat outside a raid). It shows the exact lines first and asks, and works at most once a minute.
+- **Loot session, Time to answer:** the loot master can set 30, 60, 90 or 120 seconds (off by default). Every raider sees a countdown bar on the item. When the time is up the item stops taking answers; nothing is given out by itself.
+- **Skip and Give more time:** the loot master can close answers for an item at once, or open it again. Once an item is closed the loot master sees who did not answer.
+
+### Small additions (professions and titles)
+- **Hall of Records, Census:** point at a profession to see the highest skill, who holds it and the members with their skill. Only members who share their professions are counted.
+- **Titles in tooltips:** a guildmate's Hall of Legends title shows as one line on their game tooltip (Settings, General).
+- **Recipes nobody knows:** item tooltips and Artisan's Row say "Nobody in the guild knows this yet" when no guildmate has learned a recipe, only where the guild's profession data is there (Settings, Loot).
+
+### Chat, rebuilt
+- **Tavern, Guild chat:** a black chat panel with green words, as guild chat should look. Lines read like chat, not like a table, and long messages wrap in full.
+- **Bigger or smaller words:** the A+ and A- buttons change the text size of every chat view, in five steps.
+- **Names in class colors,** with a crown by the Guild Master and a star by officers. Click a name for Whisper, Invite or the member card.
+- **Item links work:** quality color, the tooltip when you point, a click as in the game's chat. Shift-click an item to put its link in your message.
+- **Day lines and "New since you last looked":** you see at once where you stopped reading. A line that says your name gets a soft band.
+- **Pop out:** the chat in its own window that you can move and resize. It stays open when Hearthsquare is closed and comes back after a reload.
+- **Officer chat and Family chat** use the same view, each in its own color.
+
+### You choose when guild data arrives
+- **Settings, Guild data:** Automatic (as before), Light (nothing heavy in combat, in a dungeon or raid, or in the first minute after login) or Manual (only when you press Collect now).
+- **Collect now** on the Hub, with when data last came in and a bar while it works.
+- **Always live, whatever you choose:** loot sessions and answers, ready checks, raid night, game invites, and new records as they happen (an award, Warmarks, a sign-up).
+- **Fair loot stays fair:** before a loot session the loot records are read in by themselves, and a loot master whose data is behind is told so first.
+- **Numbers to decide by:** Settings, Storage shows the messages per minute and the time Hearthsquare used in the last minute. Heavy work is cut into small slices so a slow computer does not stall.
+
+### Seven looks
+- **Settings, Appearance, Theme:** choose the look of the whole addon. It applies after a reload, and a small card shows the look before you switch.
+- **Hearthsquare:** leather and parchment, as before.
+- **Modern:** dark slate, flat and clean, one teal accent, no ornaments.
+- **Plain dark:** the same clean shapes in warm greys with the Hearthsquare gold.
+- **Moonwood:** indigo wood, silver trim and a pale silver page.
+- **Iron and brass:** forged iron, brass trim and a limestone page.
+- **Warcamp:** dark hide, rust-red iron and bone.
+- **Arcane library:** midnight blue, white marble and silver.
+- Every look keeps the same layout and shapes, and every text is checked for contrast on its background. Your guild's tabard colors still work on top of any look.
+
+### The page helper
+- **A question mark on every page:** the gold question mark at the top right of each page, and in the title bar of the Loot Atlas, the loot window, the game window and the character page, says what the page is for, three things you can do there and a tip.
+- **Tutorial:** the helper's Tutorial button walks through the page's real controls one by one, with the control lit and a short line beside it. It never presses anything for you, and it picks up where you stopped.
+- **Every page and tab has its own help** (78 in all), in all five languages. "All help" lists them with a tick on the tutorials you finished.
+- **A gentle start:** one hint the first time, then a small gold dot on pages you have not read. Settings, Help turns the dots off or resets the tutorials. `/hsq help` opens the help for the page in view.
+
+### Small additions
+- **Loot Atlas:** a tick "Only what I can use" hides armor and weapons your class cannot equip. It is remembered per character.
+- **Be Prepared, My list:** a green mark on lines the guild supplies for you, with how many per raid night.
+- **Hall of Legends, Boards:** a "Most prepared" board.
+- **Member card:** it has the question mark and its own tutorial now.
+
+### Easier to understand
+- **Words explain themselves:** point at Warmarks, Crowns, Kudos or a Presence word (Stalwart, Regular, Wanderer) on a tile or a column head and one sentence says what it is.
+- **Dark buttons say why:** every button you cannot press yet tells you the reason when you point at it.
+- **The left menu** shows a short line under each hall's name when the window is wide.
+- **Your own row** carries a gold line and "(You)" on the boards of the Hall of Legends.
+- **Plainer labels:** "Painted town" and "Choose cards" on Town Square, "See my page" in Friends' Hall, "1. Your role" and "2. Your answer" on events, "Away for a while...", "Whose list" on Be Prepared, "Did not pass" for trials.
+- **Raid teams:** a tick "Everyone in the guild" in place of an empty list that silently meant everyone.
+- **Be Prepared:** one line says what Required, Recommended and Optional mean.
+- **Watchtower:** the first line says who can see where you are, with a link to the privacy settings.
+- **Ranks and Rights:** a gold bar shows when ticks are not saved yet.
+- **Officers' Quarters:** every button says what it will do, and declining a bank request or paying out Crowns asks first.
+- **Storage:** each clear button says whether it clears only on this computer.
+
+### Clearer pages
+- **Tavern, Who's around:** members in groups by what they are doing, with Whisper, Invite and one button to ask who wants to group.
+- **Game Hall:** Play says who can play; buttons you cannot use yet are hidden.
+- **The Hub:** the two columns balance, and the Next raid card takes your answer on the spot.
+- **Loot Atlas:** a banner strip, short list lines, dungeon facts, a plain "No recorded loot" and a dimmed page behind the window.
+- **War Room, Events:** a month view, role icons, and the banner carries the title and date.
+- **Be Prepared:** plainer words, sketches on empty tabs, and a member picker in place of typed names (also in the officers' Bulk Actions).
+- **Character page:** the painted class figure in a gold frame when the live model cannot be shown, and a button to loot and attendance.
+- **Friends' Hall:** pictures of people, folded kudos, and a clearer People I've Met.
+- **Watchtower:** Whisper and Invite wake up when you pick someone; "Mobile app" is its own line, not a place; Roll call counts who is in a dungeon or raid and who is in a city.
+- **Hall of Legends:** cards scroll whole; dungeons have short names under their pictures; Gear lists everyone, says when ranks are tied and shows the guild's standouts; My legend shows the next three titles within reach.
+- **Officers' Quarters:** item icons on disputes and store orders; a trial can end with "Did not pass" or get "Extend one week", and its details show attendance, loot, kudos and the sponsor's note.
+- **Ranks and Rights:** clearer tick boxes, a tooltip on every tile and one line that says how rights work.
+- **Town Hall:** towns in whole rows with facts about each (landmarks, who is there now); ranks as low cards with names; a guild log that says who invited whom and folds repeated actions into one line; a "Good to know" card and copyable links on Guild info.
+
+### New art
+- **Hearthsquare has its own crest:** a gold house with a hearth fire in its doorway on a crimson medallion, in the title bar and as the addon's icon.
+- **Three more painted towns:** Booty Bay, Gadgetzan and Everlook.
+- **Painted banners** at the top of the Tavern, the Game Hall, the Watchtower and the Hall of Legends.
+- **Events that are not a raid get a picture too:** guild meetings, PvP nights and social events. The Loot Atlas has pictures for "My loot lists" and "Every item".
+- **Checkers is painted:** a wooden board and carved ivory and crimson pieces, with a gold crown on kings.
+
+### Fixes after the first play-test
+- **Item names always arrive:** loot lists, the loot window, the Hub and the Loot Office show an item's real name as soon as the game has it, and say "Unknown item" when the game does not know it.
+- **Your loot answer shows at once:** the button you chose turns gold, the row says what you answered, and you can still change it. Items the loot council decides say that no roll is needed.
+
+### Full names
+- **Every character is known by first name and surname** ("Neo Andersons"), everywhere: roster, raids, loot, Warmarks, Crowns, pages and People I've Met. Before, only the first name was kept, so two guildmates who share a first name were treated as one person.
+- Typing a name accepts the full name, or the first name alone when only one member has it.
+
+### The Hub
+- **The home page opens on the Hub:** eleven cards (next raid, who's around, news, your week, loot, professions, groups, legends, Be Prepared, games, officer desk), big ones on the left and small ones on the right, each with a button into its section.
+- **Change cards:** choose which cards you see and in what order, or take a set for your role (Raider, Crafter, Officer, Everything).
+- **Hub or Town:** a switch in the top right corner flips between the Hub and your guild's town. Your choice is remembered.
+
+### Be Prepared (War Room)
+- **Your raid checklist:** flasks, elixirs, potions, food and more for your class and role, each Required, Recommended or Optional, ticked from your bags and bank. Default lists and 18 boss presets ship as a starting point.
+- **Three layers:** the addon's defaults, the guild's list (officers and Consumable Managers edit it; what they mark Required is locked) and your own extras.
+- **Shopping list:** what you still miss, the materials, and who in the guild can craft it.
+- **Reminders:** a small card with a sound at a ready check when something Required is missing, a line at the pull, a warning before a flask, elixir or food runs out, and a notice on raid day for consumables left in your bank. Each can be switched off.
+- **Records and streaks:** who came prepared is noted per raid night. Everyone sees streaks ("Most prepared"); officers and managers see the detail, and you decide who else may see yours. Only Required items break a streak; anyone who could not be checked is unknown, never unprepared.
+- **Consumable Manager:** a supply plan (who the guild supplies with what), hand-out by trade (the items go into the trade window, you click Trade), delivery records, and guild stock with low-stock warnings.
+- A new right "Manage raid supplies" and a new privacy switch "Share my raid supplies" (counts of checklist items only, never your whole bags).
+
+### People I've Met
+- **Online at a glance:** a green dot, level and zone for anyone in the book who is a guildmate or on your friends list, and an "Online now" filter.
+- **Add friend** and **Check** buttons on a person's card (Check asks the game whether that player is online).
+
+### Town Square
+- **Flags on the buildings:** the black box at the top is gone. A building flies a small flag when it has something for you: guildmates online, unread news, the next raid (it pulses in the last hour), open reserves, loot you won, contracts, groups, a cooldown that is ready, a filled store order, a title that changed hands, a game invite or your turn, and things waiting for an officer. The signpost counts places with news. Can be switched off in Settings.
+- **Plaques say what they open** ("Loot Office", "War Room"); the building's own name is in the tooltip. Building names are written out properly.
+
+### Hover card
+- **Point at a guildmate in any list** to see a card: class, level, rank, where they are, item level, attendance, Warmarks, time in the guild, titles, professions, and your own note.
+- **You and them:** items they want that are on your lists, what they plan today, what they can craft for you, the group they are in, the dungeon quests you share, and where you met.
+- A mark and a line from the guild store show beside and under their name. What a member keeps private stays off the card. Can be switched off in Settings.
+
+### Dungeon quests
+- **Quests tab in every dungeon of the Loot Atlas:** the quests the guild knows there, who is on each, how far they are and who is ready to hand in. "Look for a group" opens the group finder.
+- Guildmates share their dungeon quests only if they allow it (a new privacy switch). The Watchtower roll call says who is out in a group and where.
+
+### Hall of Legends
+- **Seven tabs:** Legends, Boards, Dungeons, Gear, PvP, Reputation and My legend, with one period switch for all.
+- **Lately:** who took which title from whom, and how long each title has been held.
+- **Dungeons:** a ledger of every dungeon and raid against every member, counted by each member's own Hearthsquare from this version on.
+- **Gear and PvP boards**, a **Reputation** board (shared only if a member allows it), and **Head to head**: compare yourself with any guildmate.
+
+### Artisan's Row
+- **Find a crafter by what you need:** type part of an item or recipe name; each answer lists its crafters, online first, with skill, cooldown and materials. Post an order or whisper from there.
+- Professions show how many of the game's recipes the guild covers. Item tooltips say which guildmates can craft the item.
+
+### Crowns
+- **A set amount for every activity:** officers no longer type an amount. They pick a member and an activity (event attended, hosting an event, leading a group, mentoring, helping the guild, donating materials, recruiting, writing a guide, winning a contest) and the guild's list sets the Crowns. One activity pays the same member at most three times a week.
+- **The Guild Master sets the list:** Treasury, Economy shows what every activity pays: raid nights, Loot Atlas finds, gold deposits, contracts, crafting orders and the awards by hand. The Guild Master clicks a line to change its number; nobody else can. Every member's addon works out the Crowns itself, so a record that claims more pays no more: a contract pays only its helpers, deposits stay under the caps, and a free amount counts only from the Guild Master.
+- **Corrections stay:** a correction by the Guild Master keeps counting when the guild gets a new Guild Master.
+- **A paid job stays paid:** every member's addon works out what a contract or crafting order pays from the job itself: the helpers its poster confirmed, the guild's amount and the bounty set aside. The poster cannot cancel a job after it was paid, and a job cancelled first is never paid.
+- **Crowns earn themselves:** raid nights (standby included), Loot Atlas finds and three first steps pay from the guild's own records, within weekly limits. Officers can still award by hand and change the numbers.
+- **The Treasury explains it:** how to earn, your week so far, what you earned and spent lately, and standings.
+- **Cosmetics in the store:** a page frame, a mark beside your name and a line under it. They are yours the moment you buy them and you choose them in the page editor.
+- Raids and finds from before 30 November 2026 pay nothing, so the update does not pay out a guild's whole history at once.
+
+### People I've Met
+- **A private book in Friends' Hall** of the players you group and trade with: where you met, the dungeons and raids you ran together, your own note and a star. A line from it shows in the player's tooltip.
+- It stays on your computer and is never sent. Whispers are only counted, never read. You can forget one person or everyone, or switch it off under Privacy.
+
+### Game Hall
+- **Deathroll and Checkers** against a guildmate or friend, with invites, a game window, records per opponent and a How to play tab.
+- The dice are sealed by both players before a game starts, so neither can change a roll. Games are free: nothing is staked.
+
+### Pop-ups in the new look
+- **Loot session window:** an Items card and an answers table with class icons, the suggested winner marked, and columns only for what the item uses. Giving an item by hand is now: pick the player, press Give, confirm.
+- **Raider's pop-up:** one small card per item with large answer buttons. **Member card:** cards for About, Notes, Officer tools, Gear and Recent loot.
+
+### Wording
+- A pass over every page's text: plurals read right at one ("1 Crown", "1 item"), headings are capitalised the same way everywhere, and the "Lvl" column is "Level".
+
+### Fair loot
+- **Balanced prices:** each raid team's price level is worked out from its own last raids, so that what a raid earns in a night is about what its loot costs. Winning moves you down the line; waiting moves you back up. An officer confirms a new level with one click, or the team can set it to automatic.
+- **Daily fade:** the weekly fade is taken a little each day, so no raid night counts for more than another. Changed settings only apply forward.
+- **Sealed bids:** bids go to the loot master alone and are shown to everyone once the item is awarded. Minimum bid of half the item's price; nobody can bid more than they have.
+- **Options:** one Warmarks item a night, off spec at 25% or 50% of the price, +1 counts per raid, week or season.
+- **Reserve bonus** counts each raid once, and only raids you were in.
+- **How it works:** a new Loot Office tab with your Warmarks, your place in line, this week's prices, the rules in order and recent awards. The raider pop-up shows the price before you answer.
+
+### Loot Atlas
+- **Every item once:** an item that several bosses drop is listed one time and says so ("3 bosses - up to 2% chance", "Also: Hamhock, Bazil Thredd"). Hovering an item lists every boss and dungeon that drops it. Item counts are now true counts.
+- **Tabs in every dungeon:** Gear, Recipes, Other and Everything, each with its count. Gear opens first; recipes and world drops no longer bury the boss loot.
+- **Boss headings:** "All bosses" is grouped under a heading per boss, in the order you meet them, best chance first.
+- **Your own loot lists:** make named lists for your character ("Pre-raid set", "Molten Core") beside the Wishlist, up to 20 lists of 60 items. An "Add to" picker in the Atlas chooses the list. "My loot lists" in the Atlas shows a list grouped by dungeon, ticks what you have collected, and can rename, delete, share as a code, load a code, or make a list your Wishlist.
+- Your own lists are private; the Wishlist stays the one list the guild sees. Adventurers' Gate can show any of your lists, and a library list can be saved as your own.
+- **The nine new WoW: Forever dungeons are listed** (Hall of Thanes to Shaper's Terrace) with their levels and zones, marked "new in Forever". Their bosses and loot fill in as your guild runs them: no open source has that loot yet.
+- **World bosses** (Azuregos, Lord Kazzak and the four Emerald Dragons) are a place in the Atlas with their loot (Loot Data add-on).
+- The banner title reads on the painting, and "1 item" is no longer "1 items".
+
+### Settings, Ranks & Rights and Storage
+- All three pages rebuilt in the new look: settings by category with search, the rights grid with headings and an unsaved-changes note, and storage with a bar per section.
+
+### New pages
+- **Loot Office, War Room and Treasury rebuilt** with cards, stat tiles, item pictures and labelled boxes. The War Room shows role meters and a sign-up table with class icons; the Treasury has a gold-over-time chart and a proper form for adding store rewards; the loot master's desk scrolls.
+- **Tavern:** "Who's around" fits any guild size and scrolls.
+- Tabs fit their words in every language, the picked row stays marked, and thin lines no longer vanish at some UI scales.
+
+### Raid night
+- **Undo award**, **re-roll the tie**, **change your answer**, and a loot session that survives a reload. Ending a session closes everyone's pop-ups.
+- Ties on Warmarks go to the roll. A second copy of an item on a corpse is added by itself. Whisper answers `1` and `2` work.
+- Team leaders can end their raids. A raid, a Crown payout or a bank deposit can only be paid once.
+- **Alts link by account:** your characters on one account become main and alts by themselves.
+
+### Fixed
+- Warmarks standings broke after each award. Profession lookups got no answer. The New event form closed while typing. A charter being customised was thrown away. The loot master tab didn't scroll. The tutorial opened off screen.
+- A profession with no name could appear in Artisan's Row and the census (read from a profession window that was still opening). It is no longer saved, and old ones are removed at login.
+- Character page: tile labels were cut off ("Achieve..."), and a member with many titles got a wall of text. Labels now fit, and the Titles line names three and counts the rest.
+- Loot Atlas: a grey box sat on top of a dungeon's painting.
+
+## 1.0.0-beta (2026-11-29)
+
+First public beta. Everything planned for 1.0 is in.
+
+### New look
+- **Hearthsquare look:** dark tooled leather and gold window frames, a gold-icon menu with a crimson highlight, clean parchment pages with Morpheus headings and gold rules, crimson, stone and parchment buttons, leather pop-ups and toasts.
+- **Readable everywhere:** text on parchment uses dark ink colors, and text on leather keeps the game's light fonts.
+- **Plain look still available:** Settings > Hearthsquare look (or Lite mode set to *Always on*) switches back to the game's standard windows.
+- **Painted town maps:** Town Square shows your guild's town (20 towns plus the Friends Hearth) as an illustrated map. Buildings get gold markers with parchment plaques, sections the town has no building for get a signpost, and the Base Builder works on the painted map.
+- **Painted dungeon and raid plates** head the Loot Atlas and the War Room's event banners. Empty lists show small ink sketches.
+- 48 new gold icons for sections, roles and actions.
+
+### Loot
+- **Loot Atlas** (`/hsq atlas`): every vanilla dungeon and raid, boss by boss, with item pictures, drop chances, slot, armor and quality filters, a search of every item in the game, and painted headers.
+- **Hearthsquare Loot Data** (a separate, optional GPL download): full loot tables from the CMaNGOS Classic DB. A drop turns green ("confirmed on Forever") once someone in your guild loots it, and drops Forever has that vanilla didn't are added automatically.
+- **Drop info everywhere:** loot sessions, the raider's loot pop-up, the reserve sheet and wishlists show where each item drops, its chance, and whether it's confirmed.
+- **Pick from the Atlas:** reserves, hard reserves, wishlists and Today's Plans can all choose from the Loot Atlas.
+
+### Guild families
+- The Guild Master chooses what the family shares: chat, raids and calendar, points (Warmarks, Crowns or both) and the town.
+- Shared Warmarks count in loot decisions for raiders from other guilds in the family. A combined family standings list is in Town Hall > Family.
+- One shared town: one guild hosts it, and the others follow it (same faction or neutral).
+
+### Fixes
+- **Shift-clicking items into Hearthsquare's boxes now works on WoW: Forever.** The game routes links through a newer function.
+- File paths in the TOC use forward slashes, so the addon also loads on macOS.
+- Checked against Forever's own UI source with the new WoW tools. Memory use and rolls use the client's own functions.

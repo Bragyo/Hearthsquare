@@ -1,0 +1,133 @@
+# Builds a release and publishes it: both zips to CurseForge, and to the GitHub release.
+#
+# It runs by itself when a version tag (v1.0.4) is pushed. It can also be started by
+# hand (Actions, Release, "Run workflow"):
+#   dry-run      builds the zips and shows what would be sent. Sends nothing.
+#   check-token  asks CurseForge whether the saved token works. Sends no file.
+#   publish      the real thing, for the version the toc files carry on the main branch.
+#
+# The CurseForge token is the repository secret CF_API_TOKEN (Settings, Secrets and
+# variables, Actions). Only the owner of the CurseForge account makes and saves it.
+#
+# This file is written by the release export; edit it at its source, not here.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to do"
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - check-token
+          - publish
+      only:
+        description: "Which CurseForge project (publish only)"
+        type: choice
+        default: both
+        options:
+          - both
+          - main
+          - lootdata
+      since:
+        description: "Main project's text covers every version newer than this one (empty: the newest only)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      MODE: ${{ github.event_name == 'push' && 'publish' || inputs.mode }}
+      ONLY: ${{ github.event_name == 'push' && 'both' || inputs.only }}
+      SINCE: ${{ github.event_name == 'push' && '' || inputs.since }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Version and tag
+        run: |
+          VERSION=$(grep -m1 '^## Version:' addon/Hearthsquare/Hearthsquare.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+          echo "Version $VERSION, mode $MODE"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v$VERSION" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the toc's version $VERSION."
+            exit 1
+          fi
+          if [ -n "$SINCE" ] && ! echo "$SINCE" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "since must be a version such as 1.0.1"
+            exit 1
+          fi
+
+      - name: Build the zips
+        run: |
+          node tools/package.js release
+          node tools/package.js verify
+
+      - name: Show what would be sent
+        run: |
+          ARGS="--dry-run"
+          if [ "$ONLY" != "both" ]; then ARGS="$ARGS --only $ONLY"; fi
+          if [ -n "$SINCE" ]; then ARGS="$ARGS --since $SINCE"; fi
+          node tools/publish-curseforge.js $ARGS
+
+      - name: Check the CurseForge token
+        if: env.MODE == 'check-token'
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: node tools/publish-curseforge.js --check
+
+      - name: The tag must exist
+        if: env.MODE == 'publish'
+        run: git ls-remote --exit-code --tags origin "refs/tags/$TAG"
+
+      - name: Upload to CurseForge
+        if: env.MODE == 'publish'
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: |
+          ARGS=""
+          if [ "$ONLY" != "both" ]; then ARGS="$ARGS --only $ONLY"; fi
+          if [ -n "$SINCE" ]; then ARGS="$ARGS --since $SINCE"; fi
+          node tools/publish-curseforge.js $ARGS
+
+      - name: GitHub release
+        if: env.MODE == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/store-changelog.js $SINCE > /dev/null
+          {
+            echo "## Install"
+            echo
+            echo "Hearthsquare is a guild addon for WoW: Forever. Get it on CurseForge: https://www.curseforge.com/wow/addons/hearthsquare"
+            echo
+            echo 'Or unzip the files attached below into `Interface\AddOns` of your game folder. Hearthsquare Loot Data is an extra for the Loot Atlas and needs Hearthsquare.'
+            echo
+            cat "dist/curseforge-changelog-$VERSION.md"
+          } > notes.md
+          MAIN="dist/Hearthsquare-$VERSION.zip"
+          DATA="dist/Hearthsquare_LootData-$VERSION.zip"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            # a release (or a draft) for this tag is there already: put the zips in and publish it
+            gh release upload "$TAG" "$MAIN" "$DATA" --clobber
+            gh release edit "$TAG" --draft=false
+          else
+            gh release create "$TAG" "$MAIN" "$DATA" --title "Hearthsquare $VERSION" --notes-file notes.md --verify-tag
+          fi

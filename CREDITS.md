@@ -1,0 +1,42 @@
+# Credits
+
+## Licence
+Hearthsquare is free software under the **GNU General Public License v3** (`LICENSE.md`). The separate Hearthsquare Loot Data add-on is under the same licence and carries its own notices. The name "Hearthsquare" is not part of the licence: a changed version must use another name.
+
+## Code
+All of Hearthsquare's code is original, written for this project. It uses **no third-party libraries**: messaging, compression handling, serialization, Base64 and SHA-256 are Hearthsquare's own (SHA-256 written from the published standard, FIPS 180-4).
+
+## Sound and the game's own pictures
+Sounds, item and spell icons and a few standard window pieces are World of Warcraft's own, referenced from the game while it runs (by file path, file ID or atlas name). None of them is copied or bundled. Hearthsquare's own art is listed under "Art" below.
+
+## Data
+In Hearthsquare itself, item, map, recipe and calendar facts come from the game while it runs, and its item list was read from the game by Hearthsquare's own scan. Town landmark positions were measured in game (Darkshire) or estimated by hand. Loot tables and what players saw in WoW: Forever are in the separate Hearthsquare Loot Data add-on; its three sources are named below. Nothing was taken from any other website or add-on.
+
+## Development tools (not shipped)
+- Lua 5.1 (LuaBinaries) and luacheck, for offline checks and tests.
+- luaparse (Node.js), for syntax checks.
+
+## Translations
+German, French, Spanish, Russian and Brazilian Portuguese: first translations by the developer. Corrections from native speakers are welcome.
+
+## Loot tables: CMaNGOS Classic DB
+The separate **Hearthsquare Loot Data** add-on is built from the [CMaNGOS Classic DB](https://github.com/cmangos/classic-db) (GPL v3) by `tools/build-lootdata.js`. That add-on is released under the GPL v3 and carries the CMaNGOS license, copyright notice and author list. World of Warcraft content is (c) Blizzard Entertainment. The data is used non-commercially: no paid rewards programs for the data add-on.
+
+## What players saw in WoW: Forever: ForeverDB.net
+**Data from ForeverDB.net (https://foreverdb.net).** Three things come from the ForeverDB.net Companion (version 0.86.0, GPL v3 with an attribution term), all in the Hearthsquare Loot Data add-on:
+- the bosses and the loot of the four dungeons that are new in WoW: Forever (`ForeverLoot.lua`, written by `tools/import-foreverdb/import.js`);
+- the items the bosses of the older dungeons and raids drop in Forever (the same file);
+- open-world facts: where items drop, vendors and what they sell, rare spawns (`ForeverWorld.lua`, written by `tools/import-foreverdb/world.js`).
+
+Only facts ForeverDB marks as seen in Forever are taken; none of its code, guides, routes, scores or lists. ForeverDB's licence and notice ship beside the files as `ForeverDB-LICENSE.txt` and `ForeverDB-NOTICE.txt`.
+
+## The game's own item data: EverlookDB
+**Game data read from EverlookDB (https://everlookdb.com).** For the dungeons that are new in WoW: Forever, the Loot Atlas lists the bosses and the items the game's own item data names for them (`EverlookLoot.lua` in the Hearthsquare Loot Data add-on, written by `tools/import-everlook/import.js`). Only item numbers, dungeon names and boss names are taken: no drop chances, no positions, nothing players uploaded and nothing from the projects EverlookDB builds on. World of Warcraft content is (c) Blizzard Entertainment.
+
+## Art
+All of Hearthsquare's art is original and was made for it: the window kit, the icons, the town maps, the dungeon and raid plates, and the sketches.
+- **Art direction and reference library:** the creative director.
+- **Generated with:** Higgsfield (GPT Image 2.6), working from that direction. Prompts never name Blizzard, the game or any artist.
+- **Town maps:** cleaned versions of the reference library's cartographer plates, with the titles and faction emblems removed.
+- **Third-party screenshots:** the library's screenshots from other websites were used only to check accuracy by eye. None were fed into the image model, and none ship.
+- **From the game:** a few standard UI pieces (the panel button, close button, checkboxes, scrollbars, tooltips) and item and spell icons are referenced from World of Warcraft itself, never copied into the addon. World of Warcraft is (c) Blizzard Entertainment.

@@ -1,0 +1,171 @@
+## Interface: 16001
+## Title: Hearthsquare
+## Notes: Your guild's home: roster, chat, raids, loot, points, events and more, for any guild.
+## Author: Hearthsquare
+## Version: 1.0.5
+## X-License: GPL-3.0
+## SavedVariables: HSQ_DB
+## OptionalDeps: Hearthsquare_LootData
+## SavedVariablesPerCharacter: HSQ_CharDB
+## IconTexture: Interface\AddOns\Hearthsquare\Media\UI\crest
+## AddonCompartmentFunc: Hearthsquare_OnAddonCompartmentClick
+
+Core/Init.lua
+Core/Locale.lua
+Locales/deDE.lua [AllowLoadTextLocale deDE]
+Locales/esES.lua [AllowLoadTextLocale esES]
+Locales/frFR.lua [AllowLoadTextLocale frFR]
+Locales/ruRU.lua [AllowLoadTextLocale ruRU]
+Locales/ptBR.lua [AllowLoadTextLocale ptBR]
+Core/Util.lua
+Core/Bit.lua
+Core/Hash.lua
+Core/Encode.lua
+Core/DB.lua
+Core/Settings.lua
+Core/Work.lua
+Core/Comm.lua
+Core/Members.lua
+Core/Permissions.lua
+Core/Ledger.lua
+Core/Sync.lua
+Core/Privacy.lua
+Core/Perf.lua
+Core/DataFlow.lua
+Core/Features.lua
+Core/Search.lua
+Help/Help.lua
+#@dev@
+Core/Sandbox.lua
+#@end-dev@
+
+Raid/Teams.lua
+Raid/Events.lua
+Raid/Raids.lua
+Raid/SupplyData.lua
+Raid/Supplies.lua
+Raid/Keep.lua
+Raid/SupplyCatalog.lua
+Raid/Prepared.lua
+Raid/Quartermaster.lua
+Raid/Readiness.lua
+Raid/Reminder.lua
+
+Loot/Items.lua
+Loot/Warmarks.lua
+Loot/Charter.lua
+Loot/Decide.lua
+Loot/Reserves.lua
+Loot/Session.lua
+Loot/Tooltip.lua
+Data/LootAtlas.lua
+Data/ItemCatalog.lua
+Loot/Atlas.lua
+
+Guild/Alts.lua
+Guild/History.lua
+Guild/Gear.lua
+Guild/Enchants.lua
+Guild/Chat.lua
+Guild/News.lua
+Guild/Info.lua
+Guild/Officer.lua
+Guild/Bounty.lua
+Guild/Census.lua
+Guild/Professions.lua
+Guild/Export.lua
+Guild/WeekReview.lua
+
+Economy/Bank.lua
+Economy/Crowns.lua
+Economy/Contracts.lua
+Economy/Flowers.lua
+
+Social/Friends.lua
+Social/Pages.lua
+Social/Profiles.lua
+Social/People.lua
+
+Home/Towns.lua
+Home/Decor.lua
+Home/TownPlates.lua
+Home/Town.lua
+Home/Hub.lua
+
+World/Map.lua
+World/Finder.lua
+World/Lists.lua
+World/Quests.lua
+World/Heroes.lua
+World/Legends.lua
+World/Reputation.lua
+World/Families.lua
+
+Games/Games.lua
+Games/Deathroll.lua
+Games/Checkers.lua
+Games/Chess.lua
+Games/PartyRoll.lua
+
+Theme/Palette.lua
+Theme/Theme.lua
+Theme/Themes.lua
+Theme/ThemeList.lua
+Theme/MediaData.lua
+Theme/Skin.lua
+
+UI/Widgets.lua
+UI/ChatView.lua
+UI/Glossary.lua
+Help/HelpData.lua
+UI/HelpPanel.lua
+UI/HelpTour.lua
+UI/MainWindow.lua
+UI/Sections.lua
+UI/MemberCard.lua
+UI/HoverCard.lua
+UI/Records.lua
+UI/Tavern.lua
+UI/RollFx.lua
+UI/GameHall.lua
+UI/ChessScreen.lua
+UI/PartyRoll.lua
+UI/WeekReviewTab.lua
+UI/TownHall.lua
+UI/Officers.lua
+UI/Barracks.lua
+UI/ContractsTab.lua
+UI/FlowersTab.lua
+UI/Treasury.lua
+UI/Artisans.lua
+UI/SocialPage.lua
+UI/FriendsCamp.lua
+UI/TownView.lua
+UI/HubView.lua
+UI/Intro.lua
+UI/Wizard.lua
+UI/World.lua
+UI/WarRoom.lua
+UI/ReadinessTab.lua
+UI/BePrepared.lua
+UI/BePreparedRecords.lua
+UI/BePreparedManager.lua
+UI/BePreparedEnchants.lua
+UI/BePreparedKeep.lua
+UI/BePreparedPicker.lua
+UI/LootOffice.lua
+UI/LootFrames.lua
+Loot/Practice.lua
+UI/IntroLoot.lua
+UI/LootBrowser.lua
+UI/AtlasPage.lua
+UI/SettingsPanel.lua
+UI/FeaturesPage.lua
+UI/SearchBox.lua
+UI/Minimap.lua
+UI/Notify.lua
+Help/WhatsNewData.lua
+Help/WhatsNew.lua
+UI/WhatsNew.lua
+UI/BlizzardGuild.lua
+UI/DressingRoom.lua
