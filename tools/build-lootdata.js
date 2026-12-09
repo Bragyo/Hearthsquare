@@ -70,6 +70,8 @@ const ZONE_REF = /Zone Drop/;
 const SKIP_CONDITIONS = new Set([10, 12, 26]);
 // An item from a world-drop table counts as this place's loot only at this chance or more.
 const WORLD_ITEM_MIN = 1;
+// The smallest chance (percent) for a piece of gear to count as the place's own in the `also` list.
+const ALSO_MIN = 0.5;
 
 // ---------------------------------------------------------------- SQL reading
 const sql = zlib.gunzipSync(fs.readFileSync(dumpPath)).toString("utf8");
@@ -203,7 +205,7 @@ function resolve(list, scale, out, depth, onlyGroup, opts) {
     let chance = Math.abs(r.ChanceOrQuestChance);
     if (r.mincountOrRef < 0) {
       const ref = -r.mincountOrRef;
-      if (worldRefs.has(ref) || chance === 0 || (zoneRefs.has(ref) && !opts.zone)) continue;
+      if (opts.direct || worldRefs.has(ref) || chance === 0 || (zoneRefs.has(ref) && !opts.zone)) continue;
       const rolls = Math.max(1, r.maxcount || 1);
       resolve(refLoot.get(ref), (scale * chance / 100) * rolls, out, depth + 1, r.groupid || 0, opts);
       continue;
@@ -240,11 +242,33 @@ function mergeLoot(lists) {
   return [...best].sort((a, b) => (items.get(b[0]).Quality - items.get(a[0]).Quality) || (b[1] - a[1]) || (a[0] - b[0]));
 }
 
+// Who else drops an item: true when it sits in a shared (reference) table, or in the own loot
+// of a creature or chest that is not one of the given ones. Used for the `also` list: gear that
+// only one place's creatures carry is that place's own, whatever its quality.
+const sharedItems = new Set(rows.reference_loot_template.filter((r) => r.mincountOrRef >= 0).map((r) => r.item));
+const creaturesByLoot = groupBy(rows.creature_template.filter((t) => t.LootId), "LootId");
+const chestsByLoot = groupBy(rows.gameobject_template.filter((g) => g.type === 3 && g.data1), "data1");
+const creatureOwners = new Map(), chestOwners = new Map();
+for (const r of rows.creature_loot_template) if (r.mincountOrRef >= 0) {
+  if (!creatureOwners.has(r.item)) creatureOwners.set(r.item, new Set());
+  for (const t of creaturesByLoot.get(r.entry) || []) creatureOwners.get(r.item).add(t.Entry);
+}
+for (const r of rows.gameobject_loot_template) if (r.mincountOrRef >= 0) {
+  if (!chestOwners.has(r.item)) chestOwners.set(r.item, new Set());
+  for (const g of chestsByLoot.get(r.entry) || []) chestOwners.get(r.item).add(g.entry);
+}
+function elsewhere(item, creatures, chests) {
+  if (sharedItems.has(item) || worldItems.has(item)) return true;
+  for (const id of creatureOwners.get(item) || []) if (!creatures.has(id)) return true;
+  for (const id of chestOwners.get(item) || []) if (!chests.has(id)) return true;
+  return false;
+}
+
 // ---------------------------------------------------------------- build
 const encByMap = groupBy(rows.instance_dungeon_encounters.filter((e) => MAPS[e.MapId] && e.Difficulty === 0), "MapId");
 const credit = new Map(rows.instance_encounters.map((e) => [e.entry, e]));
 const out = [];
-let bossCount = 0, itemCount = 0;
+let bossCount = 0, itemCount = 0, alsoCount = 0;
 for (const mapId of Object.keys(MAPS).map(Number)) {
   const tpl = rows.instance_template.find((x) => x.map === mapId);
   // every vanilla dungeon and raid ends at level 60; the table leaves some at 0
@@ -291,6 +315,34 @@ for (const mapId of Object.keys(MAPS).map(Number)) {
   const seenItems = new Set(inst.bosses.flatMap((b) => b.items.map(([id]) => id)));
   const trashList = [...trash].filter(([id]) => !seenItems.has(id)).sort((a, b) => items.get(b[0]).Quality - items.get(a[0]).Quality || b[1] - a[1]);
   if (trashList.length) inst.bosses.push({ name: "Other drops", trash: true, items: trashList });
+  // The place's own gear the tables above leave out because its Classic quality is below the
+  // cut (a common boss weapon, an uncommon piece only this place's creatures carry). WoW: Forever
+  // raised many of these, and players see them drop there: this list lets the Atlas tell such
+  // an item from a random world drop. Weapons and armor only, from the own rows of the loot of the
+  // place's creatures and chests (never a shared table), at ALSO_MIN percent or more, and only
+  // when nothing outside the place drops the item (see elsewhere()).
+  const listed = new Set(inst.bosses.flatMap((b) => b.items.map(([id]) => id)));
+  const also = new Set();
+  const hereCreatures = new Set([...(creaturesInMap.get(mapId) || []), ...bossCreatures]);
+  const hereObjects = objectsInMap.get(mapId) || new Map();
+  const consider = (list) => {
+    const got = new Map();
+    resolve(list, 1, got, 0, 0, { direct: true }); // the table's own rows only: shared tables hold the world's random gear
+    for (const [id, p] of got) {
+      const it = items.get(id);
+      if (it && (it.class === 2 || it.class === 4) && p >= ALSO_MIN && !listed.has(id) && !elsewhere(id, hereCreatures, hereObjects)) also.add(id);
+    }
+  };
+  for (const id of hereCreatures) {
+    const t = ctpl.get(id);
+    if (t && t.LootId) consider(creatureLoot.get(t.LootId));
+  }
+  for (const [goId] of objectsInMap.get(mapId) || []) {
+    const g = gotpl.get(goId);
+    if (g && g.type === 3 && g.data1) consider(goLoot.get(g.data1));
+  }
+  inst.also = [...also].sort((a, b) => a - b);
+  alsoCount += inst.also.length;
   inst.bosses = inst.bosses.filter((b) => b.items.length > 0 || b.enc);
   bossCount += inst.bosses.length;
   itemCount += inst.bosses.reduce((n, b) => n + b.items.length, 0);
@@ -322,7 +374,8 @@ const lines = [
   "-- Generated by Hearthsquare's tools/build-lootdata.js from the CMaNGOS Classic DB",
   "-- (https://github.com/cmangos/classic-db), released under the GPL v3 (see LICENSE.md).",
   "-- World of Warcraft content is (c) Blizzard Entertainment; see COPYRIGHT.md. Non-commercial use only.",
-  "-- items = { itemID, chance%, itemID, chance%, ... }. Do not edit by hand.",
+  "-- items = { itemID, chance%, itemID, chance%, ... }. also = { itemID, ... }: the place's own weapons and armor",
+  "-- that are not in its lists because their Classic quality is too low (WoW: Forever raised many of them). Do not edit by hand.",
   "HearthsquareLootData = {",
   `  source = "CMaNGOS Classic DB",`,
   `  built = "${new Date().toISOString().slice(0, 10)}",`,
@@ -335,7 +388,7 @@ for (const inst of out) {
     const extra = (b.enc ? `enc = ${b.enc}, ` : "") + (b.chest ? "chest = true, " : "") + (b.trash ? "trash = true, " : "");
     lines.push(`      { ${extra}name = "${esc(b.name)}", items = { ${flat} } },`);
   }
-  lines.push("    } },");
+  lines.push("    }" + (inst.also && inst.also.length ? ", also = { " + inst.also.join(",") + " }" : "") + " },");
 }
 lines.push("  },", "}", "");
 fs.mkdirSync(OUT, { recursive: true });
@@ -363,4 +416,4 @@ itemLines.push("}", "");
 fs.writeFileSync(path.join(OUT, "ItemNames.lua"), itemLines.join("\n"));
 console.log(`${named.length} item names -> addon/Hearthsquare_LootData/ItemNames.lua (${fs.statSync(path.join(OUT, "ItemNames.lua")).size} bytes)`);
 for (const f of ["LICENSE.md", "COPYRIGHT.md", "AUTHORS"]) fs.copyFileSync(path.join(SRC, f), path.join(OUT, f === "AUTHORS" ? "CMaNGOS-AUTHORS.txt" : f));
-console.log(`${out.length} dungeons and raids, ${bossCount} bosses and chests, ${itemCount} drops -> addon/Hearthsquare_LootData/LootData.lua`);
+console.log(`${out.length} dungeons and raids, ${bossCount} bosses and chests, ${itemCount} drops, ${alsoCount} more own gear -> addon/Hearthsquare_LootData/LootData.lua`);

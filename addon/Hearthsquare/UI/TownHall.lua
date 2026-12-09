@@ -98,6 +98,7 @@ local function happening(kind)
   if kind == "news" then return icon("megaphone", "INV_Misc_Note_02"), L["News"] end
   if kind == "kill" then return icon("trophy", "INV_Misc_Token_ArgentCrusade"), L["First kill"] end
   if kind == "level" then return icon("star", "Spell_Holy_SurgeOfLight"), L["Level milestone"] end
+  if kind == "milestone" then return icon("star", "Spell_Holy_SurgeOfLight"), L["Milestone"] end
   if kind == "join" then return icon("handshake", "INV_Misc_GroupNeedMore"), L["Joined"] end
   if kind == "invite" then return icon("envelope", "INV_Letter_15"), L["Invited"] end
   if kind == "promote" then return icon("laurel", "Spell_ChargePositive"), L["Promoted"] end
@@ -1014,6 +1015,7 @@ local function timelineTab(f)
         row = { times = 1, icon = pic, title = text, line = word, right = x.t and date("%d %b %Y", x.t) or "" }
         -- (the member it is about: a full name has a space in it, so not "the first word")
         if x.kind == "join" or x.kind == "level" then row.onClick = openMember(x.name or text:match("^(%S+)")) end
+        if x.kind == "milestone" and x.name then row.onClick = openMember(x.name) end
         if x.t then row.tooltip = { title = text, body = W.When(x.t) } end
         seen[key] = row
         rows[#rows + 1] = row

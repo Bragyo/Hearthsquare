@@ -49,7 +49,7 @@ end
 local function today() return math.floor(Util.Now() / DAY) end
 
 -- The one name a stored name stands for: records saved before surnames were
--- kept hold the first name only ("Aragornn"), now the member's full name.
+-- kept hold the first name only ("Brannoc"), now the member's full name.
 local function resolve(name)
   if type(name) ~= "string" then return name end
   local M = HSQ.Members

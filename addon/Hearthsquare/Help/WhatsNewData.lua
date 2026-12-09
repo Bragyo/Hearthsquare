@@ -5,6 +5,24 @@ local L = HSQ.L
 
 HSQ.WhatsNewData = {
   {
+    version = "1.0.6",
+    date = "2026-12-08",
+    groups = {
+      {
+        title = L["New"],
+        bullets = {
+          { lead = L["Milestones:"], text = L["the guild gets a notice when a guildmate or a friend hits a big moment: every tenth level, an epic item or an item from their Wishlist, a profession at the top, a rare recipe, exalted with a faction, a promotion, a Hall of Legends title, and a banner for a guild first kill."] },
+        },
+      },
+      {
+        title = L["Changed"],
+        bullets = {
+          { lead = L["Loot Atlas:"], text = L["the older dungeons show more of their loot: the dungeons' own items that players saw drop in WoW: Forever, and items the game itself lists on a boss."] },
+        },
+      },
+    },
+  },
+  {
     version = "1.0.5",
     date = "2026-12-08",
     groups = {

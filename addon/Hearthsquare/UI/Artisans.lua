@@ -492,7 +492,7 @@ local function learnMadeNames(list)
   end
 end
 
--- "Neo (online), Skellboy and 2 more": a recipe's crafters, the ones online first.
+-- "Neo (online), Mira and 2 more": a recipe's crafters, the ones online first.
 local function crafterNames(names, cap)
   local shown = {}
   for _, name in ipairs(names) do

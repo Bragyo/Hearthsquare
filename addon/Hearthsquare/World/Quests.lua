@@ -301,7 +301,7 @@ function Quests:GroupOf(name)
   return { size = p.group.size, names = p.group.names, here = p.here }
 end
 
--- "Neo 3/8, Skellboy ready to hand in, +2 more"
+-- "Neo 3/8, Mira ready to hand in, +2 more"
 function Quests.WhoText(row, limit)
   local parts, more = {}, 0
   for _, w in ipairs(row.who) do

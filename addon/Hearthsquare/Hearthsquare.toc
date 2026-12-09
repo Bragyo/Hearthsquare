@@ -2,7 +2,7 @@
 ## Title: Hearthsquare
 ## Notes: Your guild's home: roster, chat, raids, loot, points, events and more, for any guild.
 ## Author: Hearthsquare
-## Version: 1.0.5
+## Version: 1.0.6
 ## X-License: GPL-3.0
 ## SavedVariables: HSQ_DB
 ## OptionalDeps: Hearthsquare_LootData
@@ -75,6 +75,8 @@ Guild/Census.lua
 Guild/Professions.lua
 Guild/Export.lua
 Guild/WeekReview.lua
+Guild/Milestones.lua
+Guild/MilestoneWatch.lua
 
 Economy/Bank.lua
 Economy/Crowns.lua
@@ -164,6 +166,7 @@ UI/FeaturesPage.lua
 UI/SearchBox.lua
 UI/Minimap.lua
 UI/Notify.lua
+UI/MilestoneToast.lua
 Help/WhatsNewData.lua
 Help/WhatsNew.lua
 UI/WhatsNew.lua

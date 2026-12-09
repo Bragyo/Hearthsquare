@@ -114,6 +114,7 @@ async function main() {
       console.log("== " + j.project.name + " (project " + j.project.id + ")");
       console.log("file: " + j.zip.name + ", " + j.zip.data.length + " bytes, sha256 " + j.zip.sum.slice(0, 16) + "...");
       console.log("display name: " + fill(j.project.displayName) + ", " + config.releaseType + ", game version " + config.gameVersion);
+      console.log("relations: " + (j.project.relations || []).map((r) => r.slug + " (" + r.type + ")").join(", "));
       console.log("changelog (markdown):\n" + j.changelog);
     }
     return;
@@ -133,6 +134,8 @@ async function main() {
       gameVersions: [versionId],
       releaseType: config.releaseType,
     };
+    // The add-on links (Loot Data needs Hearthsquare). Set on every file, as the project defaults are not applied to API uploads for sure.
+    if (j.project.relations && j.project.relations.length) metadata.relations = { projects: j.project.relations };
     const form = new FormData();
     form.append("metadata", JSON.stringify(metadata));
     form.append("file", new Blob([j.zip.data], { type: "application/zip" }), j.zip.name);

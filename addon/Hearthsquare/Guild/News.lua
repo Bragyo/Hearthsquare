@@ -82,6 +82,13 @@ function News:Timeline()
   for _, e in ipairs(HSQ.History:Events()) do
     if e.k == "join" or e.k == "level" then out[#out + 1] = { t = e.t, text = HSQ.History.Describe(e), kind = e.k, name = e.n } end
   end
+  -- milestones this client saw (levels and first kills are listed above already)
+  local Milestones = HSQ.Milestones
+  if Milestones and Milestones.Feed then
+    for _, m in ipairs(Milestones:Feed()) do
+      if m.kind ~= "level" and m.kind ~= "kill" then out[#out + 1] = { t = m.t, text = m.text, kind = "milestone", name = m.name } end
+    end
+  end
   table.sort(out, function(a, b) return (a.t or 0) > (b.t or 0) end)
   return out
 end

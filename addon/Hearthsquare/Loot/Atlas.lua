@@ -51,17 +51,18 @@ Atlas.DUNGEON_ICON = "Interface\\Icons\\INV_Misc_Key_13"
 -- announced them ("Explore the New Dungeons of World of Warcraft: Forever").
 -- The vanilla loot tables know nothing of these places, and the game's own
 -- journal is empty, so their bosses and loot fill in as you and your guild run
--- them. map = the game's map number, once known (the dev scan /hsqscan reads it).
+-- them. map = the game's map number, read from the game's own map table: loot seen
+-- there finds its place by this number, whatever language the game runs in.
 Atlas.FOREVER_PLACES = {
-  { name = "Hall of Thanes", min = 13, max = 18, zone = "Dun Morogh" },
-  { name = "Ruins of Lordaeron", min = 15, max = 20, zone = "Tirisfal Glades" },
-  { name = "Excavation Site", min = 24, max = 29, zone = "Wetlands" },
-  { name = "City of Dalaran", min = 28, max = 33, zone = "Alterac Mountains" },
-  { name = "The Drowned City", min = 35, max = 40, zone = "Stranglethorn Vale" },
-  { name = "Krol'dok Stronghold", min = 40, max = 45, zone = "Riverglades" },
-  { name = "Alcaz Prison", min = 48, max = 53, zone = "Dustwallow Marsh" },
-  { name = "Blackmaw Hold", min = 55, max = 60, zone = "Azshara" },
-  { name = "Shaper's Terrace", min = 58, max = 60, zone = "Un'Goro Crater" },
+  { name = "Hall of Thanes", map = 3065, min = 13, max = 18, zone = "Dun Morogh" },
+  { name = "Ruins of Lordaeron", map = 2999, min = 15, max = 20, zone = "Tirisfal Glades" },
+  { name = "Excavation Site", map = 2998, min = 24, max = 29, zone = "Wetlands" },
+  { name = "City of Dalaran", map = 2959, min = 28, max = 33, zone = "Alterac Mountains" },
+  { name = "The Drowned City", map = 2970, min = 35, max = 40, zone = "Stranglethorn Vale" },
+  { name = "Krol'dok Stronghold", map = 3039, min = 40, max = 45, zone = "Riverglades" },
+  { name = "Alcaz Prison", map = 2994, min = 48, max = 53, zone = "Dustwallow Marsh" },
+  { name = "Blackmaw Hold", map = 2974, min = 55, max = 60, zone = "Azshara" },
+  { name = "Shaper's Terrace", map = 3001, min = 58, max = 60, zone = "Un'Goro Crater" },
 }
 
 -- A place's name without the small differences between how it is written here
@@ -259,6 +260,9 @@ Atlas.BOSS_ALIASES = { ["Geilhast"] = "Gelihast", ["Kirtonos"] = "Kirtonos the H
 -- number, its name or its Forever name, then
 --   an item the vanilla tables list there is marked as seen on Forever,
 --   an item new in Forever (a number from FOREVER_ITEM_MIN up) is added, source "forever",
+--   a Classic item that is the place's own although the vanilla lists leave it out (their
+--     `also` list: gear whose Classic quality was too low, raised in Forever; or an item
+--     the game's own item data names for the place, EverlookLoot.lua) is added the same way,
 --   other Classic items (the world drops the tables leave out on purpose) are skipped.
 -- A boss only Forever lists (Obsidian Sentinel) is added when it brings such an item.
 -- Forever's own encounter number joins bossByEnc beside the vanilla one.
@@ -267,6 +271,36 @@ Atlas.BOSS_ALIASES = { ["Geilhast"] = "Gelihast", ["Kirtonos"] = "Kirtonos the H
 -- items, and Classic items the place's vanilla table lists (the rest are world drops).
 local vanillaKeep = setmetatable({}, { __mode = "k" })
 local vanillaKnown = setmetatable({}, { __mode = "k" })
+-- own[map][id] = a Classic item that is this place's own without being in its vanilla
+-- lists. Worked out once for the two data files in hand; a change of either file (the
+-- tests swap them) starts the kept rows over.
+local ownFor, ownSet = {}, nil
+local function ownByMap(data, client)
+  if ownSet and ownFor[1] == data and ownFor[2] == client then return ownSet end
+  local own = {}
+  local function put(map, id)
+    if type(map) == "number" and type(id) == "number" and id < Atlas.FOREVER_ITEM_MIN then
+      local set = own[map] or {}
+      own[map] = set
+      set[id] = true
+    end
+  end
+  for _, d in ipairs(type(data) == "table" and type(data.instances) == "table" and data.instances or {}) do
+    if type(d) == "table" and type(d.also) == "table" then
+      for _, id in ipairs(d.also) do put(d.map, id) end
+    end
+  end
+  for _, d in ipairs(type(client) == "table" and type(client.instances) == "table" and client.instances or {}) do
+    if type(d) == "table" and type(d.bosses) == "table" then
+      for _, b in ipairs(d.bosses) do
+        for _, id in ipairs(type(b) == "table" and type(b.items) == "table" and b.items or {}) do put(d.map, id) end
+      end
+    end
+  end
+  ownFor, ownSet = { data, client }, own
+  vanillaKeep = setmetatable({}, { __mode = "k" })
+  return own
+end
 local function knownByMap(data)
   if type(data) ~= "table" or type(data.instances) ~= "table" then return nil end
   local known = vanillaKnown[data]
@@ -285,15 +319,16 @@ local function knownByMap(data)
   vanillaKnown[data] = known
   return known
 end
-local function keepRows(b, map, known)
+local function keepRows(b, map, known, own)
   local rows = vanillaKeep[b]
   if rows then return rows end
   rows = {}
   local items = type(b.items) == "table" and b.items or {}
   local set = known and type(map) == "number" and known[map]
+  local mine = own and type(map) == "number" and own[map]
   for k = 1, #items - 1, 2 do
     local id = items[k]
-    if type(id) == "number" and (id >= Atlas.FOREVER_ITEM_MIN or not set or set[id]) then
+    if type(id) == "number" and (id >= Atlas.FOREVER_ITEM_MIN or not set or set[id] or (mine and mine[id])) then
       rows[#rows + 1] = id
       rows[#rows + 1] = items[k + 1]
     end
@@ -305,12 +340,14 @@ end
 local function addVanilla(idx, list)
   local OTHER, MIN = Atlas.OTHER, Atlas.FOREVER_ITEM_MIN
   local known = knownByMap(_G.HearthsquareLootData)
+  local own = ownByMap(_G.HearthsquareLootData, _G.HearthsquareEverlookLoot)
   for _, d in ipairs(list) do
     local inst = type(d) == "table" and type(d.bosses) == "table"
       and ((type(d.map) == "number" and idx.byMap[d.map])
         or (type(d.name) == "string" and (idx.byName[d.name] or idx.byKey[Atlas.PlaceKey(d.name) or ""])))
     if inst and not inst.forever then
       local lower, prevOrder = nil, 0
+      local mine = type(d.map) == "number" and own[d.map] or nil
       for _, b in ipairs(d.bosses) do
         if type(b) == "table" and (b.trash or (type(b.name) == "string" and b.name ~= "")) then
           local enc = type(b.enc) == "number" and b.enc or nil
@@ -328,14 +365,15 @@ local function addVanilla(idx, list)
               boss = lower[b.name:lower()] or (enc and inst.bossByEnc[enc]) or nil
             end
           end
-          local items = keepRows(b, d.map, known)
+          local items = keepRows(b, d.map, known, own)
           for k = 1, #items - 1, 2 do
             local id, chance = items[k], items[k + 1]
             do
               local listed = inst.where[id]
               if boss and boss.has[id] then
                 boss.confirmed[id] = boss.confirmed[id] or "forever"
-              elseif id >= MIN then
+              elseif id >= MIN or (mine and mine[id] and not listed) then
+                -- new in Forever, or the place's own Classic item the vanilla lists leave out
                 if not boss then
                   boss = newBoss(inst, b.trash and OTHER or b.name, enc)
                   boss.order = prevOrder + 0.5 -- where Forever lists it, between the bosses around it
@@ -361,22 +399,33 @@ local function addVanilla(idx, list)
   end
 end
 
--- The dungeons new in WoW: Forever as the game's own item data lists them
--- (EverlookLoot.lua of the Loot Data add-on, read from EverlookDB): which boss
--- an item names. No chances, nothing players saw. Only the new dungeons take
--- it. A place nobody has data for gets its bosses and their items; a place
--- ForeverDB's players already filled only gets, on the bosses it has, the
--- items they have not seen yet. Source "client": never marked as seen.
+-- The dungeons as the game's own item data lists them (EverlookLoot.lua of the
+-- Loot Data add-on, read from EverlookDB): which boss an item names. No chances,
+-- nothing players saw. A new dungeon nobody has data for gets its bosses and
+-- their items. Every other place (a new dungeon ForeverDB's players filled, an
+-- older dungeon with its vanilla lists) only gets, on the bosses it has, the
+-- items no other source lists there: a boss is never added to such a place.
+-- Source "client": never marked as seen. A place is found by its map number
+-- first, so the file's spelling of a name never makes a second place.
 local function addClient(idx, list)
   for _, d in ipairs(list) do
     if type(d) == "table" and type(d.name) == "string" then
-      local inst = idx.byName[d.name] or idx.byKey[Atlas.PlaceKey(d.name) or ""]
-      if inst and inst.forever then
-        local filled = #inst.bosses > 0
+      local inst = (type(d.map) == "number" and idx.byMap[d.map]) or idx.byName[d.name] or idx.byKey[Atlas.PlaceKey(d.name) or ""]
+      if inst then
+        local filled = #inst.bosses > 0 or not inst.forever
+        local lower
         for bi, b in ipairs(type(d.bosses) == "table" and d.bosses or {}) do
           if type(b) == "table" and type(b.name) == "string" and b.name ~= "" then
             local name = Atlas.BOSS_ALIASES[b.name] or b.name
             local boss = inst.bossByName[name]
+            if not boss and filled then
+              -- the same boss written with other capitals (Rhahk'Zor, Rhahk'zor)
+              if not lower then
+                lower = {}
+                for _, x in ipairs(inst.bosses) do lower[x.name:lower()] = x end
+              end
+              boss = lower[name:lower()]
+            end
             if not boss and not filled then
               boss = newBoss(inst, name)
               boss.order = bi
@@ -405,8 +454,10 @@ local function addSeen(idx, instName, raid, map, bossName, id, source, encNames)
     if type(instName) ~= "string" or instName == "" then return end
     inst = newInstance(idx, instName, raid, map)
   end
-  -- a place known by name only learns its map number from the first loot seen there
-  if map and not inst.map then inst.map = map; idx.byMap[map] = inst end
+  -- a place known by name only learns its map number from the first loot seen there;
+  -- a number the game reports that nobody knew also leads to the place from then on
+  if map and not inst.map then inst.map = map end
+  if map and not idx.byMap[map] then idx.byMap[map] = inst end
   if instName and instName ~= inst.name then inst.localName = instName end
   if raid then inst.raid = true end
   inst.sources[source] = true
@@ -489,8 +540,9 @@ function Atlas:Index()
       or newInstance(idx, p.name, p.raid, p.map)
     inst.min, inst.max = inst.min or p.min, inst.max or p.max
     inst.zone, inst.forever = p.zone, true
+    if p.map and not inst.map then inst.map = p.map; idx.byMap[p.map] = inst end
   end
-  -- 1d. the new dungeons as the game's own item data lists them (read from EverlookDB)
+  -- 1d. what the game's own item data lists and no other source has (read from EverlookDB)
   local client = _G.HearthsquareEverlookLoot
   if type(client) == "table" and type(client.instances) == "table" then addClient(idx, client.instances) end
   -- 2. the catalog built from the game's own drop data (empty on WoW: Forever so far)

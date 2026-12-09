@@ -2,7 +2,7 @@
 ## Title: Hearthsquare |cffd4af37Loot Data|r
 ## Notes: Dungeon and raid loot tables for Hearthsquare's Loot Atlas. Built from the CMaNGOS Classic DB (GPL v3). New Forever dungeons: Data from ForeverDB.net (https://foreverdb.net); game data read from EverlookDB (https://everlookdb.com).
 ## Author: Hearthsquare
-## Version: 1.0.5
+## Version: 1.0.6
 ## LoadOnDemand: 1
 ## X-License: GPL-3.0
 ## X-Credits: CMaNGOS Classic DB (https://github.com/cmangos/classic-db); Data from ForeverDB.net (https://foreverdb.net); Game data read from EverlookDB (https://everlookdb.com)

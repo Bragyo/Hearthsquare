@@ -13,7 +13,7 @@
 --     was, wasT,                           the guild they were in before (and when the change was seen)
 --     first = { t, zone, how, as },        how = "party" | "raid" | "trade"; as = my character
 --     last = { t, zone },
---     mine = { "Aragornn", ... },          which of my characters played with them
+--     mine = { "Brannoc", ... },           which of my characters played with them
 --     groups, trades, whispers,            counts
 --     runs = { { t, place, raid, bosses, as }, ... }   newest first, at most People.MAX_RUNS
 --     note, star,

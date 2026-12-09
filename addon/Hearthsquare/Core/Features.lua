@@ -88,6 +88,9 @@ Features.LIST = {
   { id = "families", modules = { "Families" },
     label = "Guild families",
     line = "Chat, events and points shared with allied guilds." },
+  { id = "milestones", modules = { "Milestones", "MilestoneWatch" },
+    label = "Milestones",
+    line = "Notices for big moments of guildmates and friends, and announcing your own." },
 }
 
 -- What can never be switched off (Features:Set refuses these ids).

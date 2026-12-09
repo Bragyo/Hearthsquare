@@ -338,7 +338,10 @@ Help:Add("townhall.timeline", {
     L["See the guild's first kills."],
     L["See who reached a level."],
   },
-  tips = { L["The tiles count the last 30 days."] },
+  tips = {
+    L["The tiles count the last 30 days."],
+    L["Milestones your Hearthsquare saw are listed too: Wishlist items, professions at the top, rare recipes, titles and promotions."],
+  },
   waits = L["this page fills as the guild's story happens."],
   steps = {
     { at = "townhall.timeline.tiles", text = L["Members now, who joined and left, and first kills."] },
@@ -1590,7 +1593,10 @@ Help:Add("settings", {
     L["Change how Hearthsquare looks."],
     L["Switch notices and sounds on or off."],
   },
-  tips = { L["Point at any setting to read what it does. Under Help you can start the tutorials again."] },
+  tips = {
+    L["Point at any setting to read what it does. Under Help you can start the tutorials again."],
+    L["Milestones: Notifications has a switch for each kind of big moment you want to see. Privacy decides whether your own are announced."],
+  },
   steps = {
     { at = "settings.search", text = L["Type a word to find a setting in any group."] },
     { at = "settings.reset", text = L["Puts every setting back to its default. It asks first."] },

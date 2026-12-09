@@ -2,7 +2,7 @@
 // Companion into the separate "Hearthsquare Loot Data" add-on: where items drop,
 // vendors with where they stand and what they sell, the Merchant's Favor
 // vendors, and rare spawns.
-//   node tools/import-foreverdb/world.js [version]        (default 0.86.0)
+//   node tools/import-foreverdb/world.js [version]        (default 0.89.0)
 // Input:  tools/data/foreverdb-companion-<version>/companion.zip (see import.js)
 // Output: addon/Hearthsquare_LootData/ForeverWorld.lua (global HearthsquareForeverWorld)
 //
@@ -38,7 +38,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const root = path.join(__dirname, "..", "..");
-const version = process.argv[2] || "0.86.0";
+const version = process.argv[2] || "0.89.0";
 const SRC = path.join(root, "tools", "data", "foreverdb-companion-" + version);
 const OUT = path.join(root, "addon", "Hearthsquare_LootData", "ForeverWorld.lua");
 const lua = path.join(root, "tools", "bin", "lua51", "lua5.1.exe");

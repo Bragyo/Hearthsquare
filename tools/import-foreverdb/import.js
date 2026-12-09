@@ -4,7 +4,7 @@
 // the drops players saw there in Forever and the game's own encounter numbers
 // (the loot audit, docs/LOOT-AUDIT.md, found Forever adds new items to most
 // vanilla bosses and numbers its encounters differently).
-//   node tools/import-foreverdb/import.js [version]        (default 0.86.0)
+//   node tools/import-foreverdb/import.js [version]        (default 0.89.0)
 // Input:  tools/data/foreverdb-companion-<version>/companion.zip, the add-on zip
 //         from https://foreverdb.net (downloaded by hand, with the user's yes).
 // Output: addon/Hearthsquare_LootData/ForeverLoot.lua, ForeverDB-NOTICE.txt and ForeverDB-LICENSE.txt
@@ -26,7 +26,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const root = path.join(__dirname, "..", "..");
-const version = process.argv[2] || "0.86.0";
+const version = process.argv[2] || "0.89.0";
 const SRC = path.join(root, "tools", "data", "foreverdb-companion-" + version);
 const OUT = path.join(root, "addon", "Hearthsquare_LootData");
 const lua = path.join(root, "tools", "bin", "lua51", "lua5.1.exe");

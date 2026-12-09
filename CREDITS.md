@@ -23,7 +23,7 @@ German, French, Spanish, Russian and Brazilian Portuguese: first translations by
 The separate **Hearthsquare Loot Data** add-on is built from the [CMaNGOS Classic DB](https://github.com/cmangos/classic-db) (GPL v3) by `tools/build-lootdata.js`. That add-on is released under the GPL v3 and carries the CMaNGOS license, copyright notice and author list. World of Warcraft content is (c) Blizzard Entertainment. The data is used non-commercially: no paid rewards programs for the data add-on.
 
 ## What players saw in WoW: Forever: ForeverDB.net
-**Data from ForeverDB.net (https://foreverdb.net).** Three things come from the ForeverDB.net Companion (version 0.86.0, GPL v3 with an attribution term), all in the Hearthsquare Loot Data add-on:
+**Data from ForeverDB.net (https://foreverdb.net).** Three things come from the ForeverDB.net Companion (version 0.89.0, GPL v3 with an attribution term), all in the Hearthsquare Loot Data add-on:
 - the bosses and the loot of the four dungeons that are new in WoW: Forever (`ForeverLoot.lua`, written by `tools/import-foreverdb/import.js`);
 - the items the bosses of the older dungeons and raids drop in Forever (the same file);
 - open-world facts: where items drop, vendors and what they sell, rare spawns (`ForeverWorld.lua`, written by `tools/import-foreverdb/world.js`).
@@ -31,7 +31,7 @@ The separate **Hearthsquare Loot Data** add-on is built from the [CMaNGOS Classi
 Only facts ForeverDB marks as seen in Forever are taken; none of its code, guides, routes, scores or lists. ForeverDB's licence and notice ship beside the files as `ForeverDB-LICENSE.txt` and `ForeverDB-NOTICE.txt`.
 
 ## The game's own item data: EverlookDB
-**Game data read from EverlookDB (https://everlookdb.com).** For the dungeons that are new in WoW: Forever, the Loot Atlas lists the bosses and the items the game's own item data names for them (`EverlookLoot.lua` in the Hearthsquare Loot Data add-on, written by `tools/import-everlook/import.js`). Only item numbers, dungeon names and boss names are taken: no drop chances, no positions, nothing players uploaded and nothing from the projects EverlookDB builds on. World of Warcraft content is (c) Blizzard Entertainment.
+**Game data read from EverlookDB (https://everlookdb.com).** For the dungeons that are new in WoW: Forever, the Loot Atlas lists the bosses and the items the game's own item data names for them, and for the older dungeons the items it names on a boss that no other source has (`EverlookLoot.lua` in the Hearthsquare Loot Data add-on, written by `tools/import-everlook/import.js`). Only item numbers, dungeon names and boss names are taken: no drop chances, no positions, nothing players uploaded and nothing from the projects EverlookDB builds on. World of Warcraft content is (c) Blizzard Entertainment.
 
 ## Art
 All of Hearthsquare's art is original and was made for it: the window kit, the icons, the town maps, the dungeon and raid plates, and the sketches.

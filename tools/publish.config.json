@@ -10,7 +10,8 @@
       "id": 1856731,
       "zip": "Hearthsquare-{version}.zip",
       "displayName": "Hearthsquare {version}",
-      "changelog": "CHANGELOG.md"
+      "changelog": "CHANGELOG.md",
+      "relations": [{ "slug": "hearthsquare-loot-data", "type": "optionalDependency" }]
     },
     {
       "key": "lootdata",
@@ -19,6 +20,7 @@
       "zip": "Hearthsquare_LootData-{version}.zip",
       "displayName": "Hearthsquare Loot Data {version}",
       "changelog": "CHANGELOG-LOOTDATA.md",
+      "relations": [{ "slug": "hearthsquare", "type": "requiredDependency" }],
       "noChange": "## {version}\n\n- **Loot tables:** no change. The version number follows Hearthsquare {version}.\n"
     }
   ]

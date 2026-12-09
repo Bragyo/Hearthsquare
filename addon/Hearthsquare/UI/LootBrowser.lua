@@ -960,10 +960,10 @@ function LootBrowser.TagText(d, view)
     return ""
   end
   if type(d.world) == "table" then return LootBrowser.WorldTag(d.world) end
-  -- ForeverDB's players saw it: new in Forever on an older boss, else seen there
+  -- ForeverDB's players saw it: an item new in Forever on an older boss, else seen there
   if d.confirmed == "forever" then
     local inst = d.inst and Atlas:Instance(d.inst)
-    if d.source == "forever" and inst and not inst.forever then return "|cff40ff40" .. L["new in Forever"] .. "|r" end -- fixed color: the Atlas's Forever green
+    if d.source == "forever" and inst and not inst.forever and (d.id or 0) >= Atlas.FOREVER_ITEM_MIN then return "|cff40ff40" .. L["new in Forever"] .. "|r" end -- fixed color: the Atlas's Forever green
     return "|cff40ff40" .. L["seen in Forever"] .. "|r" -- fixed color: the Atlas's Forever green
   end
   if d.confirmed then return "|cff40ff40" .. L["confirmed on Forever"] .. "|r" end
@@ -1236,9 +1236,14 @@ function LootBrowser:Refresh()
     -- a dungeon new in Forever, filled from ForeverDB: their credit where their data shows
     self.status:SetText(Atlas.FOREVER_CREDIT .. ". " .. L["What players saw drop here. Chances come from few kills."]
       .. (inst.sources.client and (" " .. Atlas.EVERLOOK_CREDIT .. ".") or ""))
-  elseif inst and inst.sources.client then
+  elseif inst and inst.forever and inst.sources.client then
     -- a new dungeon nobody has looted yet: the bosses and items the game's own data names
     self.status:SetText(Atlas.EVERLOOK_CREDIT .. ". " .. L["Bosses and items as the game lists them. Drop chances are not known yet."])
+  elseif Atlas:Index().hasData and inst and inst.sources.client then
+    -- an older dungeon with rows the game's own data names: both credits come first (the
+    -- line is cut at its end in a narrow window), the counts make room for them
+    self.status:SetText((inst.sources.vanilla and (Atlas.FOREVER_CREDIT .. ". ") or "") .. Atlas.EVERLOOK_CREDIT .. ". "
+      .. L["Vanilla loot tables (CMaNGOS Classic). Green: confirmed on Forever."])
   elseif Atlas:Index().hasData then
     self.status:SetText(string.format(L["%d dungeons and raids, %d bosses, %d items."], n, b, i) .. " " .. L["Vanilla loot tables (CMaNGOS Classic). Green: confirmed on Forever."]
       .. ((inst and inst.sources.vanilla) and (" " .. Atlas.FOREVER_CREDIT .. ".") or ""))

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6 (2026-12-08)
+
+### New
+- **Milestones:** the guild gets a notice when a guildmate or a friend hits a big moment: every tenth level, an epic item or an item from their Wishlist, a profession at the top, a rare recipe, exalted with a faction, a promotion, a Hall of Legends title, and a banner for a guild first kill. Cheer back with one click. Each kind has a switch under Notifications; your own moments are told only as your Privacy choices allow, and you are asked once about loot. Guildmates need this version to send theirs.
+
+### Changed
+- **Loot Atlas:** the older dungeons show more of their loot: the dungeons' own items that players saw drop in WoW: Forever, and items the game itself lists on a boss. With Hearthsquare Loot Data 1.0.6 the drop chances are measured over more kills.
+
 ## 1.0.5 (2026-12-08)
 
 ### New

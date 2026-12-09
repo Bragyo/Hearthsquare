@@ -4,13 +4,13 @@ Vanilla dungeon and raid loot tables (bosses, chests, notable trash drops and dr
 
 ## Where the data comes from
 
-The tables are built by Hearthsquare's `tools/build-lootdata.js` from the **CMaNGOS Classic DB** (<https://github.com/cmangos/classic-db>), a community recreation of the vanilla 1.12 world. They may not match WoW: Forever exactly. Inside Hearthsquare, a drop is marked **confirmed on Forever** once you or a guildmate loots it from that boss.
+The tables are built by Hearthsquare's `tools/build-lootdata.js` from the **CMaNGOS Classic DB** (<https://github.com/cmangos/classic-db>), a community recreation of the vanilla 1.12 world. They may not match WoW: Forever exactly. Each dungeon also carries a short list of its own weapons and armor that Classic kept out of the tables for their low quality (WoW: Forever raised many of them): with it the Atlas shows such an item when players saw it drop there. Inside Hearthsquare, a drop is marked **confirmed on Forever** once you or a guildmate loots it from that boss.
 
 The dungeons that are new in WoW: Forever (The Hall of Thanes, Ruins of Lordaeron, Excavation Site: Wetlands, City of Dalaran) are in `ForeverLoot.lua`: their bosses and the loot players saw there. **Data from ForeverDB.net (<https://foreverdb.net>)**, taken from the ForeverDB.net Companion by Hearthsquare's `tools/import-foreverdb/import.js`. Only facts are taken (places, bosses, items, measured chances), and only rows ForeverDB marks as seen in Forever. The chances come from few kills so far.
 
 Since version 1.0.0 two more things come from the same source, both only what ForeverDB's players saw in WoW: Forever: the extra items the vanilla dungeon bosses drop there (in `ForeverLoot.lua`), and open-world facts in `ForeverWorld.lua` (where items drop, vendors and what they sell, rare spawns). **Data from ForeverDB.net (<https://foreverdb.net>).**
 
-The other five dungeons that are new in WoW: Forever (The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold, Shaper's Terrace) are in `EverlookLoot.lua`: their bosses and the items the game's own item data names for each, with no drop chances. **Game data read from EverlookDB (<https://everlookdb.com>)**, taken by Hearthsquare's `tools/import-everlook/import.js`. Only item numbers, dungeon names and boss names are taken.
+The other five dungeons that are new in WoW: Forever (The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold, Shaper's Terrace) are in `EverlookLoot.lua`: their bosses and the items the game's own item data names for each, with no drop chances. **Game data read from EverlookDB (<https://everlookdb.com>)**, taken by Hearthsquare's `tools/import-everlook/import.js`. Only item numbers, dungeon names and boss names are taken. The same file adds to the other dungeons the items the game lists on a boss that no other source has; the Loot Atlas marks all of these "listed by the game".
 
 The add-on is load on demand: the game reads it only when Hearthsquare first needs it.
 

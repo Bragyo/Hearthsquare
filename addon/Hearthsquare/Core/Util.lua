@@ -15,7 +15,7 @@ end
 --
 -- On WoW: Forever a character has two names, a first name and a surname
 -- ("Neo Andersons"), and there are no realms. First names are not unique: two
--- guildmates may both be called Ender. The game writes the pair with a space on
+-- guildmates may both be called Rowan. The game writes the pair with a space on
 -- screen and in chat, with another separator inside links and where a name is
 -- typed ("Neo-Andersons"), and UnitName gives the two parts as two values.
 --

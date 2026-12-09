@@ -177,6 +177,7 @@ function Finder:OnLoot(text)
         table.remove(list, i)
         changed = true
         if HSQ.Notify then HSQ.Notify:Show({ title = L["Wishlist item looted!"], text = link }) end
+        HSQ:Fire("WISH_LOOTED", id, link) -- (Guild/MilestoneWatch.lua tells the guild, if I share that)
       end
     end
   end

@@ -185,7 +185,7 @@ function Members:Request()
   if fn then pcall(fn) end
 end
 
--- First names are not unique ("Ender Lyriandel", "Ender Shwiggins"), so a
+-- First names are not unique ("Rowan Ashby", "Rowan Brightwater"), so a
 -- member is known by the full name. firstNames[first] = the one member's full
 -- name, or false when two or more share that first name. Built when asked for,
 -- once per change of the roster.
@@ -257,8 +257,8 @@ function Members:Resolve(text)
   return nil, "unknown"
 end
 
--- A typed list of names, one per comma, semicolon or line ("Neo, Ender
--- Lyriandel; Trinity-Smith"). Returns:
+-- A typed list of names, one per comma, semicolon or line ("Neo, Rowan
+-- Ashby; Trinity-Smith"). Returns:
 --   names      full names; somebody who is not in the guild stays as typed (in the full form)
 --   ambiguous  the typed first names that two or more members share (left out of names)
 --   unknown    the typed names that are not in the guild (they are in names)
