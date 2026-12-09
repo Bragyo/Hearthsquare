@@ -2,6 +2,11 @@
 
 The data add-on carries the same version number as Hearthsquare. A version that is not listed here changed nothing in the data: its store text then says so by itself (`tools/publish.config.json`, "noChange").
 
+## 1.0.7 (2026-12-09)
+
+### New
+- **Dungeon quests:** the Quests tab of the Loot Atlas now lists the quests of 23 dungeons, 463 in all, with their level, side, objective, who gives them and where, where they are handed in, and their rewards, experience and money. The four new dungeons with known quests are in (Hall of Thanes, Ruins of Lordaeron, Excavation Site, City of Dalaran). The other five new dungeons have no known quests yet.
+
 ## 1.0.6 (2026-12-08)
 
 ### New

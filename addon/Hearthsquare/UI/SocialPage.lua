@@ -393,6 +393,20 @@ function SocialPage:Build()
   end)
   f.model = model
 
+  -- The stand-in for a guildmate the game cannot draw (far away): built from the
+  -- race, body type and gear their addon shares (UI/StandIn.lua), in the game's
+  -- own character sheet scene, whose camera turns with a drag and zooms with the
+  -- wheel. Hidden until the body stands dressed.
+  local okScene, scene = pcall(CreateFrame, "ModelScene", nil, pane, "ModelSceneMixinTemplate")
+  if okScene and scene then
+    scene:SetAllPoints(model)
+    scene:EnableMouse(true); scene:EnableMouseWheel(true)
+    scene:Hide()
+    -- (while it stands in, it watches for the real character as the painting does)
+    scene:HookScript("OnUpdate", function(_, elapsed) SocialPage:WatchModel(elapsed) end)
+    f.standin = scene
+  end
+
   local portrait = CreateFrame("Frame", nil, pane)
   portrait:SetSize(150, 150)
   portrait:SetPoint("CENTER", 0, 40)
@@ -447,6 +461,8 @@ function SocialPage:Build()
     pane:HookScript("OnSizeChanged", function() SocialPage:LayoutPortrait() end)
   end
   f.portrait = portrait
+  -- (the painting is on screen only while the character is not: it watches for them)
+  portrait:SetScript("OnUpdate", function(_, elapsed) SocialPage:WatchModel(elapsed) end)
 
   pane.ilvl = pane:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   pane.ilvl:SetPoint("BOTTOM", pane, "BOTTOM", 0, 16 + SLOT + 14)
@@ -804,45 +820,7 @@ function SocialPage:RenderCharacter(page, gear)
   end
   pane.asOf:SetText(asOf)
   -- model or portrait
-  -- Loading the character resets its camera, and this page redraws often (item
-  -- names arriving while you hover an item, guild records coming in). So the
-  -- character is loaded once for a page and then left alone:
-  --   * loaded again only when the page is opened or their gear changed;
-  --   * kept on screen once loaded. The game's name for a nearby player comes
-  --     and goes ("the one under your mouse", "your target"): losing it must
-  --     not take a character that is already drawn off the page, and getting
-  --     another name for the same player must not load them again.
-  local unit = unitFor(owner)
-  if f.modelOwner ~= owner then f.modelOwner, f.modelLoaded, f.modelStale = owner, false, true end
-  if unit and (f.modelStale or not f.modelLoaded) then
-    f.modelStale, f.modelLoaded = nil, true
-    f.modelLoads = (f.modelLoads or 0) + 1
-    pcall(f.model.SetUnit, f.model, unit)
-    -- (the turn and the zoom the player chose with the mouse are kept)
-    SocialPage.Stand(f.model, look)
-  end
-  local drawn = f.modelLoaded == true
-  if f.modelDrawn ~= drawn then
-    f.modelDrawn = drawn
-    f.model:SetShown(drawn)
-    local pt = f.portrait
-    pt:SetShown(not drawn); pt.hint:SetShown(not drawn); pt.strip:SetShown(not drawn and not pt.painted)
-    if pt.painted then
-      pt.parch:SetShown(not drawn); pt.parchTop:SetShown(not drawn); pt.parchBottom:SetShown(not drawn)
-      -- ink on the parchment, light text on the painting or the model
-      local ink = not drawn and HSQ.Skin.INK
-      if ink then pt.hint:SetTextColor(ink.text[1], ink.text[2], ink.text[3]) else pt.hint:SetTextColor(HSQ.Skin:Role("chromeMuted")) end
-      if ink then
-        pane.enchants:SetTextColor(ink.text[1], ink.text[2], ink.text[3])
-        pane.ilvl:SetTextColor(ink.heading[1], ink.heading[2], ink.heading[3])
-        pane.asOf:SetTextColor(ink.muted[1], ink.muted[2], ink.muted[3])
-      else
-        pane.enchants:SetTextColor(HSQ.Skin:Role("chromeMuted"))
-        pane.ilvl:SetTextColor(HSQ.Skin:Role("bannerTitle"))
-        pane.asOf:SetTextColor(0.5, 0.5, 0.5) -- fixed color: the game's grey for the "as of" line on the painting
-      end
-    end
-  end
+  local drawn = self:LoadModel(look)
   if not drawn then
     local m = HSQ.Members:Get(owner)
     local cls = (gear and gear.class) or (m and m.class)
@@ -866,6 +844,144 @@ function SocialPage:RenderCharacter(page, gear)
     end
     f.portrait.hint:SetText(L["Their 3D character shows here when they're nearby (target them or group up)."])
   end
+end
+
+-- The 3D character, or the painting in its place. True when the character is
+-- on the page.
+-- Loading the character resets its camera, and this page redraws often (item
+-- names arriving while you hover an item, guild records coming in). So the
+-- character is loaded once for a page and then left alone:
+--   * loaded again only when the page is opened or their gear changed;
+--   * kept on screen once loaded. The game's name for a nearby player comes
+--     and goes ("the one under your mouse", "your target"): losing it must
+--     not take a character that is already drawn off the page, and getting
+--     another name for the same player must not load them again.
+-- Only a player the game has in view can be drawn: a guildmate in my group who
+-- is far away has a unit name but no figure. The game says so when asked to
+-- load them, and then the painting stays (it used to be hidden, leaving an
+-- empty space where the character should stand).
+function SocialPage:LoadModel(look)
+  local f = self.frame
+  local owner = f.owner
+  local pane = f.pane
+  local unit = unitFor(owner)
+  if unit and not Util.UnitInView(unit) then unit = nil end
+  if f.modelOwner ~= owner then f.modelOwner, f.modelLoaded, f.modelStale = owner, false, true end
+  -- a page opened again: what was drawn before may have gone with the closed
+  -- window (the game can drop a hidden model), so it is kept only if it loads again
+  if f.modelFresh then
+    f.modelFresh = nil
+    if not unit then f.modelLoaded = false end
+  end
+  if unit and (f.modelStale or not f.modelLoaded) then
+    f.modelLoads = (f.modelLoads or 0) + 1
+    -- the game draws into a model that is shown (its own inspect window shows it
+    -- first), so a model hidden behind the painting is shown for the try
+    local hidden = not f.model:IsShown()
+    if hidden then f.model:Show() end
+    local ok, drew = pcall(f.model.SetUnit, f.model, unit)
+    if ok and drew ~= false then
+      f.modelStale, f.modelLoaded = nil, true
+      -- (the turn and the zoom the player chose with the mouse are kept)
+      SocialPage.Stand(f.model, look)
+    else
+      -- nothing to draw: the painting stands in, and the next look tries again
+      f.modelLoaded = false
+      if hidden then f.model:Hide() end
+    end
+  end
+  -- the real character first; a guildmate the game cannot draw gets the stand-in
+  -- built from what their addon shares; the painting when neither can be had
+  local real = f.modelLoaded == true
+  local standing = false
+  if real then self:DropStandIn() else standing = self:StandIn() end
+  if f.modelReal ~= real then f.modelReal = real; f.model:SetShown(real) end
+  local drawn = real or standing
+  if f.modelDrawn ~= drawn then
+    f.modelDrawn = drawn
+    local pt = f.portrait
+    pt:SetShown(not drawn); pt.hint:SetShown(not drawn); pt.strip:SetShown(not drawn and not pt.painted)
+    if pt.painted then
+      pt.parch:SetShown(not drawn); pt.parchTop:SetShown(not drawn); pt.parchBottom:SetShown(not drawn)
+      -- ink on the parchment, light text on the painting or the model
+      local ink = not drawn and HSQ.Skin.INK
+      if ink then pt.hint:SetTextColor(ink.text[1], ink.text[2], ink.text[3]) else pt.hint:SetTextColor(HSQ.Skin:Role("chromeMuted")) end
+      if ink then
+        pane.enchants:SetTextColor(ink.text[1], ink.text[2], ink.text[3])
+        pane.ilvl:SetTextColor(ink.heading[1], ink.heading[2], ink.heading[3])
+        pane.asOf:SetTextColor(ink.muted[1], ink.muted[2], ink.muted[3])
+      else
+        pane.enchants:SetTextColor(HSQ.Skin:Role("chromeMuted"))
+        pane.ilvl:SetTextColor(HSQ.Skin:Role("bannerTitle"))
+        pane.asOf:SetTextColor(0.5, 0.5, 0.5) -- fixed color: the game's grey for the "as of" line on the painting
+      end
+    end
+  end
+  return drawn
+end
+
+local function mySex()
+  local ok, sex = pcall(_G.UnitSex, "player")
+  if ok and not Util.IsSecret(sex) then return sex end
+end
+
+-- The stand-in for a guildmate the game cannot draw (UI/StandIn.lua). True when
+-- it stands on the page. While it is built (it loads unseen) and when it cannot
+-- be built (no shared gear, gear kept private, the game would not dress the
+-- body), the painting stays. Built again when the page is opened, for another
+-- member, or when their shared gear changed.
+function SocialPage:StandIn()
+  local f = self.frame
+  local scene, S = f.standin, HSQ.StandIn
+  if not (scene and S) then return false end
+  local owner = f.owner
+  local plan = S.Plan(HSQ.Gear:Get(owner), mySex())
+  local key = plan and (tostring(owner) .. "|" .. plan.key) or nil
+  if key ~= f.standinKey then
+    f.standinKey, f.standinState = key, nil
+    S.Stop(scene)
+    scene:Hide()
+    if not plan then return false end
+    f.standinState = "building"
+    f.standinBuilds = (f.standinBuilds or 0) + 1
+    scene:SetAlpha(0)
+    scene:Show()
+    local inside = true
+    S.Build(scene, plan, function(ok)
+      if f.standinKey ~= key then return end
+      f.standinState = ok and "ready" or "failed"
+      if ok then scene:SetAlpha(1) else scene:Hide() end
+      -- (an answer that comes later puts the figure on the page by itself)
+      if not inside then SocialPage:LoadModel(f.pane.look) end
+    end)
+    inside = false
+  end
+  return f.standinState == "ready"
+end
+
+-- The real character is on the page: the stand-in goes.
+-- (Always hidden: opening a page forgets which stand-in was built, and the last
+-- member's must not stay over this one's real character.)
+function SocialPage:DropStandIn()
+  local f = self.frame
+  if not f.standin then return end
+  if f.standinKey or f.standinState then
+    if HSQ.StandIn then HSQ.StandIn.Stop(f.standin) end
+    f.standinKey, f.standinState = nil, nil
+  end
+  f.standin:Hide()
+end
+
+-- While the painting or the stand-in is on the page, look once a second whether
+-- the game can draw the real character now: I targeted them, they came close,
+-- they joined my group nearby. (Nothing else redraws the page at that moment.)
+function SocialPage:WatchModel(elapsed)
+  local f = self.frame
+  if not (f and f.owner and f:IsShown()) or f.modelLoaded then return end
+  self.modelWait = (self.modelWait or 0) + (tonumber(elapsed) or 0)
+  if self.modelWait < 1 then return end
+  self.modelWait = 0
+  self:LoadModel(f.pane.look)
 end
 
 function SocialPage:Render()
@@ -1173,6 +1289,8 @@ function SocialPage:Show(name)
   f.model.facing, f.model.zoom = 0, 1
   f.pane.lookKey = nil -- and stands as its page says
   f.modelStale = true -- a page being opened always loads its character afresh
+  f.modelFresh = true
+  f.standinKey = nil  -- (and builds a stand-in afresh)
   f:Show()
   self:Render()
   -- the profile text always opens at its top, never where the last page was left

@@ -922,6 +922,8 @@ local function aboutBlocks()
     { "text", L["The bosses and items of new dungeons nobody has looted yet are the game's own item data, read from EverlookDB."] },
     { "text", HSQ.Atlas.EVERLOOK_CREDIT },
     { "copy", "https://everlookdb.com" },
+    -- the Quests tab: its list, rewards and givers come from EverlookDB; the givers of the new dungeons from two player projects
+    { "text", L["The dungeon quests in the Loot Atlas (which quests a dungeon has, their rewards and who gives them) are read from EverlookDB. Who gives the quests of the new dungeons was collected by players for the EG Link and AllTheThings projects. The objectives of the older quests come from the CMaNGOS Classic DB."] },
   }
   if lootDataInstalled() then
     blocks[#blocks + 1] = { "text", L["The Hearthsquare Loot Data add-on is installed."] }

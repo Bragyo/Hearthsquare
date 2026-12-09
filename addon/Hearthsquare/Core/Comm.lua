@@ -30,9 +30,10 @@ local BLOCKED_POLL = 3          -- seconds between looks while everything waitin
 
 Comm.enabled = true             -- the sandbox switches messaging off completely
 -- shed: packets dropped because the queue was full; coalesced: messages not queued
--- twice; timers: pump timers started
+-- twice; timers: pump timers started; stale: guild packets dropped because the
+-- character is in another guild now
 Comm.stats = { sent = 0, received = 0, messages = 0, throttled = 0, dropped = 0, failed = 0, queuedMax = 0,
-  shed = 0, coalesced = 0, timers = 0 }
+  shed = 0, coalesced = 0, timers = 0, stale = 0 }
 Comm.MAX_QUEUE = MAX_QUEUE
 
 local PRIORITIES = { ALERT = 1, NORMAL = 2, BULK = 3 }
@@ -212,6 +213,30 @@ local function channelReady(channel)
   return true
 end
 
+-- The guild a guild message is for: the game's name of the guild when it was
+-- written, looked at again as it leaves. A message for a guild the character
+-- has left never goes to the next one (it waited in an instance, behind the
+-- pace or while out of any guild). nil while the game does not name a guild.
+local function guildName()
+  local DB = HSQ.DB
+  if not DB or not DB.GuildKey then return nil end
+  local key = DB:GuildKey()
+  -- inside an instance the game may hide the name: it is the guild it was
+  if key == nil and DB.GuildHidden and DB:GuildHidden() then key = DB.activeGuild end
+  return key
+end
+
+-- May a guild message leave now? Not while the game names no guild (never
+-- guess), and never for another guild than the one named now. A message
+-- written before the game named the guild (the first seconds of a login)
+-- belongs to the first guild named; a switch seen before that drops it
+-- (Comm:DropOtherGuilds).
+local function guildMayGo(msg, now)
+  if now == nil then return false end
+  if msg.guild == nil then msg.guild = now end
+  return msg.guild == now
+end
+
 local queued = 0        -- packets waiting, all priorities
 local bySig = {}        -- [signature] = message not fully sent yet (same type, text and target)
 local byKey = {}        -- [key] = message none of whose packets has left yet
@@ -239,6 +264,46 @@ local function dropMessage(msg, lazy)
   forget(msg)
   if not lazy then compact(queues[msg.prio]) end
   return true
+end
+
+-- Drop what is left of the guild messages `gone(msg)` picks. A message that
+-- already started loses its unsent parts too (the receivers' half message
+-- times out). Returns the number of messages dropped.
+local function dropGuild(gone)
+  local dropped = 0
+  for p = 1, 3 do
+    local q, changed = queues[p], false
+    for i = 1, #q do
+      local item = q[i]
+      local msg = item.msg
+      if item.channel == "GUILD" and not msg.dead and gone(msg) then
+        msg.dead = true
+        queued = queued - (msg.n - msg.sent)
+        Comm.stats.stale = Comm.stats.stale + (msg.n - msg.sent)
+        forget(msg)
+        dropped, changed = dropped + 1, true
+      end
+    end
+    if changed then compact(q) end
+  end
+  return dropped
+end
+
+-- The character is in another guild, or in none: what waited for the old one
+-- goes. newKey: the new guild's name, nil when out of any guild. Messages
+-- written before the game named any guild go too (their guild is not sure).
+function Comm:DropOtherGuilds(newKey)
+  return dropGuild(function(msg) return newKey == nil or msg.guild ~= newKey end)
+end
+
+-- The guild named now, seen as a message is written or sent. When it is not
+-- the one seen last, what was written for another guild goes (a switch the
+-- DB has not noticed yet). Looks at the queue only when the name changes.
+local lastGuild
+local function noticeGuild(now)
+  if now == nil or now == lastGuild then return end
+  if lastGuild ~= nil then dropGuild(function(msg) return msg.guild ~= nil and msg.guild ~= now end) end
+  lastGuild = now
 end
 
 -- Make room for `need` packets of a message of priority `prio`: the oldest
@@ -290,6 +355,9 @@ function Comm:Pump()
   tokens = math.min(BURST, tokens + (now - lastRefill) * REFILL)
   lastRefill = now
   if now < pausedUntil then self:SchedulePump(pausedUntil - now); return end
+  -- guild messages for a guild the character is no longer in never leave
+  local guild = guildName()
+  noticeGuild(guild)
 
   local sentSomething = true
   while tokens >= 1 and sentSomething do
@@ -298,7 +366,7 @@ function Comm:Pump()
       local q = queues[p]
       for i = 1, #q do
         local item = q[i]
-        if channelReady(item.channel) then
+        if channelReady(item.channel) and (item.channel ~= "GUILD" or guildMayGo(item.msg, guild)) then
           local result = transmit(item)
           if result == "throttled" then
             Comm.stats.throttled = Comm.stats.throttled + 1
@@ -362,7 +430,11 @@ local function enqueue(msgType, packets, channel, target, priority, key)
   -- once is enough. Packets differ only in their message id, so compare the text.
   local parts = {}
   for i, packet in ipairs(packets) do parts[i] = packet:match("^[^:]*:%d+/%d+:(.*)$") or packet end
-  local sig = msgType .. "\1" .. tostring(channel) .. "\1" .. tostring(target or "") .. "\1" .. table.concat(parts)
+  -- a guild message is for the guild of the moment (nil: not named yet)
+  local guild = channel == "GUILD" and guildName() or nil
+  noticeGuild(guild)
+  local sig = msgType .. "\1" .. tostring(channel) .. "\1" .. tostring(target or "") .. "\1" .. tostring(guild or "")
+    .. "\1" .. table.concat(parts)
   local same = bySig[sig]
   if same and not same.dead and same.sent < same.n then
     Comm.stats.coalesced = Comm.stats.coalesced + 1
@@ -375,7 +447,7 @@ local function enqueue(msgType, packets, channel, target, priority, key)
     HSQ:Debug("send queue full, dropped:", msgType)
     return false, "queue full"
   end
-  local msg = { n = #packets, sent = 0, prio = prio, sig = sig, key = key }
+  local msg = { n = #packets, sent = 0, prio = prio, sig = sig, key = key, guild = guild }
   bySig[sig] = msg
   if key then byKey[key] = msg end
   local q = queues[prio]

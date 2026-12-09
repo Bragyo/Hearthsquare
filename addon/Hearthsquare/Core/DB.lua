@@ -211,8 +211,8 @@ end
 -- name, nil when it is in no guild now. Saved data is kept per guild already.
 -- What is kept in memory is not, so it goes here, before anything is read or
 -- decided for the new guild: the roster (a rank from the old guild must never
--- judge a record of the new one), the rights, the ledger's caches, and what
--- Sync and the data flow had waiting. Everything that compares against
+-- judge a record of the new one), the rights, the ledger's caches, what Sync
+-- and the data flow had waiting, and the guild messages not sent yet. Everything that compares against
 -- Ledger.version or Members.version follows by itself.
 function DB:NoteSwitch(key)
   local old = self.activeGuild
@@ -220,6 +220,8 @@ function DB:NoteSwitch(key)
   self.activeGuild = key
   -- the first guild of this session: nothing to forget
   if not self.guildNoted then self.guildNoted = true; return false end
+  -- guild messages still waiting for the old guild never reach the new one
+  if HSQ.Comm and HSQ.Comm.DropOtherGuilds then HSQ.Comm:DropOtherGuilds(key) end
   local M, Led = HSQ.Members, HSQ.Ledger
   if old ~= nil then
     -- (coming from no guild, all this went when the old guild was left)

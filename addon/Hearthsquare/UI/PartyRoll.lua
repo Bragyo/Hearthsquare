@@ -31,8 +31,8 @@ local win
 -- What the window remembers between draws (never saved):
 --   start      the starting number picked for the next sign-up
 --   fresh      the table id when a roll just came in (animate it)
---   seenId, seenCount  the table and the number of rolls drawn last
---   anim       "<id>:<rolls>" while a roll's animation runs
+--   seenId, seenCount  the table and its seq (PartyRoll.Seq) drawn last
+--   anim       "<id>:<seq>" while a roll's animation runs
 --   pendingSkull  the player whose 1 is still spinning in (skull waits)
 --   winPending the table id when a win came in while the window was open
 --   bannerId   the table the banner shows
@@ -141,7 +141,7 @@ local function statusText(t)
       lines[1] = string.format(L["%s rolls next: /roll %s"], display(cur), tostring(s.ceiling))
     end
     local ig = t.ignored
-    if type(ig) == "table" and ui.ignoredId == t.id and ui.ignoredAt == #s.rolls then
+    if type(ig) == "table" and ui.ignoredId == t.id and ui.ignoredAt == PR.Seq(s) then
       lines[#lines + 1] = ignoredText(ig, s)
     end
   else
@@ -471,11 +471,13 @@ function Window:Draw()
 
   -- A roll that just came in plays its animation; any other redraw (the window
   -- opening, a message, a click) shows where things stand.
+  -- (counted by the state's seq: the kept rolls stop growing at 100)
   local id = t and t.id
-  local key = t and (t.id .. ":" .. #rolls)
-  local fresh = t ~= nil and ui.fresh == id and ui.seenId == id and #rolls == (ui.seenCount or 0) + 1 and last ~= nil
+  local seq = s and PR.Seq(s) or 0
+  local key = t and (t.id .. ":" .. seq)
+  local fresh = t ~= nil and ui.fresh == id and ui.seenId == id and seq == (ui.seenCount or 0) + 1 and last ~= nil
   ui.fresh = nil
-  ui.seenId, ui.seenCount = id, #rolls
+  ui.seenId, ui.seenCount = id, seq
   if fresh then
     ui.anim = key
     ui.pendingSkull = last.v == 1 and last.who or nil
@@ -595,7 +597,7 @@ function Window:OnEnable()
       ui.problem = nil
       if t and Window:IsOpen() then ui.fresh = t.id end
     elseif what == "ignored" then
-      if t and t.state then ui.ignoredId, ui.ignoredAt = t.id, #t.state.rolls end
+      if t and t.state then ui.ignoredId, ui.ignoredAt = t.id, PR.Seq(t.state) end
     elseif what == "win" then
       -- (a 1 that landed at once may have shown the banner already)
       if t and Window:IsOpen() and ui.bannerId ~= t.id then ui.winPending = t.id end

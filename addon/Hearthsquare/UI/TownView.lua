@@ -7,6 +7,7 @@ local W, L, Theme, Util, Settings = HSQ.Widgets, HSQ.L, HSQ.Theme, HSQ.Util, HSQ
 local Towns, Town, Decor = HSQ.Towns, HSQ.Town, HSQ.Decor
 
 local MAP_W, MAP_H, TILE = 1002, 668, 256
+TownView.spots = {} -- where each building's sign stands now: { x, y } on the canvas, y down
 
 -- Map position (0-1) -> canvas position, given the current view. On a painted
 -- plate the position is across the plate; on the game's map, across the zone map.
@@ -323,6 +324,7 @@ function TownView:Refresh()
     py = Util.Clamp(py, -(h - 60), -40)
     hs:ClearAllPoints()
     hs:SetPoint("TOP", f.layer, "TOPLEFT", px, py + 15)
+    TownView.spots[idx] = { x = px, y = -py } -- (the holiday touches keep clear of it)
     hs.section = s.id
     TownView.SetFlag(hs, flags[s.id])
     hs.funcText = L[Towns.SECTION_FUNCTION[s.id]]
@@ -359,10 +361,53 @@ function TownView:Refresh()
     if not (painted and not lm) then place(s, lm) end
   end
   for i = idx + 1, #f.hotspots do f.hotspots[i]:Hide() end
+  for i = #self.spots, idx + 1, -1 do self.spots[i] = nil end
   self:RefreshSignpost(self.signs, flags)
 
   self:RefreshDecor(lite)
   f.buildBtn:SetShown(HSQ.Permissions:Can("town.build") and HSQ.DB:GuildKey() ~= nil)
+end
+
+local DISC = "Interface\\CharacterFrame\\TempPortraitAlphaMask" -- a plain round disc
+
+-- An item icon's square edge is dark: the holiday touches are cut round.
+local function setRound(e, on)
+  if on and not e.mask then
+    e.mask = e:CreateMaskTexture()
+    e.mask:SetAllPoints(e.tex)
+    e.mask:SetTexture(DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  end
+  if not e.mask or (e.masked or false) == on then return end
+  if on then e.tex:AddMaskTexture(e.mask) else e.tex:RemoveMaskTexture(e.mask) end
+  e.masked = on
+end
+
+-- Up to `count` places around (cx, cy) (canvas, y down) that keep clear of
+-- every building's sign and of the map's edges, and of each other.
+TownView.HOLIDAY_COUNT = 3
+local SIGN_HALF_W, SIGN_ABOVE, SIGN_BELOW = 70, 40, 50 -- a sign's marker, plaque and flag around its point
+local EDGE, BOTTOM = 36, 80 -- the map's edge, and its bottom band (the town's name, More places)
+function TownView.HolidaySpots(cx, cy, spots, w, h, count)
+  local out = {}
+  local function clear(x, y)
+    if w and w > 0 and (x < EDGE or x > w - EDGE) then return false end
+    if h and h > 0 and (y < EDGE or y > h - BOTTOM) then return false end
+    for _, s in ipairs(spots) do
+      if math.abs(x - s.x) < SIGN_HALF_W and y > s.y - SIGN_ABOVE and y < s.y + SIGN_BELOW then return false end
+    end
+    for _, o in ipairs(out) do
+      if (x - o.x) ^ 2 + (y - o.y) ^ 2 < 50 * 50 then return false end
+    end
+    return true
+  end
+  for _, r in ipairs({ { 95, 60 }, { 135, 85 }, { 175, 110 } }) do
+    for step = 0, 11 do
+      local angle = step / 12 * math.pi * 2 + math.pi / 12
+      local x, y = cx + math.cos(angle) * r[1], cy + math.sin(angle) * r[2]
+      if #out < count and clear(x, y) then out[#out + 1] = { x = x, y = y } end
+    end
+  end
+  return out
 end
 
 local function extra(f, i)
@@ -399,6 +444,7 @@ function TownView:RefreshDecor(lite)
       if d then
         n = n + 1
         local e = extra(f, n)
+        setRound(e, false)
         Decor.Apply(e.tex, d)
         if d.tint then e.tex:SetVertexColor(Theme:Color(d.tint)) else e.tex:SetVertexColor(1, 1, 1) end
         e:SetSize(d.size, d.size)
@@ -422,6 +468,7 @@ function TownView:RefreshDecor(lite)
       if i > 8 then break end
       n = n + 1
       local e = extra(f, n)
+      setRound(e, false)
       pcall(e.tex.SetAtlas, e.tex, "VignetteKill")
       e.tex:SetVertexColor(1, 0.85, 0.3) -- fixed color: gold tint of a boss kill mark on the map
       e:SetSize(18, 18)
@@ -435,17 +482,19 @@ function TownView:RefreshDecor(lite)
     local holiday = Town:Holiday()
     local set = holiday and Decor.SEASONAL[holiday]
     if set then
-      for i = 1, 6 do
+      -- a few round touches near the square, never over a building's sign
+      local cx, cy = project(view, self.center.x, self.center.y)
+      local places = TownView.HolidaySpots(cx, -cy, self.spots, f:GetWidth(), f:GetHeight(), self.HOLIDAY_COUNT)
+      for i, at in ipairs(places) do
         n = n + 1
         local e = extra(f, n)
         e.tex:SetTexture(set[(i - 1) % #set + 1])
-        e.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        e.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         e.tex:SetVertexColor(1, 1, 1)
+        setRound(e, true)
         e:SetSize(20, 20)
-        local angle = i / 6 * math.pi * 2
-        local px, py = project(view, self.center.x, self.center.y)
         e:ClearAllPoints()
-        e:SetPoint("CENTER", f.layer, "TOPLEFT", px + math.cos(angle) * 70, py + math.sin(angle) * 45)
+        e:SetPoint("CENTER", f.layer, "TOPLEFT", at.x, -at.y)
         e.tip, e.decorIndex = L["Holiday decorations"], nil
         e:Show()
       end

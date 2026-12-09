@@ -18,9 +18,11 @@
 --       order: 2 to MAX_PLAYERS full names, no doubles
 --       state = { start, order, out = { [name] = round }, removed = { [name] = true },
 --                 turn (index into order), ceiling, round, over, winner,
---                 rolls = { { who, v, of, round } } (the last KEEP_ROLLS) }
+--                 rolls = { { who, v, of, round } } (the last KEEP_ROLLS),
+--                 seq (every roll, skip and remove adds 1; never cut) }
 --   PartyRoll.Current(state)           -> the name whose turn it is (nil when over)
 --   PartyRoll.Alive(state)             -> names still in, in order
+--   PartyRoll.Seq(state)               -> seq (a state from 1.0.6 or older has none: its rolls count)
 --   PartyRoll.Apply(state, who, value, lo, hi) -> new state, or nil and "over" | "turn" | "range"
 --   PartyRoll.Skip(state)              -> new state (turn moves on, ceiling unchanged), or nil, "over"
 --   PartyRoll.Remove(state, name)      -> new state, or nil and "over" | "player"
@@ -44,15 +46,33 @@
 -- EVENTS: HSQ:Fire("PARTYROLL_CHANGED", what, ...) with what =
 --   "signup", "joined" (name), "dropped" (name), "begin", "roll" (who, value, of),
 --   "ignored" (who, value, why), "out" (who), "skip" (who), "win" (who), "end",
---   "hidden" (bool), "clear".
+--   "hidden" (bool), "sync" (the caller's answer moved my table on),
+--   "clear" ("group" when the table ended because my group no longer holds it).
+--
+-- THE GROUP: a table in sign-up or play belongs to my group and its caller.
+-- When I am in no group, or the caller is surely not in mine (every name in
+-- the group could be read), it ends for me quietly after GROUP_WAIT seconds:
+-- cleared, nothing said, nothing counted. Other changes in the group keep it.
+-- While I am in no group no roll is read.
 --
 -- MESSAGE "DP" (party or raid channel only, taken only from the table's
 -- caller, who must be in my group), field k:
 --   o sign-up opened { id, n }      s set-up { id, n, o = order }
---   k skip { id, r = rolls so far }  r remove { id, p = name, r }
+--   k skip { id, r, seq }            r remove { id, p = name, r, seq }
 --   e end { id }                     q where does the table stand { id, c = caller }
---   a its answer { id, t = the whole table } or { id, gone = true }
--- After the set-up every client reads the rolls itself.
+--   a its answer { id, t = the table, with its last 20 rolls } or { id, gone = true }
+-- After the set-up every client reads the rolls itself. r is the count of
+-- rolls kept (for 1.0.6 and older, which compare it), seq the state's seq;
+-- both are taken before the action. A client that sees a gap (a roll that
+-- does not fit, or a seq other than mine) asks the caller with "q", one ask at
+-- a time and at most one every ASK_GAP seconds, and takes the answer only
+-- when it is not behind its own table. The caller answers at most once every
+-- ANSWER_GAP seconds; the answer reaches the whole group. Ids start with the
+-- time, so the smaller id is the older sign-up: when two sign-ups are open at
+-- once, the smaller id wins on every client, and the caller of the winner
+-- sends its "o" once more for the clients that only know the other one.
+-- 1.0.6 and older ignore the new field seq (in "k", "r" and the state of an
+-- answer) and keep the first sign-up they saw.
 local _, HSQ = ...
 local PartyRoll = HSQ:NewModule("PartyRoll")
 local Util, L = HSQ.Util, HSQ.L
@@ -63,6 +83,10 @@ PartyRoll.DEFAULT = 1000
 PartyRoll.MAX_PLAYERS = 40      -- a full raid
 PartyRoll.KEEP_ROLLS = 100      -- rolls kept in a state (the oldest go first)
 PartyRoll.ASK_WAIT = 10         -- seconds a reloaded client waits for the caller's answer
+PartyRoll.ASK_GAP = 6           -- at most one ask every this many seconds (the caller answers one per 5)
+PartyRoll.ANSWER_GAP = 2        -- the caller answers at most this often; the answer reaches the whole group
+PartyRoll.ANSWER_SAME = 5       -- a client that asks again within this many seconds waits that long for it
+PartyRoll.GROUP_WAIT = 3        -- seconds before a table whose group looks gone ends (the roster can lag)
 PartyRoll.MSG = "DP"
 PartyRoll.random = function(n) return math.random(n) end -- the draw of the order (tests replace it)
 
@@ -103,6 +127,12 @@ local function isState(state)
   return type(state) == "table" and type(state.order) == "table" and type(state.out) == "table"
 end
 
+function PartyRoll.Seq(state)
+  if not isState(state) then return 0 end
+  if whole(state.seq) then return state.seq end
+  return type(state.rolls) == "table" and #state.rolls or 0
+end
+
 function PartyRoll.New(start, order)
   if type(order) ~= "table" or #order < 2 or #order > PartyRoll.MAX_PLAYERS then return nil, "players" end
   local seen, list = {}, {}
@@ -113,7 +143,7 @@ function PartyRoll.New(start, order)
   end
   start = PartyRoll.CleanStart(start)
   return { start = start, order = list, out = {}, removed = {}, turn = 1, ceiling = start, round = 1,
-    rolls = {}, over = false }
+    rolls = {}, over = false, seq = 0 }
 end
 
 function PartyRoll.Current(state)
@@ -159,6 +189,7 @@ function PartyRoll.Apply(state, who, value, lo, hi)
     return nil, "range"
   end
   local n = copy(state)
+  n.seq = PartyRoll.Seq(state) + 1
   n.rolls[#n.rolls + 1] = { who = who, v = value, of = state.ceiling, round = state.round }
   while #n.rolls > PartyRoll.KEEP_ROLLS do table.remove(n.rolls, 1) end
   if value == 1 then
@@ -175,6 +206,7 @@ end
 function PartyRoll.SkipState(state)
   if not isState(state) or state.over then return nil, "over" end
   local n = copy(state)
+  n.seq = PartyRoll.Seq(state) + 1
   n.turn = nextIn(n, state.turn)
   return n
 end
@@ -187,6 +219,7 @@ function PartyRoll.RemoveState(state, name)
   end
   if not found or state.out[name] then return nil, "player" end
   local n = copy(state)
+  n.seq = PartyRoll.Seq(state) + 1
   n.out[name] = state.round
   n.removed[name] = true
   return settle(n, state.turn, PartyRoll.Current(state) == name)
@@ -219,6 +252,13 @@ local function cleanState(s)
     if type(r) ~= "table" or not inOrder[r.who] or not whole(r.of) or r.of < 2 or r.of > start
       or not whole(r.v) or r.v < 1 or r.v > r.of or not whole(r.round) or r.round < 1 then return nil end
     n.rolls[i] = { who = r.who, v = r.v, of = r.of, round = r.round }
+  end
+  -- seq: every roll adds 1, so it is never below the rolls kept. A state from
+  -- 1.0.6 or older has none and stays without (Seq() counts its rolls).
+  n.seq = nil
+  if s.seq ~= nil then
+    if not whole(s.seq) or s.seq < #n.rolls or s.seq > 1000000000 then return nil end
+    n.seq = s.seq
   end
   n.turn, n.ceiling, n.round = s.turn, s.ceiling, s.round
   local alive = PartyRoll.Alive(n)
@@ -315,29 +355,54 @@ function PartyRoll:Channel()
   return inRaid() and "RAID" or "PARTY"
 end
 
--- The full names of everybody in my group (me included).
-local function groupNames()
-  local set = {}
+-- One unit of my group: its full name; false when somebody is there whose name
+-- cannot be read now (hidden, or not loaded yet); nil when nobody is there.
+local function unitEntry(unit)
+  local name = Util.UnitName(unit)
+  if name and name ~= _G.UNKNOWNOBJECT and name ~= "Unknown" then return name end
+  local ok, there = pcall(_G.UnitExists or function() return name ~= nil end, unit)
+  if not ok or Util.IsSecret(there) or there then return false end
+  return nil
+end
+
+-- The full names of everybody in my group (me included), and whether every
+-- name could be read.
+local function groupState()
+  local set, sure = {}, true
   local mine = me()
   if mine then set[mine] = true end
-  if not PartyRoll:InGroup() then return set end
+  if not PartyRoll:InGroup() then return set, true end
+  local function add(unit)
+    local name = unitEntry(unit)
+    if name then set[name] = true elseif name == false then sure = false end
+  end
   if inRaid() then
     local count = 40
     local ok, n = pcall(_G.GetNumGroupMembers or function() return 40 end)
     if ok and whole(n) and n >= 0 and n <= 40 then count = n end
-    for i = 1, count do
-      local name = Util.UnitName("raid" .. i)
-      if name then set[name] = true end
-    end
+    for i = 1, count do add("raid" .. i) end
   else
-    for i = 1, 4 do
-      local name = Util.UnitName("party" .. i)
-      if name then set[name] = true end
-    end
+    for i = 1, 4 do add("party" .. i) end
   end
-  return set
+  return set, sure
 end
+
+local function groupNames() return (groupState()) end
 PartyRoll.GroupNames = groupNames
+
+-- Where a live table stands with my group: "ok", "gone" (I am in no group, or
+-- its caller is surely not in mine) or "unsure" (a name cannot be read now).
+local function groupVerdict(t)
+  if not PartyRoll:InGroup() then return "gone" end
+  if t.caller == me() then return "ok" end
+  local set, sure = groupState()
+  if set[t.caller] then return "ok" end
+  return sure and "gone" or "unsure"
+end
+
+local function dead(t)
+  return running(t) and groupVerdict(t) == "gone"
+end
 
 ---------------------------------------------------------------------------
 -- The caller's chat lines
@@ -400,16 +465,53 @@ local function send(data)
   return (HSQ.Comm:Send(PartyRoll.MSG, data, channel, nil, "NORMAL"))
 end
 
+-- The whole table for an answer. Only the last SNAPSHOT_ROLLS rolls go along:
+-- 100 rolls would be about 30 packets, and an answer must be quick to help.
+local SNAPSHOT_ROLLS = 20
 local function snapshot(t)
   local s = { id = t.id, caller = t.caller, phase = t.phase, start = t.start, players = t.players }
-  if t.state then s.state = t.state end
+  local state = t.state
+  if state and #state.rolls > SNAPSHOT_ROLLS then
+    local short = {}
+    for k, v in pairs(state) do short[k] = v end
+    short.rolls = {}
+    for i = #state.rolls - SNAPSHOT_ROLLS + 1, #state.rolls do short.rolls[#short.rolls + 1] = state.rolls[i] end
+    state = short
+  end
+  s.state = state
   return s
 end
 
+-- Ids have a fixed width and start with the time in seconds (it wraps about
+-- every 12 days), so the smaller id is the older sign-up.
 local idCount = 0
 local function newId()
   idCount = idCount + 1
-  return string.format("%x%x%x", Util.Now() % 1048576, math.random(0, 65535), idCount % 256)
+  return string.format("%05x%04x%02x", Util.Now() % 1048576, math.random(0, 65535), idCount % 256)
+end
+
+-- a before b, byte by byte: the same answer on every client, in any language.
+local function idBefore(a, b)
+  for i = 1, math.min(#a, #b) do
+    local x, y = a:byte(i), b:byte(i)
+    if x ~= y then return x < y end
+  end
+  return #a < #b
+end
+PartyRoll.IdBefore = idBefore
+
+-- How far a copy of one table has come against another: the phase first,
+-- then seq (the rolls kept when either has no seq). -1, 0 or 1.
+local PHASE = { signup = 1, playing = 2, ended = 3 }
+local function progress(a, b)
+  local pa, pb = PHASE[a.phase] or 0, PHASE[b.phase] or 0
+  if pa ~= pb then return pa < pb and -1 or 1 end
+  local sa, sb = a.state, b.state
+  if not sa or not sb then return 0 end
+  local x, y
+  if whole(sa.seq) and whole(sb.seq) then x, y = sa.seq, sb.seq else x, y = #sa.rolls, #sb.rolls end
+  if x == y then return 0 end
+  return x < y and -1 or 1
 end
 
 ---------------------------------------------------------------------------
@@ -483,9 +585,23 @@ local function callerOnly()
   return t
 end
 
+-- My group no longer holds this table (I left, or its caller did): it ends for
+-- me quietly. Nothing is said and nothing counts.
+local function leave(t, why)
+  if live() ~= t then return end
+  store().party = nil
+  PartyRoll.pending, PartyRoll.reloadAsk = nil, nil
+  trace("left", why)
+  fire("clear", "group")
+end
+
 function PartyRoll:OpenSignup(start)
   if not self:Channel() then return false, L["You are not in a party or raid."] end
-  if running(live()) then return false, L["A Deathroll is already running."] end
+  local old = live()
+  if running(old) then
+    if not dead(old) then return false, L["A Deathroll is already running."] end
+    leave(old, "caller")
+  end
   local mine = me()
   if not mine then return false, L["You are not in a party or raid."] end
   local t = { id = newId(), phase = "signup", caller = mine, start = PartyRoll.CleanStart(start), players = { mine } }
@@ -546,11 +662,11 @@ local function liveSkip(self)
   local who = PartyRoll.Current(t.state)
   local n = PartyRoll.SkipState(t.state)
   if not n then return false, L["The game is not running."] end
-  local r = #t.state.rolls
+  local r, seq = #t.state.rolls, PartyRoll.Seq(t.state)
   t.state = n
   trace("skip", tag(who))
   say(nextLine(n))
-  send({ k = "k", id = t.id, r = r })
+  send({ k = "k", id = t.id, r = r, seq = seq })
   fire("skip", who)
   return true
 end
@@ -563,11 +679,11 @@ local function liveRemove(self, name)
   local wasTurn = PartyRoll.Current(t.state) == name
   local n = PartyRoll.RemoveState(t.state, name)
   if not n then return false, L["That player is not in the game."] end
-  local r = #t.state.rolls
+  local r, seq = #t.state.rolls, PartyRoll.Seq(t.state)
   t.state = n
   trace("remove", tag(name))
   if wasTurn or n.over then say(nextLine(n)) end
-  send({ k = "r", id = t.id, p = name, r = r })
+  send({ k = "r", id = t.id, p = name, r = r, seq = seq })
   fire("out", name)
   if n.over then finish(t) end
   return true
@@ -605,6 +721,7 @@ function PartyRoll:Clear()
   if not t then return true end
   if running(t) and t.caller == me() then self:End() end
   store().party = nil
+  self.pending = nil
   trace("clear")
   fire("clear")
   return true
@@ -643,32 +760,47 @@ local function makeRollPattern()
   return "^" .. p .. "$"
 end
 
-local function inOrder(state, name)
-  for _, p in ipairs(state.order) do
+local function listed(list, name)
+  for _, p in ipairs(list) do
     if p == name then return true end
   end
   return false
 end
 
--- A system line: a roll goes through the rules.
+-- A roll that did not count but would fit a game ahead of my copy: I may have
+-- missed a roll, a skip or a remove. A player who is out, or a range no game
+-- of this size can have, is only a stray roll.
+local function maybeBehind(state, name, why, lo, hi)
+  if state.out[name] or lo ~= 1 or not whole(hi) or hi < 2 or hi > state.start then return false end
+  return why == "turn" or (why == "range" and hi ~= state.ceiling)
+end
+
+-- A system line: a roll goes through the rules. None is read while I am in
+-- no group.
 function PartyRoll:OnSystem(text)
   local t = live()
-  if not running(t) then return end
+  if not running(t) or not self:InGroup() then return end
   if Util.IsSecret(text) then return setHidden(t, true) end
   if type(text) ~= "string" then return end
   setHidden(t, false)
-  if t.phase ~= "playing" then return end
   rollPattern = rollPattern or makeRollPattern()
   local who, v, lo, hi = text:match(rollPattern)
   if not who then return end
   local name = Util.FullName(who)
   v, lo, hi = tonumber(v), tonumber(lo), tonumber(hi)
-  if not name or not v or not inOrder(t.state, name) then return end
+  if not name or not v then return end
+  if t.phase ~= "playing" then
+    -- a first roll from somebody signed up: the set-up may have passed me by
+    if lo == 1 and hi == t.start and listed(t.players, name) then self:Ask(nil, { who = name, v = v, hi = hi }) end
+    return
+  end
+  if not listed(t.state.order, name) then return end
   local n, why = PartyRoll.Apply(t.state, name, v, lo, hi)
   if not n then
     t.ignored = { who = name, v = v, lo = lo, hi = hi, why = why }
     trace("ignored", tag(name), v, lo, hi, why)
     fire("ignored", name, v, why)
+    if maybeBehind(t.state, name, why, lo, hi) then self:Ask(nil, t.ignored) end
     return
   end
   local of = t.state.ceiling
@@ -708,29 +840,169 @@ function PartyRoll:OnGroupChat(text, sender)
   fire("joined", name)
 end
 
--- Ask the caller where the table stands; with no answer in ASK_WAIT seconds
--- the table is cleared quietly.
-function PartyRoll:Ask()
+-- C_Timer.After when the game has it; false when it could not be set.
+local function after(seconds, fn)
+  if not (C_Timer and C_Timer.After) then return false end
+  C_Timer.After(seconds, fn)
+  return true
+end
+
+-- Ask the caller where the table stands: after a reload (wipe) or after I
+-- missed something (roll: the roll that did not fit, if a roll made me ask).
+-- One ask at a time and at most one every ASK_GAP seconds (a later one waits
+-- for its turn); a miss while an ask is out asks once more after the answer,
+-- unless the answer holds that roll. Only after a reload does an ask with no
+-- answer in ASK_WAIT seconds clear the table quietly (my copy may be stale
+-- and the caller gone): a game that is still going for me is kept. The
+-- caller never asks.
+function PartyRoll:Ask(wipe, roll)
   local t = live()
-  if not running(t) or t.caller == me() then return end
-  t.asking = true
+  if not running(t) or t.caller == me() or not self:Channel() then return false end
+  local p = self.pending
+  if p and p.id == t.id then
+    p.again = true
+    if type(roll) == "table" then p.roll = roll else p.gap = true end
+    return false
+  end
+  local now = GetTime()
+  local wait = self.lastAsk and (self.lastAsk + self.ASK_GAP - now) or 0
+  if wait > 0 then
+    if not self.askLater then
+      self.askLater = after(wait, function()
+        self.askLater = nil
+        self:Ask(wipe)
+      end)
+    end
+    return false
+  end
+  local ask = { id = t.id, wipe = wipe and true or nil }
+  self.pending, self.lastAsk = ask, now
+  trace("ask", wipe and "reload" or "gap")
   send({ k = "q", id = t.id, c = t.caller })
-  local id = t.id
-  if C_Timer and C_Timer.After then
-    C_Timer.After(self.ASK_WAIT, function()
+  after(self.ASK_WAIT, function()
+    if self.pending ~= ask then return end
+    self.pending = nil
+    local cur = live()
+    if not running(cur) or cur.id ~= ask.id then return end
+    if ask.wipe then
+      store().party = nil
+      trace("no answer, cleared")
+      fire("clear")
+    elseif ask.again then
+      self:Ask()
+    end
+  end)
+  return true
+end
+
+-- The caller's answer goes to the whole group, so one answer every
+-- ANSWER_GAP seconds serves every client that asked meanwhile. slow: the
+-- client asked again within ANSWER_SAME seconds; its answer waits that long
+-- after the last one instead of being dropped (a client on 1.0.6 clears its
+-- table when an ask goes unanswered).
+function PartyRoll:Answer(id, slow)
+  local t = live()
+  if not t or t.id ~= id or t.caller ~= me() then return end
+  local gap = slow and self.ANSWER_SAME or self.ANSWER_GAP
+  local wait = self.answeredAt and (self.answeredAt + gap - GetTime()) or 0
+  if wait > 0 then
+    if not self.answerLater then
+      self.answerLater = after(wait, function()
+        self.answerLater = nil
+        self:Answer(id)
+      end)
+    end
+    return
+  end
+  self.answeredAt = GetTime()
+  trace("answer", t.phase)
+  send({ k = "a", id = id, t = snapshot(t) })
+end
+
+-- After a change in my group, and once after loading: a table whose group
+-- looks gone ends if it still looks gone GROUP_WAIT seconds later (the roster
+-- can lag behind); a reloaded table whose caller is here asks the caller.
+function PartyRoll:CheckGroup()
+  local t = live()
+  if not running(t) then
+    self.reloadAsk = nil
+    return
+  end
+  if groupVerdict(t) == "gone" then
+    local id = t.id
+    if self.groupWait == id then return end
+    self.groupWait = id
+    local function confirm()
+      if self.groupWait == id then self.groupWait = nil end
       local now = live()
-      if now and now.id == id and now.asking then
-        store().party = nil
-        trace("no answer, cleared")
-        fire("clear")
-      end
-    end)
+      if not running(now) or now.id ~= id then return end
+      if groupVerdict(now) == "gone" then return leave(now, self:InGroup() and "caller" or "solo") end
+      self:CheckGroup()
+    end
+    if not after(self.GROUP_WAIT, confirm) then confirm() end
+    return
+  end
+  if self.reloadAsk == t.id then
+    self.reloadAsk = nil
+    self:Ask(true)
   end
 end
 
 local function adopt(t, what)
   store().party = t
   fire(what)
+end
+
+local PHASE_EVENT = { signup = "signup", playing = "begin", ended = "end" }
+
+-- Whether a table's kept rolls hold this roll ({ who, v, hi }).
+local function holds(t, roll)
+  if not (t and t.state and type(roll) == "table") then return false end
+  for _, r in ipairs(t.state.rolls) do
+    if r.who == roll.who and r.v == roll.v and r.of == roll.hi then return true end
+  end
+  return false
+end
+
+-- A caller's answer (to my ask or to somebody else's: it reaches the whole
+-- group). For the table I have, it is taken only when it is not behind my
+-- copy: ahead, or level when I asked. A late or doubled answer changes
+-- nothing and never counts a game twice.
+function PartyRoll:OnAnswer(d, sender, t, fromCaller)
+  local p = self.pending
+  local asked = fromCaller and p ~= nil and p.id == d.id
+  if asked then self.pending = nil end
+  if d.gone then
+    if asked then
+      store().party = nil
+      trace("caller has no table, cleared")
+      fire("clear")
+    end
+    return
+  end
+  local n = cleanTable(d.t)
+  if n and n.id == d.id and n.caller == sender and (fromCaller or not running(t)) then
+    local ahead = fromCaller and progress(n, t) or 1
+    if ahead > 0 or (ahead == 0 and asked) then
+      local what = PHASE_EVENT[n.phase]
+      if fromCaller then
+        if t.counted then n.counted = true end
+        n.hidden = t.hidden
+        if n.phase == t.phase then what = "sync" end
+      end
+      trace("adopt", n.phase, n.state and PartyRoll.Seq(n.state) or 0)
+      if n.phase == "ended" and n.state and n.state.over then
+        store().party = n
+        count(n)
+        fire("win", n.state.winner)
+      else
+        adopt(n, what)
+      end
+    else
+      trace("answer", "not newer")
+    end
+  end
+  if asked and p.again and (p.gap or not holds(live(), p.roll)) then self:Ask() end
 end
 
 function PartyRoll:OnMessage(d, sender, channel)
@@ -746,10 +1018,34 @@ function PartyRoll:OnMessage(d, sender, channel)
   trace("in", k, fromCaller and "caller" or "other")
 
   if k == "o" then
-    if running(t) then return end -- one table at a time
+    if running(t) then
+      if t.id == d.id then return end
+      if t.caller == sender then
+        -- a caller has one table at a time: mine is over for it (I missed its end)
+        trace("signup", "caller moved on")
+      elseif dead(t) then
+        leave(t, "caller")
+      elseif t.phase == "signup" and idBefore(d.id, t.id) then
+        -- two sign-ups at once: the older one (the smaller id) wins on every
+        -- client; if the one that lost is mine, it is dropped without a word
+        trace("signup", "lost")
+      else
+        -- one table at a time. Mine won: its caller sends it once more, for
+        -- the clients that only know the other sign-up.
+        if t.phase == "signup" and t.caller == me() and self.announceLimit(d.id) then
+          trace("signup", "won")
+          send({ k = "o", id = t.id, n = t.start })
+        end
+        return
+      end
+    end
     adopt({ id = d.id, phase = "signup", caller = sender, start = PartyRoll.CleanStart(d.n), players = { sender } }, "signup")
   elseif k == "s" then
-    if running(t) and not fromCaller then return end
+    if t and t.id == d.id and t.phase ~= "signup" then return end -- I have this game already
+    if running(t) and not fromCaller and t.caller ~= sender then -- (from my caller: a newer table)
+      if not dead(t) then return end
+      leave(t, "caller")
+    end
     local state = PartyRoll.New(d.n, d.o)
     if not state or state.start ~= d.n then return end
     local players = {}
@@ -757,39 +1053,35 @@ function PartyRoll:OnMessage(d, sender, channel)
     adopt({ id = d.id, phase = "playing", caller = sender, start = state.start, players = players, state = state }, "begin")
   elseif k == "q" then
     if d.c ~= me() then return end
-    if not self.answerLimit(sender) then return end
+    local fresh = self.answerLimit(sender)
     if t and t.id == d.id and t.caller == me() then
-      send({ k = "a", id = d.id, t = snapshot(t) })
-    else
+      self:Answer(d.id, not fresh)
+    elseif fresh then
       send({ k = "a", id = d.id, gone = true })
     end
   elseif k == "a" then
-    if d.gone then
-      if fromCaller and t.asking then
-        store().party = nil
-        fire("clear")
-      end
-      return
-    end
-    local n = cleanTable(d.t)
-    if not n or n.id ~= d.id or n.caller ~= sender then return end
-    if not fromCaller and running(t) then return end
-    if fromCaller and t.counted then n.counted = true end
-    if n.phase == "ended" and n.state and n.state.over then
-      store().party = n
-      count(n)
-      fire("win", n.state.winner)
-    else
-      adopt(n, n.phase == "signup" and "signup" or (n.phase == "playing" and "begin" or "end"))
-    end
+    self:OnAnswer(d, sender, t, fromCaller)
   elseif fromCaller and running(t) then
     if k == "e" then
       t.phase = "ended"
       fire("end")
-    elseif k == "r" and t.phase == "signup" then
-      if validName(d.p) and dropFrom(t, d.p) then fire("dropped", d.p) end
-    elseif (k == "k" or k == "r") and t.phase == "playing" then
-      if d.r ~= #t.state.rolls then return self:Ask() end -- I missed a roll, or saw one too many
+    elseif t.phase == "signup" then
+      if k == "r" and d.seq == nil and d.r == nil then
+        if validName(d.p) and dropFrom(t, d.p) then fire("dropped", d.p) end
+      elseif k == "k" or k == "r" then
+        return self:Ask() -- a skip or remove in play: the set-up passed me by
+      end
+    elseif k == "k" or k == "r" then
+      local mine, theirs
+      if d.seq ~= nil then
+        mine, theirs = PartyRoll.Seq(t.state), d.seq
+      else
+        mine, theirs = #t.state.rolls, d.r -- a caller on 1.0.6 or older
+      end
+      if theirs ~= mine then -- I missed something, or saw one too many
+        trace("gap", mine, whole(theirs) and theirs or "?")
+        return self:Ask()
+      end
       if k == "k" then
         local who = PartyRoll.Current(t.state)
         local n = PartyRoll.SkipState(t.state)
@@ -809,17 +1101,23 @@ end
 ---------------------------------------------------------------------------
 -- Start
 ---------------------------------------------------------------------------
+-- After a reload: the saved table, checked. A running one that is not mine
+-- asks its caller; one whose group is gone ends (see CheckGroup).
 function PartyRoll:Load()
   local g = store()
+  self.pending, self.reloadAsk = nil, nil
   if g.party == nil then return end
   local t = cleanTable(g.party)
   if t and type(g.party.ignored) == "table" then t.ignored = g.party.ignored end
   g.party = t
-  if running(t) and t.caller ~= me() then self:Ask() end
+  if not running(t) then return end
+  if t.caller ~= me() then self.reloadAsk = t.id end
+  self:CheckGroup()
 end
 
 function PartyRoll:OnEnable()
-  self.answerLimit = Util.Limiter(5, 1)
+  self.answerLimit = Util.Limiter(self.ANSWER_SAME, 1)
+  self.announceLimit = Util.Limiter(30, 1)
   local look = Util.Limiter(10, 40)
   self:Load()
   HSQ.Comm:Register(self.MSG, function(d, sender, channel)
@@ -830,5 +1128,8 @@ function PartyRoll:OnEnable()
   for _, event in ipairs({ "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_RAID",
     "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING" }) do
     HSQ:OnWoW(event, function(text, sender) PartyRoll:OnGroupChat(text, sender) end)
+  end
+  for _, event in ipairs({ "GROUP_ROSTER_UPDATE", "GROUP_LEFT" }) do
+    HSQ:OnWoW(event, function() PartyRoll:CheckGroup() end)
   end
 end

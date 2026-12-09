@@ -23,7 +23,9 @@
 --   Milestones:Cheer(moment)       send a cheer back to the member.
 --   Milestones:Feed()              what this client saw, newest first, for the timeline.
 --   Milestones:View(moment)        what a notice shows: { name, class, title, line,
---       icon, grand, group, canCheer, moment, onClick }.
+--       icon, grand, group, canCheer, moment, onClick, who ("guild"/"friend"),
+--       tag, canWhisper, whisper }.
+--   Milestones:Whisper(moment)     open the chat box to whisper that person.
 --
 -- The message "MS" is always about its sender: it carries no name, so nobody
 -- can announce a moment for somebody else. A build that does not know "MS"
@@ -47,6 +49,10 @@ Milestones.DONE_MAX = 500     -- moments remembered as told, per character
 Milestones.ASK_FOR = 600      -- a loot moment waits this long for the member's answer
 Milestones.CHEER_WAIT = 20    -- cheers that arrive within this time are told in one notice
 Milestones.ITEM_TRIES = 4     -- times an item the game has not loaded yet is looked at again
+Milestones.SEND_TRIES = 3     -- times my own moment is tried again when it could not be sent
+Milestones.RECENT_MAX = 10    -- lines in the recent moments box (the oldest go first)
+Milestones.RECENT_DAYS = 3    -- a line older than this leaves the box by itself
+Milestones.SEND_AGAIN = 30    -- seconds between those tries
 
 -- group: the switch under Notifications. privacy: the member's own sharing
 -- choice it follows. loot: needs the member's yes to share loot, and goes to
@@ -82,6 +88,11 @@ Milestones.GROUPS = {
 for _, g in ipairs(Milestones.GROUPS) do
   Settings:Define({ key = "milestones." .. g.id, category = "notifications", default = true, label = g.label, help = g.help })
 end
+Settings:Define({
+  key = "milestones.box", category = "notifications", default = true,
+  label = "Milestones: recent moments box",
+  help = "A small box that keeps the latest moments of guildmates and friends on screen until you close it, so nothing is missed while you are away.",
+})
 -- My own side. These two are plain switches on this computer and not privacy
 -- categories: every published build refuses a privacy record that names a
 -- category it does not know. Off means the message is never sent; nobody keeps
@@ -241,6 +252,13 @@ function Milestones:TryAsk()
   W.Confirm("HSQ_MILESTONE_LOOT",
     string.format(L["You got %s. Tell the guild about your big loot (epic items and items from your Wishlist)? You are asked once, and you can change it under Privacy."], item),
     function() answer(true) end)
+  local visible = _G.StaticPopup_Visible
+  if type(visible) == "function" and not visible("HSQ_MILESTONE_LOOT") then
+    -- the game had no room for it (other questions are open): ask again later
+    self.popupUp = false
+    C_Timer.After(5, function() Milestones:TryAsk() end)
+    return
+  end
   local dialog = type(_G.StaticPopupDialogs) == "table" and _G.StaticPopupDialogs["HSQ_MILESTONE_LOOT"] or nil
   if type(dialog) == "table" then
     dialog.OnCancel = function(_, _, reason)
@@ -271,6 +289,22 @@ end
 -- Telling my own moment
 ---------------------------------------------------------------------------
 local sendLimit = Util.Limiter(60, 3)
+local sendTries = {}     -- [moment key] = tries so far of a moment that could not be sent
+
+-- My moment could not be sent (no room in the queue, the guild channel is not
+-- there right now): tried again a few times, then let go.
+local function sendLater(self, kind, d)
+  local key = keyOf(kind, d)
+  local tries = (sendTries[key] or 0) + 1
+  if tries > self.SEND_TRIES then
+    sendTries[key] = nil
+    self:MarkTold(kind, d)
+    return false, "failed"
+  end
+  sendTries[key] = tries
+  C_Timer.After(self.SEND_AGAIN, function() Milestones:Announce(kind, d) end)
+  return false, "later"
+end
 
 -- Friends who run Hearthsquare, are online and are not in my guild: { name, id }
 local function friendsToTell()
@@ -307,11 +341,13 @@ function Milestones:Announce(kind, d)
     if choice == nil then askLoot(self, kind, d); return false, "asked" end
   end
   if not sendLimit("me") then self:MarkTold(kind, d); return false, "busy" end
-  self:MarkTold(kind, d)
   local now = Util.Now()
   local msg = { k = kind, v = d.v, id = d.id, n = d.n, f = d.first and 1 or nil, t = now }
   local Comm = HSQ.Comm
-  Comm:Send("MS", msg, "GUILD", nil, "NORMAL")
+  -- told only once it is on its way (a character in no guild tells friends only)
+  if IsInGuild() and not Comm:Send("MS", msg, "GUILD", nil, "NORMAL") then return sendLater(self, kind, d) end
+  sendTries[keyOf(kind, d)] = nil
+  self:MarkTold(kind, d)
   -- loot is for the guild only (that is what the member was asked)
   if not def.loot then
     for _, f in ipairs(friendsToTell()) do
@@ -406,11 +442,44 @@ function Milestones:Icon(m)
 end
 
 -- Is this one of the few grand moments (the banner)?
+-- The big banner (the user, 2026-12-09: for guildmates and friends alike): the
+-- top level, exalted, a profession at the top, a legendary item, a guild first kill.
 function Milestones:Grand(m)
-  if m.kind == "kill" then return true end
+  if m.kind == "kill" or m.kind == "rep" or m.kind == "prof" then return true end
   if m.kind == "level" then return m.v == Milestones.MaxLevel() end
   if m.kind == "loot" or m.kind == "wish" then return (m.q or 0) >= 5 end
   return false
+end
+
+-- How I know the person of a moment: "guild" (a guildmate), "both" (a guildmate
+-- who is also my friend), "bn" (a Battle.net friend), "friend" (on the game's
+-- friends list), nil for the guild's own moments (a first kill). Second value:
+-- a friend's guild, when their Hearthsquare said it.
+function Milestones.TagOf(how)
+  if how == "both" then return L["Guildmate and friend"] end
+  if how == "bn" then return L["Battle.net friend"] end
+  if how == "friend" then return L["Friend"] end
+  return L["Guildmate"]
+end
+
+function Milestones:KnowHow(m)
+  if type(m) ~= "table" or m.kind == "kill" or type(m.name) ~= "string" then return nil end
+  local M, F = HSQ.Members, HSQ.Friends
+  local member = not m.friend and M and M:Has(m.name) and true or false
+  local noted = F and type(F.list) == "table" and F.list[m.name] or nil
+  if type(noted) ~= "table" then noted = nil end
+  local bn = m.channel == "BN" or (noted ~= nil and noted.via == "bn")
+  if not bn and F and F.BattleNetOnline then
+    for _, f in ipairs(F:BattleNetOnline()) do
+      if f.name == m.name then bn = true break end
+    end
+  end
+  local friend = bn or noted ~= nil or (F and F.OnGameLists and F:OnGameLists(m.name)) and true or false
+  local guild = noted and noted.guild or nil
+  if member then return friend and "both" or "guild", nil end
+  if bn then return "bn", guild end
+  if friend or m.friend then return "friend", guild end
+  return "guild", nil -- (somebody the roster told of)
 end
 
 local function classOf(m)
@@ -419,13 +488,29 @@ local function classOf(m)
   if row and row.class then return row.class end
   if m.friend and HSQ.Friends and HSQ.Friends.GameFriends then
     for _, f in ipairs(HSQ.Friends:GameFriends()) do
-      if f.name == m.name then return f.class end
+      if f.name == m.name and f.class then return f.class end
     end
   end
-  return nil
+  return m.class -- (kept with a line of the recent box)
 end
 
--- What a notice shows.
+-- Open the chat box to whisper the person of a moment: a Battle.net friend
+-- through Battle.net (it reaches them on any character), anybody else by name.
+function Milestones:Whisper(m)
+  if type(m) ~= "table" or type(m.name) ~= "string" then return false end
+  local CFU = _G.ChatFrameUtil
+  if m.friend and HSQ.Friends and HSQ.Friends.GameFriends and CFU and type(CFU.SendBNetTell) == "function" then
+    for _, f in ipairs(HSQ.Friends:GameFriends() or {}) do
+      if f.name == m.name and f.bnName then return pcall(CFU.SendBNetTell, f.bnName) and true or false end
+    end
+  end
+  Util.Whisper(m.name)
+  return true
+end
+
+-- What a notice shows. Every notice of a person says how I know them (the
+-- tag, in guild green or Battle.net blue), so a friend's moment never looks
+-- like the guild's; a friend's big banner is drawn in blue (UI/MilestoneToast.lua).
 function Milestones:View(m)
   local view = { moment = m, name = m.name, class = classOf(m), icon = self:Icon(m), grand = self:Grand(m),
     group = KINDS[m.kind] and KINDS[m.kind].group or m.kind, canCheer = (m.live and not m.cheered) and true or false }
@@ -433,6 +518,16 @@ function Milestones:View(m)
   if m.kind == "kill" then heading = L["Guild first kill"] end
   view.title = heading or ""
   view.line = self:Line(m)
+  if m.kind ~= "kill" and type(m.name) == "string" then
+    local how, guild = m.how, m.friendGuild
+    if not how then how, guild = self:KnowHow(m) end
+    view.how = how or "guild"
+    view.who = (view.how == "guild" or view.how == "both") and "guild" or "friend"
+    view.tag = Milestones.TagOf(view.how)
+    view.friendGuild = guild
+    view.canWhisper = true
+    view.whisper = function() return Milestones:Whisper(m) end
+  end
   local M = HSQ.Members
   if m.name and M and M:Has(m.name) and HSQ.MemberCard and HSQ.MemberCard.Show then
     view.onClick = function() HSQ.MemberCard:Show(m.name) end
@@ -478,8 +573,25 @@ function Milestones:Feed()
   return out
 end
 
--- A member asked to keep something private: their lines of that kind go.
+-- A member asked to keep something private: their lines of that kind go (the
+-- timeline's and the recent box's), and so does a notice of that kind still
+-- waiting to be shown.
 local function forget(name, category)
+  local q = Milestones.queue or {}
+  for i = #q, 1, -1 do
+    local def = KINDS[q[i].kind]
+    if def and def.privacy == category and q[i].name == name then table.remove(q, i) end
+  end
+  local own = mine()
+  if own and type(own.recent) == "table" then
+    local gone = false
+    for i = #own.recent, 1, -1 do
+      local e = own.recent[i]
+      local def = type(e) == "table" and KINDS[e.k] or nil
+      if def and def.privacy == category and e.n == name then table.remove(own.recent, i); gone = true end
+    end
+    if gone then HSQ:Fire("MILESTONES_RECENT") end
+  end
   local st = guildStore()
   if not st then return end
   for i = #st.feed, 1, -1 do
@@ -493,6 +605,84 @@ for _, category in ipairs({ "professions", "reputation", "wishlists" }) do
 end
 
 ---------------------------------------------------------------------------
+-- The recent moments box's list (UI/MilestoneBox.lua draws it). Kept per
+-- character, so a player logged out while away still finds it; a line leaves
+-- when the box is closed, after RECENT_DAYS, or when ten newer ones came.
+---------------------------------------------------------------------------
+local liveRecent = {}    -- [key] = the moment itself while this session has it (it can be cheered)
+
+local function recentKey(m)
+  return tostring(m.name or m.team or "") .. "\1" .. m.kind .. "\1" .. tostring(m.v or "") .. "\1" .. tostring(m.id or m.n or "")
+end
+
+local function recentList()
+  local st = mine()
+  if not st then return nil end
+  if type(st.recent) ~= "table" then st.recent = {} end
+  return st.recent
+end
+
+local function fromEntry(e)
+  return { kind = e.k, name = e.n, v = e.v, id = e.id, n = e.x, first = e.first, from = e.from, tie = e.tie,
+    team = e.team, q = e.q, t = e.t, friend = e.fr, channel = e.bn and "BN" or nil, how = e.h, friendGuild = e.g,
+    class = e.c }
+end
+
+-- Put a moment at the top of the box's list and tell the box.
+function Milestones:Remember(m)
+  if not Settings:Get("milestones.box") then return false end
+  local list = recentList()
+  if not list then return false end
+  local key = recentKey(m)
+  for i = #list, 1, -1 do
+    if type(list[i]) ~= "table" or list[i].key == key then table.remove(list, i) end
+  end
+  table.insert(list, 1, { key = key, at = Util.Now(), t = m.t, k = m.kind, n = m.name, v = m.v, id = m.id, x = m.n,
+    first = m.first, from = m.from, tie = m.tie, team = m.team, q = m.q, fr = m.friend, bn = m.channel == "BN" or nil,
+    h = m.how, g = m.friendGuild, c = classOf(m) })
+  liveRecent[key] = m
+  for i = #list, self.RECENT_MAX + 1, -1 do
+    liveRecent[list[i].key] = nil
+    list[i] = nil
+  end
+  HSQ:Fire("MILESTONES_RECENT")
+  return true
+end
+
+-- The box's lines, newest first: { key, at, moment } (moment: the live one
+-- while this session has it, else rebuilt from what was kept).
+function Milestones:Recent()
+  local out = {}
+  local list = recentList()
+  if not list then return out end
+  local cutoff = Util.Now() - self.RECENT_DAYS * 86400
+  for i = #list, 1, -1 do
+    local e = list[i]
+    local P = HSQ.Privacy
+    local def = type(e) == "table" and KINDS[e.k] or nil
+    local bad = not def or type(e.at) ~= "number" or e.at < cutoff or type(e.key) ~= "string"
+      or (e.k ~= "kill" and type(e.n) ~= "string")
+      or (def and def.privacy and type(e.n) == "string" and P and P:Asked(e.n, def.privacy))
+    if bad then
+      if type(e) == "table" and type(e.key) == "string" then liveRecent[e.key] = nil end
+      table.remove(list, i)
+    end
+  end
+  for _, e in ipairs(list) do
+    out[#out + 1] = { key = e.key, at = e.at, moment = liveRecent[e.key] or fromEntry(e) }
+  end
+  return out
+end
+
+-- The box was closed: its lines go (the timeline keeps the guild's).
+function Milestones:ClearRecent()
+  local st = mine()
+  if st then st.recent = {} end
+  liveRecent = {}
+  HSQ:Fire("MILESTONES_RECENT")
+end
+
+---------------------------------------------------------------------------
 -- Showing: the queue that waits out fights
 ---------------------------------------------------------------------------
 Milestones.queue = {}
@@ -500,9 +690,7 @@ local seen = {}          -- [moment key] = { at, m }
 local shownAt = {}       -- GetTime() of the notices shown lately
 local showLimit = Util.Limiter(60, 1) -- one notice per member per minute
 
-local function momentKey(m)
-  return tostring(m.name or m.team or "") .. "\1" .. m.kind .. "\1" .. tostring(m.v or "") .. "\1" .. tostring(m.id or m.n or "")
-end
+local momentKey = recentKey -- (one moment, one key: the box and the "heard twice" check agree)
 
 -- May a notice go on screen right now?
 function Milestones:CanShow()
@@ -514,6 +702,13 @@ function Milestones:CanShow()
     if ok and not Util.IsSecret(busy) and busy then return false end
   end
   return true
+end
+
+-- Kept private by its member (asked of the guild): never shown, never kept.
+local function private(m)
+  local def = KINDS[m.kind]
+  local P = HSQ.Privacy
+  return def and def.privacy and m.name and m.name ~= me() and P and P:Asked(m.name, def.privacy) and true or false
 end
 
 local function wanted(m)
@@ -529,7 +724,8 @@ local function present(view)
   if Toast and Toast.Show then return Toast:Show(view) end
   -- no notice of its own (a reduced load): the plain one
   local N = HSQ.Notify
-  if N and N.Show then N:Show({ title = view.title, text = view.line, icon = view.icon, onClick = view.onClick }) end
+  local title = view.tag and string.format("%s (%s)", tostring(view.title), view.tag) or view.title
+  if N and N.Show then N:Show({ title = title, text = view.line, icon = view.icon, onClick = view.onClick }) end
   return true
 end
 
@@ -558,8 +754,9 @@ function Milestones:Pump()
     local i = 1
     while i <= #q do
       local m = q[i]
-      if not wanted(m) or #shownAt >= self.WINDOW_MAX then
-        table.remove(q, i) -- switched off meanwhile, or too many in a short time: the timeline has it
+      if not wanted(m) or private(m) or #shownAt >= self.WINDOW_MAX then
+        -- switched off or made private meanwhile, or too many in a short time
+        table.remove(q, i)
       else
         local view = self:View(m)
         if roomFor(view) then
@@ -580,8 +777,7 @@ end
 function Milestones:Push(m)
   local def = type(m) == "table" and KINDS[m.kind] or nil
   if not def then return false end
-  local P = HSQ.Privacy
-  if def.privacy and m.name and m.name ~= me() and P and P:Asked(m.name, def.privacy) then return false end
+  if private(m) then return false end
   m.t = type(m.t) == "number" and m.t or Util.Now()
   local now, key = GetTime(), momentKey(m)
   for k, s in pairs(seen) do
@@ -600,6 +796,9 @@ function Milestones:Push(m)
   if m.mine or m.name == me() then return "feed" end
   if not wanted(m) then return "feed" end
   if Util.Now() - m.t > self.STALE then return "feed" end
+  if m.kind ~= "kill" and type(m.name) == "string" and not m.how then m.how, m.friendGuild = self:KnowHow(m) end
+  -- the box keeps it even when the notices are held back (too many at once)
+  self:Remember(m)
   if not showLimit(m.name or m.kind) then return "feed" end
   local q = self.queue
   if #q >= self.QUEUE_MAX then table.remove(q, 1) end
@@ -622,8 +821,10 @@ end
 ---------------------------------------------------------------------------
 -- A moment arrives from somebody's addon
 ---------------------------------------------------------------------------
-local perMinute = Util.Limiter(60, 1)
-local perTen = Util.Limiter(600, 4)
+-- as many as a member's own addon may send (3 a minute); only one of them
+-- becomes a notice (showLimit in Push), the timeline keeps them all
+local perMinute = Util.Limiter(60, 3)
+local perTen = Util.Limiter(600, 8)
 
 -- An item the game has not loaded yet is looked at again a few times; one the
 -- game does not know at all is dropped.
@@ -715,6 +916,7 @@ function Milestones:Cheer(m)
   local def = KINDS[m.kind]
   if not (def and def.own) then return false end
   m.cheered = true
+  HSQ:Fire("MILESTONES_RECENT") -- (the box shows it as cheered)
   return HSQ.Comm:Reply("MC", { k = m.kind, v = m.v, id = m.id, n = m.kind == "prof" and m.n or nil }, m.name, m.channel == "BN" and "BN" or "WHISPER", "BULK") and true or false
 end
 
@@ -778,13 +980,32 @@ function Milestones:OnEnable()
   HSQ:OnWoW("PLAYER_REGEN_ENABLED", function()
     if #Milestones.queue > 0 then Milestones:SchedulePump(1) end
   end)
+  -- what the box kept from before the login shows once the first quiet seconds are over
+  C_Timer.After(self.LOGIN_QUIET + 1, function() HSQ:Fire("MILESTONES_RECENT") end)
 end
 
-HSQ:RegisterSlash("cheer", function()
+-- /hsq cheer: a friend's small notice and a guildmate's banner, and three lines
+-- in the recent moments box. /hsq cheer friend: a Battle.net friend's banner.
+HSQ:RegisterSlash("cheer", function(arg)
   local name = me() or Util.UnitName("player") or "?"
-  local views = {
-    Milestones:View({ kind = "prof", name = name, n = L["Alchemy"], v = Milestones.PROF_TOP, t = Util.Now() }),
-    Milestones:View({ kind = "level", name = name, v = Milestones.MaxLevel(), t = Util.Now() }),
-  }
-  for _, view in ipairs(views) do view.onClick = nil; HSQ.SafeCall(present, view) end
+  local now = Util.Now()
+  local tests
+  if arg == "friend" then
+    tests = { { kind = "rep", name = name, id = 529, n = "Argent Dawn", t = now, friend = true, how = "bn" } }
+  else
+    tests = {
+      { kind = "level", name = name, v = 40, t = now, friend = true, how = "friend" },
+      { kind = "level", name = name, v = Milestones.MaxLevel(), t = now, how = "guild" },
+    }
+  end
+  for _, m in ipairs(tests) do
+    local view = Milestones:View(m)
+    view.onClick = nil
+    HSQ.SafeCall(present, view)
+  end
+  if arg ~= "friend" then
+    Milestones:Remember({ kind = "prof", name = name, n = L["Alchemy"], v = Milestones.PROF_TOP, t = now - 3600, how = "both" })
+    Milestones:Remember({ kind = "rep", name = name, id = 529, n = "Argent Dawn", t = now - 600, friend = true, how = "bn" })
+    Milestones:Remember({ kind = "level", name = name, v = Milestones.MaxLevel(), t = now, how = "guild" })
+  end
 end, L["show a test milestone notice"])

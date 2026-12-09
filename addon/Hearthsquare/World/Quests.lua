@@ -247,6 +247,19 @@ function Quests:ForPlace(place)
       out[#out + 1] = byId[id]
     end
   end
+  -- every quest the Loot Data add-on knows for the place (row.ref: its facts, row.side: "A", "H" or nil)
+  local book = HSQ.QuestBook
+  for _, e in ipairs(book and book:For(inst or place) or {}) do
+    local row = byId[e.id]
+    if not row then
+      row = { id = e.id, who = {} }
+      byId[e.id] = row
+      out[#out + 1] = row
+    end
+    row.ref, row.side = e, e.s
+    row.title = book.Title(e.id, e.t)
+    row.level = e.l or row.level
+  end
   local me = HSQ.Members.me
   for name, p in pairs(people) do
     local m = HSQ.Members:Get(name)

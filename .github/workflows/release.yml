@@ -5,6 +5,8 @@
 #   dry-run      builds the zips and shows what would be sent. Sends nothing.
 #   check-token  asks CurseForge whether the saved token works. Sends no file.
 #   publish      the real thing, for the version the toc files carry on the main branch.
+#                It is built from that version's tag (it must be pushed already), never
+#                from newer work on the branch.
 #
 # The CurseForge token is the repository secret CF_API_TOKEN (Settings, Secrets and
 # variables, Actions). Only the owner of the CurseForge account makes and saves it.
@@ -75,6 +77,22 @@ jobs:
             exit 1
           fi
 
+      - name: The tag must exist
+        if: env.MODE == 'publish'
+        run: git ls-remote --exit-code --tags origin "refs/tags/$TAG"
+
+      - name: Build from the tag's own commit
+        if: env.MODE == 'publish' && github.event_name != 'push'
+        run: |
+          git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
+          git checkout --detach "refs/tags/$TAG"
+          TAGGED=$(grep -m1 '^## Version:' addon/Hearthsquare/Hearthsquare.toc | sed 's/^## Version:[[:space:]]*//' | tr -d '\r')
+          if [ "$TAGGED" != "$VERSION" ]; then
+            echo "The tag $TAG carries version $TAGGED, not $VERSION."
+            exit 1
+          fi
+          echo "Building $TAG at $(git rev-parse --short HEAD)"
+
       - name: Build the zips
         run: |
           node tools/package.js release
@@ -92,10 +110,6 @@ jobs:
         env:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: node tools/publish-curseforge.js --check
-
-      - name: The tag must exist
-        if: env.MODE == 'publish'
-        run: git ls-remote --exit-code --tags origin "refs/tags/$TAG"
 
       - name: Upload to CurseForge
         if: env.MODE == 'publish'

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.7 (2026-12-09)
+
+### New
+- **Recent moments:** a small box keeps the latest moments of guildmates and friends on screen until you close it, so nothing is missed while you are away. Each line says who it was, how you know them and when, with Whisper and Cheer. It has its own switch under Notifications.
+- **Loot Atlas:** the Quests tab lists every quest of a dungeon, for 23 dungeons, your side first: its level, objective, who gives it and where, where to hand it in, its rewards, and who in the guild is on it. It needs Hearthsquare Loot Data 1.0.7.
+- **Character page:** a guildmate who is far away now stands there in 3D too: their race and body type in the gear they wear, built from what their Hearthsquare shares (face and hair are the game's default, the game does not share them). The painting stays when they keep their gear private or the game cannot dress the figure.
+
+### Changed
+- **Milestones:** a friend's big moment gets the big banner too, drawn in blue so it never looks like a guildmate's. Every notice now says how you know them: Guildmate, Guildmate and friend, Battle.net friend or Friend. Exalted and a profession at the top are big moments now. Notices have a Whisper button, stay longer, and each kind of moment has its own color.
+- **Milestones:** two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile. Your own moment is tried again when it could not be sent, and the loot question comes back when the game had no room to show it.
+- **Party Deathroll:** leaving the group ends the table, so a new game can start in your next group. A player who missed a roll catches up with the caller instead of staying behind, and two sign-ups opened at once become one.
+- **Town Square:** the holiday decorations are fewer, round, and keep clear of the building signs.
+
+### Fixes
+- **Character page:** a guildmate in your group who was too far away left an empty space. Their painting shows now, and their 3D character steps in by itself once you target them or come close. The 3D view on the card opens only when the character can be drawn.
+- **Guild messages:** a guild message that waited in a dungeon could go to a guild you joined meanwhile. It never does now.
+
 ## 1.0.6 (2026-12-08)
 
 ### New

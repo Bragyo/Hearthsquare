@@ -1,6 +1,6 @@
--- The milestone notices (docs/MILESTONES-PLAN.md): the cheer, a gold-edged notice
+-- The milestone notices (docs/MILESTONES-PLAN.md): the cheer, a notice edged in the moment's color
 -- at the bottom centre of the screen where the game puts its own loot alerts, and
--- the banner, the game's boss banner at the top for the few grand moments.
+-- the banner, the game's boss banner at the top for the grand moments (blue for a friend).
 -- Guild/Milestones.lua decides what to show and when (never in a fight) and calls
 --   MilestoneToast:Room(grand)  true when one more notice of that size fits
 --   MilestoneToast:Show(view)   shows a view from Milestones:View(moment)
@@ -11,9 +11,38 @@ HSQ.MilestoneToast = Toast
 local W, L = HSQ.Widgets, HSQ.L
 
 Toast.MAX_CHEERS, Toast.MAX_BANNERS = 2, 1
-Toast.CHEER_LIFE, Toast.BANNER_LIFE, Toast.FADE = 8, 6, 0.6
-local CHEER_W, CHEER_H, CHEER_TALL, CHEER_Y = 380, 64, 84, 190
-local BANNER_W, BANNER_H, BANNER_Y = 440, 210, -120
+-- How long a notice stays (the user, 2026-12-08: "I want it to linger"), and a slow fade.
+Toast.CHEER_LIFE, Toast.BANNER_LIFE, Toast.FADE = 12, 10, 1.2
+local CHEER_W, CHEER_H, CHEER_TALL, CHEER_Y = 380, 76, 96, 190
+local BANNER_W, BANNER_H, BANNER_Y = 440, 224, -120
+
+-- Each kind of moment has its own color (the user, 2026-12-08: "different colors
+-- for different events"): the notice's edges, its stripe, its sheen and the
+-- banner's glow. The tag over the name has the color of who it is.
+Toast.EVENT_COLORS = {
+  level = { 1, 0.82, 0.2 },    -- gold
+  loot = { 0.69, 0.38, 1 },    -- epic purple
+  prof = { 0.3, 0.85, 0.4 },   -- green
+  rep = { 0.25, 0.85, 0.85 },  -- teal
+  title = { 1, 0.55, 0.1 },    -- orange
+  rank = { 0.8, 0.84, 0.92 },  -- silver
+  kill = { 1, 0.3, 0.25 },     -- red
+}
+Toast.WHO_COLORS = {
+  guild = { 0.25, 1, 0.25 },   -- the game's guild chat green
+  friend = { 0, 0.66, 1 },     -- Battle.net blue
+}
+-- The banner's own art: a guildmate's is the game's gold, a friend's is tinted
+-- Battle.net blue (the user, 2026-12-09: friends get the banner too, "but i want
+-- it to show a difference").
+Toast.BANNER_TINTS = {
+  guild = { 1, 1, 1 },
+  friend = { 0.5, 0.75, 1 },
+}
+
+function Toast.ColorOf(view)
+  return Toast.EVENT_COLORS[view and view.group] or Toast.EVENT_COLORS.level
+end
 local PIC, ART = 38, 36
 local INTRO, SHEEN_TIME = 0.25, 0.9
 
@@ -259,6 +288,35 @@ local function resetCheer(f, view)
   b:SetShown(view.canCheer and true or false)
 end
 
+-- The Whisper button: opens the chat box to whisper them; the notice stays.
+local function whisperButton(f)
+  local b = W.Button(f, L["Whisper"], 72, nil, "stone")
+  b:SetHeight(20)
+  W.WidenToWords(b)
+  b:SetScript("OnClick", function()
+    local view = f.view
+    if view and type(view.whisper) == "function" then HSQ.SafeCall(view.whisper) end
+  end)
+  b:HookScript("OnEnter", function() hold(f) end)
+  b:HookScript("OnLeave", function() letGo(f) end)
+  return b
+end
+
+-- Who it is, over the name: "Guildmate" in guild green, a friend in Battle.net blue.
+local function setTag(f, view)
+  local c = Toast.WHO_COLORS[view.who]
+  if c and view.tag then
+    f.tagText = tostring(view.tag)
+    f.tag:SetText(f.tagText)
+    f.tag:SetTextColor(c[1], c[2], c[3])
+    f.tag:Show()
+  else
+    f.tagText = nil
+    f.tag:SetText("")
+    f.tag:Hide()
+  end
+end
+
 local function frameBase(kind)
   local f = CreateFrame("Button", nil, UIParent, kind == "cheer" and "BackdropTemplate" or nil)
   f.kind, f.token, f.groups = kind, 0, {}
@@ -285,15 +343,23 @@ local function makeCheer()
       insets = { left = 3, right = 3, top = 3, bottom = 3 } })
   end
   if HSQ.Skin then HSQ.Skin:MarkDark(f) end
-  -- the gold edge: thin lines along the top and the bottom
+  -- the edge in the moment's color: lines along the top and the bottom, and a
+  -- stripe down the left side (colored in fillCheer)
+  f.edges = {}
   for _, side in ipairs({ "TOP", "BOTTOM" }) do
     local line = f:CreateTexture(nil, "ARTWORK", nil, 2)
     line:SetColorTexture(role("trimLine"))
-    line:SetHeight(1)
+    line:SetHeight(2)
     local y = side == "TOP" and -4 or 4
     line:SetPoint(side .. "LEFT", f, side .. "LEFT", 12, y)
     line:SetPoint(side .. "RIGHT", f, side .. "RIGHT", -12, y)
+    f.edges[#f.edges + 1] = line
   end
+  f.stripe = f:CreateTexture(nil, "ARTWORK", nil, 2)
+  f.stripe:SetColorTexture(role("trimLine"))
+  f.stripe:SetWidth(3)
+  f.stripe:SetPoint("TOPLEFT", f, "TOPLEFT", 5, -8)
+  f.stripe:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 5, 8)
   f.pic, f.ring = portrait(f, PIC)
   f.pic:SetPoint("LEFT", f, "LEFT", 16, 0)
 
@@ -305,8 +371,12 @@ local function makeCheer()
   f.artBorder:SetSize(ART + 8, ART + 8)
   f.artBorder:SetPoint("CENTER", f.art, "CENTER", 0, 0)
 
+  f.tag = W.Text(f, "", "GameFontNormalSmall")
+  f.tag:SetPoint("TOPLEFT", f, "TOPLEFT", 16 + PIC + 14, -10)
+  f.tag:SetJustifyH("LEFT")
+  f.tag:SetWordWrap(false)
   f.title = W.Text(f, "", "GameFontNormal")
-  f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 16 + PIC + 14, -12)
+  f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 16 + PIC + 14, -24)
   f.title:SetJustifyH("LEFT")
   f.title:SetWordWrap(false)
   f.body = W.Text(f, "", "GameFontHighlightSmall")
@@ -317,6 +387,7 @@ local function makeCheer()
 
   f.cheer = cheerButton(f, "crimson")
   f.cheer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 9)
+  f.whisper = whisperButton(f)
 
   -- the sheen: one sweep of gold light from left to right
   f.sheen = f:CreateTexture(nil, "OVERLAY", nil, 3)
@@ -351,18 +422,34 @@ local function fillCheer(f, view)
   else
     f.art:Hide(); f.artBorder:Hide()
   end
+  local c = Toast.ColorOf(view)
+  for _, line in ipairs(f.edges) do line:SetColorTexture(c[1], c[2], c[3], 0.9) end
+  f.stripe:SetColorTexture(c[1], c[2], c[3], 0.9)
+  f.sheen:SetVertexColor(c[1], c[2], c[3])
+  f.colorOf = view.group
+  setTag(f, view)
   setTitle(f, view, HSQ.Skin:Color(f, "heading"))
   f.body:SetText(tostring(view.line or ""))
   f.lineText = tostring(view.line or "")
   f.body:SetTextColor(HSQ.Skin:Color(f, "text"))
   resetCheer(f, view)
+  -- Whisper sits left of Cheer, or in its place when there is no Cheer
+  f.whisperShown = view.canWhisper and true or false
+  f.whisper:SetShown(f.whisperShown)
+  f.whisper:ClearAllPoints()
+  if view.canCheer then
+    f.whisper:SetPoint("RIGHT", f.cheer, "LEFT", -6, 0)
+  else
+    f.whisper:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 9)
+  end
   -- the words keep clear of the picture on the right; without one they use the room
   local textW = CHEER_W - (16 + PIC + 14) - (hasArt and (ART + 26) or 16)
+  f.tag:SetWidth(textW)
   f.title:SetWidth(textW)
   f.body:SetWidth(textW)
   local h = f.body.GetStringHeight and f.body:GetStringHeight()
   local twoLines = type(h) == "number" and h > 16
-  local tall = (twoLines or view.canCheer) and CHEER_TALL or CHEER_H
+  local tall = (twoLines or view.canCheer or view.canWhisper) and CHEER_TALL or CHEER_H
   f.tall = tall
   f:SetHeight(tall)
 end
@@ -404,6 +491,7 @@ local function makeBanner()
   fillRight:SetAtlas(FILL_RIGHT)
   fillRight:SetSize(72, 40)
   fillRight:SetPoint("RIGHT", f, "RIGHT", -14, -6)
+  f.plates = { top, bottom, mid, fillTop, fillBottom, fillLeft, fillRight }
 
   -- the gold glow that swells behind the words and fades
   f.glow = f:CreateTexture(nil, "BACKGROUND", nil, 2)
@@ -435,6 +523,13 @@ local function makeBanner()
   f.pic, f.ring = portrait(f, 40)
   f.pic:SetPoint("TOP", f, "TOP", 0, -26)
 
+  f.tag = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  f.tag:SetPoint("TOP", f.pic, "BOTTOM", 0, -8)
+  f.tag:SetWidth(BANNER_W - 150)
+  f.tag:SetWordWrap(false)
+  f.tag:SetShadowOffset(1, -1)
+  f.tag:SetShadowColor(role("shade", 0.9))
+
   f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
   local face = HSQ.Skin and HSQ.Skin:TitleFont()
   if type(face) == "string" then f.title:SetFont(face, 26, "") end
@@ -451,7 +546,7 @@ local function makeBanner()
   if f.body.SetMaxLines then f.body:SetMaxLines(2) end
 
   f.cheer = cheerButton(f, "crimson")
-  f.cheer:SetPoint("BOTTOM", f, "BOTTOM", 0, 40)
+  f.whisper = whisperButton(f)
 
   -- coming in: drops from above while it fades in, then settles
   local drop = f:CreateAnimationGroup()
@@ -467,11 +562,38 @@ end
 
 local function fillBanner(f, view)
   setPortrait(f.pic, view)
+  local c = Toast.ColorOf(view)
+  f.glow:SetVertexColor(c[1], c[2], c[3])
+  f.colorOf = view.group
+  -- a friend's banner is blue, a guildmate's (and the guild's own) gold
+  f.tint = view.who == "friend" and "friend" or "guild"
+  local t = Toast.BANNER_TINTS[f.tint]
+  for _, plate in ipairs(f.plates) do plate:SetVertexColor(t[1], t[2], t[3]) end
+  setTag(f, view)
+  -- the name goes under the tag when there is one
+  f.title:ClearAllPoints()
+  if f.tagText then
+    f.title:SetPoint("TOP", f.tag, "BOTTOM", 0, -2)
+  else
+    f.title:SetPoint("TOP", f.pic, "BOTTOM", 0, -8)
+  end
   setTitle(f, view, role("chromeGold"))
   f.body:SetText(tostring(view.line or ""))
   f.lineText = tostring(view.line or "")
   f.body:SetTextColor(role("chromeText"))
   resetCheer(f, view)
+  -- Cheer and Whisper side by side in the middle; one alone stands in the middle
+  f.whisperShown = view.canWhisper and true or false
+  f.whisper:SetShown(f.whisperShown)
+  f.cheer:ClearAllPoints()
+  f.whisper:ClearAllPoints()
+  if view.canCheer and view.canWhisper then
+    f.whisper:SetPoint("BOTTOMRIGHT", f, "BOTTOM", -4, 40)
+    f.cheer:SetPoint("BOTTOMLEFT", f, "BOTTOM", 4, 40)
+  else
+    f.cheer:SetPoint("BOTTOM", f, "BOTTOM", 0, 40)
+    f.whisper:SetPoint("BOTTOM", f, "BOTTOM", 0, 40)
+  end
   f.tall = BANNER_H
 end
 

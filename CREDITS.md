@@ -33,6 +33,9 @@ Only facts ForeverDB marks as seen in Forever are taken; none of its code, guide
 ## The game's own item data: EverlookDB
 **Game data read from EverlookDB (https://everlookdb.com).** For the dungeons that are new in WoW: Forever, the Loot Atlas lists the bosses and the items the game's own item data names for them, and for the older dungeons the items it names on a boss that no other source has (`EverlookLoot.lua` in the Hearthsquare Loot Data add-on, written by `tools/import-everlook/import.js`). Only item numbers, dungeon names and boss names are taken: no drop chances, no positions, nothing players uploaded and nothing from the projects EverlookDB builds on. World of Warcraft content is (c) Blizzard Entertainment.
 
+## Dungeon quests: EverlookDB, EG Link, AllTheThings, CMaNGOS
+The Quests tab of the Loot Atlas (`QuestData.lua` in the Hearthsquare Loot Data add-on, written by `tools/build-questdata.js`) lists the quests of every dungeon. **Game data read from EverlookDB (https://everlookdb.com):** which quests the game ties to a dungeon, their levels, side, rewards, experience and money, and who gives and takes them. **Quest givers of the new Forever dungeons** were collected by players for the EG Link and AllTheThings projects and are passed on by EverlookDB; only the giver's name and zone are taken (the user's choice of 9 December 2026). **Objectives of the older quests:** CMaNGOS Classic DB (GPL v3). **Quests confirmed in Forever:** Data from ForeverDB.net (https://foreverdb.net). No quest texts are taken. World of Warcraft content is (c) Blizzard Entertainment.
+
 ## Art
 All of Hearthsquare's art is original and was made for it: the window kit, the icons, the town maps, the dungeon and raid plates, and the sketches.
 - **Art direction and reference library:** the creative director.

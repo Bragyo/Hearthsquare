@@ -34,7 +34,7 @@ You need Node.js and nothing else. From the repository's folder:
 
 The release build leaves out the file `Core/Sandbox.lua` and every block between `--@dev@` and `--@end-dev@`: they are helpers for development and never reach players.
 
-The loot tables are written by `tools/build-lootdata.js`, `tools/import-foreverdb` and `tools/import-everlook` from the sources named in `CREDITS.md`. Each script says at its top what it reads.
+The loot tables and the dungeon quests are written by `tools/build-lootdata.js`, `tools/build-questdata.js`, `tools/import-foreverdb` and `tools/import-everlook` from the sources named in `CREDITS.md`. Each script says at its top what it reads.
 
 The tests and the other development tools are not part of this repository.
 

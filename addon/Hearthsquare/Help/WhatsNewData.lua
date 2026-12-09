@@ -5,6 +5,36 @@ local L = HSQ.L
 
 HSQ.WhatsNewData = {
   {
+    version = "1.0.7",
+    date = "2026-12-09",
+    groups = {
+      {
+        title = L["New"],
+        bullets = {
+          { lead = L["Recent moments:"], text = L["a small box keeps the latest moments of guildmates and friends on screen until you close it, so nothing is missed while you are away."] },
+          { lead = L["Loot Atlas:"], text = L["the Quests tab lists every quest of a dungeon, for 23 dungeons, your side first: its level, objective, who gives it and where, where to hand it in, its rewards, and who in the guild is on it."] },
+          { lead = L["Character page:"], text = L["a guildmate who is far away now stands there in 3D too: their race and body type in the gear they wear, built from what their Hearthsquare shares (face and hair are the game's default, the game does not share them)."] },
+        },
+      },
+      {
+        title = L["Changed"],
+        bullets = {
+          { lead = L["Milestones:"], text = L["a friend's big moment gets the big banner too, drawn in blue so it never looks like a guildmate's."] },
+          { lead = L["Milestones:"], text = L["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] },
+          { lead = L["Party Deathroll:"], text = L["leaving the group ends the table, so a new game can start in your next group."] },
+          { lead = L["Town Square:"], text = L["the holiday decorations are fewer, round, and keep clear of the building signs."] },
+        },
+      },
+      {
+        title = L["Fixes"],
+        bullets = {
+          { lead = L["Character page:"], text = L["a guildmate in your group who was too far away left an empty space. Their painting shows now, and their 3D character steps in by itself once you target them or come close."] },
+          { lead = L["Guild messages:"], text = L["a guild message that waited in a dungeon could go to a guild you joined meanwhile. It never does now."] },
+        },
+      },
+    },
+  },
+  {
     version = "1.0.6",
     date = "2026-12-08",
     groups = {

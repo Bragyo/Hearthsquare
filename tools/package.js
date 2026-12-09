@@ -306,10 +306,12 @@ function buildLootSource() {
   const imp = path.join(src, "import-foreverdb");
   fs.mkdirSync(imp, { recursive: true });
   for (const f of ["import.js", "dump.lua", "world.js", "tojson.lua"]) fs.copyFileSync(path.join(__dirname, "import-foreverdb", f), path.join(imp, f));
-  // and the script that writes EverlookLoot.lua from EverlookDB's game data
+  // and the scripts that write EverlookLoot.lua from EverlookDB's game data, and
+  // QuestData.lua from EverlookDB's quests with CMaNGOS filling the gaps
   const ever = path.join(src, "import-everlook");
   fs.mkdirSync(ever, { recursive: true });
-  fs.copyFileSync(path.join(__dirname, "import-everlook", "import.js"), path.join(ever, "import.js"));
+  for (const f of ["import.js", "quests.js"]) fs.copyFileSync(path.join(__dirname, "import-everlook", f), path.join(ever, f));
+  fs.copyFileSync(path.join(__dirname, "build-questdata.js"), path.join(src, "build-questdata.js"));
   return stage;
 }
 

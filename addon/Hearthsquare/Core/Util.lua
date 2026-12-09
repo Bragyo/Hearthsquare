@@ -68,6 +68,19 @@ function Util.IsPlayerUnit(unit)
   return is == true
 end
 
+-- True when the game has this unit in view and can draw its 3D figure. A player
+-- in my group who is far away still has a unit name ("party2") but nothing to
+-- draw (the game's own inspect window checks the same). Only a plain "no" counts:
+-- no answer, or a hidden one, leaves it to the model to try.
+function Util.UnitInView(unit)
+  if type(unit) ~= "string" or Util.IsSecret(unit) then return false end
+  local fn = _G.UnitIsVisible
+  if type(fn) ~= "function" then return true end
+  local ok, seen = pcall(fn, unit)
+  if not ok or Util.IsSecret(seen) then return true end
+  return seen ~= false
+end
+
 -- A full name the way the game wants it where a name is typed or sent to: a
 -- whisper's target, an invite, "/w Neo-Andersons". The game's own function
 -- does it when the client has one.

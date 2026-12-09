@@ -236,11 +236,17 @@ function MemberCard:Build()
     HSQ:Print(string.format(L["Asked %s's addon for their gear."], f.member))
   end)
   f.model3d = action(L["3D view"], function()
+    if f.modelOn then f.modelOn = false; box:Hide() return end
+    -- only a player the game has in view can be drawn: one in my group who is
+    -- far away has a unit name but no figure, and the game says so when asked
     local unit = unitFor(f.member)
-    if not unit then HSQ:Print(L["3D view works when they're nearby (target them first)."]) return end
-    f.modelOn = not f.modelOn
-    box:SetShown(f.modelOn)
-    if f.modelOn then pcall(f.model.SetUnit, f.model, unit) end
+    if unit and Util.UnitInView(unit) then
+      box:Show()
+      local ok, drew = pcall(f.model.SetUnit, f.model, unit)
+      if ok and drew ~= false then f.modelOn = true return end
+      box:Hide()
+    end
+    HSQ:Print(L["3D view works when they're nearby (target them first)."])
   end)
   f.edit = action(L["Edit my card"], function() MemberCard:EditMine() end)
   HSQ.Help:Anchor("membercard.page", f.pageBtn)
