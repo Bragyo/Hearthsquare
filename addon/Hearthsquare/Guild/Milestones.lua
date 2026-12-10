@@ -371,7 +371,7 @@ local ICONS = {
   recipe = "Interface\\Icons\\INV_Scroll_03",
   rep = "Interface\\Icons\\Achievement_Reputation_01",
   kill = "Interface\\Icons\\Achievement_Boss_Ragnaros",
-  title = "Interface\\Icons\\INV_Misc_Token_ArgentCrusade",
+  title = "Interface\\Icons\\INV_Misc_Token_ArgentDawn", -- (a title's own picture comes first: titleDef)
   rank = "Interface\\Icons\\Spell_ChargePositive",
   loot = "Interface\\Icons\\INV_Misc_Bag_10",
 }
@@ -428,8 +428,29 @@ function Milestones:What(m)
   return ""
 end
 
+-- The Hall of Legends title a "title" moment names (m.n: the title as it was
+-- told, in English or in the player's language).
+local function titleDef(m)
+  local G = HSQ.Legends
+  if type(m.n) ~= "string" or not (G and type(G.TITLES) == "table") then return nil end
+  for _, def in ipairs(G.TITLES) do
+    if type(def.title) == "string" and (def.title == m.n or L[def.title] == m.n) then return def end
+  end
+  return nil
+end
+
+-- The moment's picture. Second value: true for one of our own icons, which is
+-- drawn whole (a game icon loses its grey edge).
 function Milestones:Icon(m)
   local kind = m.kind
+  -- a title shows the picture the Hall of Legends gives it (the user, 2026-12-09:
+  -- a title that changed hands showed an empty frame)
+  if kind == "title" then
+    local def = titleDef(m)
+    local own = def and def.skin and HSQ.Skin and HSQ.Skin.IconPath and HSQ.Skin:IconPath(def.skin)
+    if own then return own, true end
+    if def and type(def.icon) == "string" then return "Interface\\Icons\\" .. def.icon end
+  end
   if (kind == "wish" or kind == "loot") and _G.C_Item and _G.C_Item.GetItemIconByID then
     local ok, icon = pcall(_G.C_Item.GetItemIconByID, m.id)
     if ok and icon and not Util.IsSecret(icon) then return icon end
@@ -512,7 +533,8 @@ end
 -- tag, in guild green or Battle.net blue), so a friend's moment never looks
 -- like the guild's; a friend's big banner is drawn in blue (UI/MilestoneToast.lua).
 function Milestones:View(m)
-  local view = { moment = m, name = m.name, class = classOf(m), icon = self:Icon(m), grand = self:Grand(m),
+  local icon, whole = self:Icon(m)
+  local view = { moment = m, name = m.name, class = classOf(m), icon = icon, iconWhole = whole and true or nil, grand = self:Grand(m),
     group = KINDS[m.kind] and KINDS[m.kind].group or m.kind, canCheer = (m.live and not m.cheered) and true or false }
   local heading = m.name
   if m.kind == "kill" then heading = L["Guild first kill"] end

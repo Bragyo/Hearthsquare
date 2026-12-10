@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.8 (2026-12-09)
+
+### Fixes
+- **Milestones:** a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture.
+
 ## 1.0.7 (2026-12-09)
 
 ### New

@@ -5,6 +5,18 @@ local L = HSQ.L
 
 HSQ.WhatsNewData = {
   {
+    version = "1.0.8",
+    date = "2026-12-09",
+    groups = {
+      {
+        title = L["Fixes"],
+        bullets = {
+          { lead = L["Milestones:"], text = L["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] },
+        },
+      },
+    },
+  },
+  {
     version = "1.0.7",
     date = "2026-12-09",
     groups = {

@@ -5372,4 +5372,5 @@ HSQ:AddLocale("ruRU", {
   ["the Quests tab lists every quest of a dungeon, for 23 dungeons, your side first: its level, objective, who gives it and where, where to hand it in, its rewards, and who in the guild is on it."] = "вкладка «Задания» показывает все задания подземелья, для 23 подземелий, сначала вашей стороны: уровень, цель, кто и где выдаёт, где сдавать, награды и кто в гильдии его выполняет.",
   ["the holiday decorations are fewer, round, and keep clear of the building signs."] = "праздничных украшений стало меньше, они круглые и не закрывают вывески зданий.",
   ["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] = "два момента одного согильдийца подряд оба остаются в хронике. Уведомление, ждавшее конца боя, не показывается, если согильдиец за это время сделал этот вид личным.",
+  ["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] = "титул Зала легенд, перешедший к другому, показывал пустую рамку. Теперь уведомление показывает собственную картинку титула.",
 })

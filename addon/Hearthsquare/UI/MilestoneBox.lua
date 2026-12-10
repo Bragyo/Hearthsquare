@@ -154,7 +154,7 @@ local function fillRow(r, item, last)
     MC.ClassIcon(r.icon, view.class)
   else
     r.icon:SetTexture(view.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-    r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if view.iconWhole then r.icon:SetTexCoord(0, 1, 0, 1) else r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
   end
   local c = T and T.ColorOf and T.ColorOf(view) or { role("chromeGold") }
   r.stripe:SetColorTexture(c[1], c[2], c[3], 0.9)

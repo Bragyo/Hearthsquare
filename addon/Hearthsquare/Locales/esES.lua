@@ -5372,6 +5372,7 @@ local T = {
   ["the Quests tab lists every quest of a dungeon, for 23 dungeons, your side first: its level, objective, who gives it and where, where to hand it in, its rewards, and who in the guild is on it."] = "la pestaña Misiones muestra todas las misiones de una mazmorra, para 23 mazmorras, tu bando primero: su nivel, objetivo, quién la da y dónde, dónde se entrega, sus recompensas y quién de la hermandad la tiene.",
   ["the holiday decorations are fewer, round, and keep clear of the building signs."] = "los adornos de fiesta son menos, redondos y no tapan los letreros de los edificios.",
   ["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] = "dos momentos seguidos de un compañero de hermandad se quedan ambos en la cronología. Un aviso que esperó a que acabara un combate no se muestra si el compañero hizo privado ese tipo entretanto.",
+  ["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] = "un título de la Sala de Leyendas que cambiaba de manos mostraba un marco vacío. El aviso ahora muestra la imagen propia del título.",
 }
 HSQ:AddLocale("esES", T)
 HSQ:AddLocale("esMX", T)

@@ -241,7 +241,7 @@ local function setPortrait(pic, view)
     MC.ClassIcon(pic, view.class)
   else
     pic:SetTexture(view.icon or (HSQ.Theme and HSQ.Theme.NEUTRAL_ICON) or "Interface\\Icons\\INV_Misc_QuestionMark")
-    pic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if view.iconWhole then pic:SetTexCoord(0, 1, 0, 1) else pic:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
   end
 end
 
@@ -418,8 +418,12 @@ local function fillCheer(f, view)
   local hasArt = view.class ~= nil and view.icon ~= nil
   if hasArt then
     f.art:SetTexture(view.icon)
+    -- (our own icons are drawn whole; a game icon loses its grey edge inside the border)
+    if view.iconWhole then f.art:SetTexCoord(0, 1, 0, 1) else f.art:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    f.artIcon = view.icon
     f.art:Show(); f.artBorder:Show()
   else
+    f.artIcon = nil
     f.art:Hide(); f.artBorder:Hide()
   end
   local c = Toast.ColorOf(view)
