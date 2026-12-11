@@ -5373,6 +5373,13 @@ local T = {
   ["the holiday decorations are fewer, round, and keep clear of the building signs."] = "los adornos de fiesta son menos, redondos y no tapan los letreros de los edificios.",
   ["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] = "dos momentos seguidos de un compañero de hermandad se quedan ambos en la cronología. Un aviso que esperó a que acabara un combate no se muestra si el compañero hizo privado ese tipo entretanto.",
   ["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] = "un título de la Sala de Leyendas que cambiaba de manos mostraba un marco vacío. El aviso ahora muestra la imagen propia del título.",
+  ["Loot is up. The loot window opens when your fight ends."] = "Hay botín en reparto. La ventana de botín se abre cuando termine tu combate.",
+  ["Notices:"] = "Avisos:",
+  ["Sounds:"] = "Sonidos:",
+  ["Loot pop-up:"] = "Ventana emergente de botín:",
+  ["nothing pops up in a fight any more. A notice that arrives in combat waits and shows when the fight ends."] = "ya no aparece nada durante un combate. Un aviso que llega en combate espera y se muestra cuando el combate termina.",
+  ["when loot goes up while you fight, a chat line says so and the window opens when your fight ends."] = "cuando sale botín mientras luchas, una línea en el chat lo dice y la ventana se abre cuando termina tu combate.",
+  ["the notice sounds are softer and play less often. A small guild or friend notice plays the soft sound and the big banner one chime, and several notices at once make one sound."] = "los sonidos de los avisos son más suaves y suenan menos. Un aviso pequeño de la hermandad o de un amigo reproduce el sonido suave, el estandarte grande un solo tono, y varios avisos a la vez hacen un solo sonido.",
 }
 HSQ:AddLocale("esES", T)
 HSQ:AddLocale("esMX", T)

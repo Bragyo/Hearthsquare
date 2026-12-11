@@ -5373,4 +5373,11 @@ HSQ:AddLocale("deDE", {
   ["the holiday decorations are fewer, round, and keep clear of the building signs."] = "der Festschmuck ist weniger, rund und hält Abstand zu den Schildern der Gebäude.",
   ["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] = "zwei Momente eines Gildenmitglieds kurz hintereinander bleiben beide in der Zeitleiste. Ein Hinweis, der einen Kampf abwartete, erscheint nicht, wenn das Gildenmitglied diese Art inzwischen privat gemacht hat.",
   ["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] = "ein Titel der Halle der Legenden, der den Besitzer wechselte, zeigte einen leeren Rahmen. Der Hinweis zeigt jetzt das eigene Bild des Titels.",
+  ["Loot is up. The loot window opens when your fight ends."] = "Beute steht an. Das Beute-Fenster öffnet sich, wenn Euer Kampf endet.",
+  ["Notices:"] = "Hinweise:",
+  ["Sounds:"] = "Töne:",
+  ["Loot pop-up:"] = "Beute-Fenster:",
+  ["nothing pops up in a fight any more. A notice that arrives in combat waits and shows when the fight ends."] = "im Kampf erscheint nichts mehr. Ein Hinweis, der im Kampf eintrifft, wartet und erscheint, wenn der Kampf endet.",
+  ["when loot goes up while you fight, a chat line says so and the window opens when your fight ends."] = "wenn Beute ansteht, während Ihr kämpft, sagt es eine Chatzeile, und das Fenster öffnet sich, wenn Euer Kampf endet.",
+  ["the notice sounds are softer and play less often. A small guild or friend notice plays the soft sound and the big banner one chime, and several notices at once make one sound."] = "die Töne der Hinweise sind leiser und seltener. Ein kleiner Hinweis zu Gilde oder Freunden spielt den leisen Ton, das große Banner einen einzelnen Klang, und mehrere Hinweise auf einmal ergeben nur einen Ton.",
 })

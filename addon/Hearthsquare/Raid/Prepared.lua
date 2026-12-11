@@ -36,7 +36,6 @@ local WRITE_EVERY = 45 * 60   -- the night's record is updated at most this ofte
 local MAX_WRITES = 4          -- ...and this many times before the raid ends
 local GRACE = 3600            -- a record may come this long after its raid ended
 local CARD_SECONDS = 35       -- a ready check lasts about this long
-local SOUND = 8959            -- the raid warning: short, and not the ready check's own
 
 local SEE = { none = 0, team = 1, guild = 2 }
 local SEE_NAME = { [0] = "none", [1] = "team", [2] = "guild" }
@@ -856,9 +855,11 @@ function Prepared:MyMissing(encounter)
   return out
 end
 
+-- The soft notice sound, and never in a fight (it was the raid warning).
 local function sound()
-  if Settings:Get("townSound") == false or not _G.PlaySound then return end
-  pcall(_G.PlaySound, SOUND)
+  if Settings:Get("townSound") == false then return end
+  local N = HSQ.Notify
+  if N and N.Sound then N:Sound() end
 end
 
 local function card()

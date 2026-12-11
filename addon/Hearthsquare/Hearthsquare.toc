@@ -2,7 +2,7 @@
 ## Title: Hearthsquare
 ## Notes: Your guild's home: roster, chat, raids, loot, points, events and more, for any guild.
 ## Author: Hearthsquare
-## Version: 1.0.8
+## Version: 1.0.9
 ## X-License: GPL-3.0
 ## SavedVariables: HSQ_DB
 ## OptionalDeps: Hearthsquare_LootData

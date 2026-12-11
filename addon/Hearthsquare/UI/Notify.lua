@@ -1,5 +1,8 @@
 -- Small pop-up notifications ("toasts"), used by later features:
 -- loot won, event reminders, contract taken, store order ready...
+-- Nothing pops up in a fight (the user, 2026-12-11): a notice that arrives in
+-- combat is held and shown when the fight ends. Every notice's sound goes
+-- through Notify:Sound, so the sounds stay soft and rare.
 local _, HSQ = ...
 local Notify = HSQ:NewModule("Notify")
 local W, L, Settings, Theme = HSQ.Widgets, HSQ.L, HSQ.Settings, HSQ.Theme
@@ -20,6 +23,36 @@ local LONG_LIFE = 20           -- a notice with more to read, or with a button (
 local HEIGHT, BUTTON_H = 56, 22
 local shown, pool = {}, {}
 
+Notify.MAX_HELD = 8        -- notices kept through one fight (the oldest goes first when there are more)
+Notify.AFTER_FIGHT = 1.5   -- seconds after a fight before the first held notice shows
+Notify.STEP = 1.2          -- seconds between two held notices
+Notify.READ_TIME = 3       -- a notice on screen this long when a fight starts counts as read
+Notify.SOFT = 18019        -- the game's soft toast sound (SOUNDKIT.UI_BNET_TOAST)
+Notify.SOUND_GAP = 4       -- seconds in which only one notice sound plays
+local held = {}            -- what waits for the end of the fight, oldest first
+local fighting, pumping = false, false
+local lastSound = -math.huge
+
+-- In a fight right now? The game's own answer, and the fight events (the
+-- game says "not locked" for a moment while the fight starts).
+function Notify.InCombat()
+  if fighting then return true end
+  return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() and true or false
+end
+
+-- The sound of a notice: never in a fight, and one sound at most in SOUND_GAP
+-- seconds, so several notices at once make one sound. kit: the game's sound kit
+-- number, or nil for the soft toast sound. Returns true when it played.
+function Notify:Sound(kit)
+  if not Settings:Get("toastSound") or not _G.PlaySound then return false end
+  if Notify.InCombat() then return false end
+  local now = GetTime()
+  if now - lastSound < Notify.SOUND_GAP then return false end
+  lastSound = now
+  pcall(_G.PlaySound, type(kit) == "number" and kit or Notify.SOFT)
+  return true
+end
+
 local function relayout()
   local y = -40
   for _, f in ipairs(shown) do
@@ -31,6 +64,7 @@ end
 
 local function release(f)
   for i, x in ipairs(shown) do if x == f then table.remove(shown, i) break end end
+  f.opts = nil
   f:Hide()
   pool[#pool + 1] = f
   relayout()
@@ -96,13 +130,15 @@ local function fit(f, hasButton)
   f:SetHeight(f.tall)
 end
 
--- Notify:Show({ title =, text =, icon =, onClick =,
---   long = true (more to read: it grows with its words and stays longer),
---   button = { text =, onClick = } (one button; the notice closes when it is clicked) })
-function Notify:Show(opts)
-  if not Settings:Get("toasts") then return end
+local function hold(opts, first)
+  if first then table.insert(held, 1, opts) else held[#held + 1] = opts end
+  while #held > Notify.MAX_HELD do table.remove(held, 1) end
+end
+
+local function present(opts)
   if #shown >= MAX_SHOWN then release(shown[1]) end
   local f = table.remove(pool) or make()
+  f.opts = opts
   f.icon:SetTexture(opts.icon or Theme.NEUTRAL_ICON)
   f.title:SetText(opts.title or "Hearthsquare")
   f.title:SetTextColor(Theme:Color("heading"))
@@ -129,7 +165,66 @@ function Notify:Show(opts)
   f:Show()
   shown[#shown + 1] = f
   relayout()
-  if Settings:Get("toastSound") and PlaySound then pcall(PlaySound, 18019) end
+  Notify:Sound()
+end
+
+-- Notify:Show({ title =, text =, icon =, onClick =,
+--   long = true (more to read: it grows with its words and stays longer),
+--   button = { text =, onClick = } (one button; the notice closes when it is clicked) })
+-- In a fight the notice is held (returns "held") and shows when the fight ends.
+function Notify:Show(opts)
+  if not Settings:Get("toasts") or type(opts) ~= "table" then return end
+  if Notify.InCombat() then hold(opts); return "held" end
+  present(opts)
+  return true
+end
+
+-- How many notices wait for the end of the fight (for the tests and /hsq support).
+function Notify:Held() return #held end
+
+-- The held notices, one after the other.
+local function pump()
+  pumping = false
+  if #held == 0 or Notify.InCombat() then return end -- (a new fight: its end starts this again)
+  if not Settings:Get("toasts") then held = {}; return end
+  HSQ.SafeCall(present, table.remove(held, 1))
+  if #held > 0 then
+    pumping = true
+    C_Timer.After(Notify.STEP, pump)
+  end
+end
+
+-- A fight starts: what is on screen goes away. A notice nobody had the time to
+-- read, or one with a button still to press, comes back after the fight.
+function Notify:OnFight()
+  fighting = true
+  local now = GetTime()
+  for i = #shown, 1, -1 do
+    local f = shown[i]
+    local opts = f.opts
+    local unread = now - (f.born or now) < Notify.READ_TIME
+    local button = type(opts) == "table" and type(opts.button) == "table"
+    release(f)
+    if opts and (unread or button) then hold(opts, true) end
+  end
+end
+
+-- The fight is over: what waited shows now.
+function Notify:AfterFight()
+  fighting = false
+  if pumping or #held == 0 then return end
+  pumping = true
+  C_Timer.After(Notify.AFTER_FIGHT, pump)
+end
+
+function Notify:OnEnable()
+  HSQ:OnWoW("PLAYER_REGEN_DISABLED", function() Notify:OnFight() end)
+  HSQ:OnWoW("PLAYER_REGEN_ENABLED", function() Notify:AfterFight() end)
+  -- a loading screen can swallow the end of a fight: ask the game again
+  HSQ:OnWoW("PLAYER_ENTERING_WORLD", function()
+    fighting = false
+    if not Notify.InCombat() then Notify:AfterFight() end
+  end)
 end
 
 HSQ:RegisterSlash("toast", function()

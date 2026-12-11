@@ -5373,4 +5373,11 @@ HSQ:AddLocale("ruRU", {
   ["the holiday decorations are fewer, round, and keep clear of the building signs."] = "праздничных украшений стало меньше, они круглые и не закрывают вывески зданий.",
   ["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] = "два момента одного согильдийца подряд оба остаются в хронике. Уведомление, ждавшее конца боя, не показывается, если согильдиец за это время сделал этот вид личным.",
   ["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] = "титул Зала легенд, перешедший к другому, показывал пустую рамку. Теперь уведомление показывает собственную картинку титула.",
+  ["Loot is up. The loot window opens when your fight ends."] = "Добыча выставлена. Окно добычи откроется, когда ваш бой закончится.",
+  ["Notices:"] = "Уведомления:",
+  ["Sounds:"] = "Звуки:",
+  ["Loot pop-up:"] = "Всплывающее окно добычи:",
+  ["nothing pops up in a fight any more. A notice that arrives in combat waits and shows when the fight ends."] = "в бою больше ничего не всплывает. Уведомление, пришедшее в бою, ждёт и появляется, когда бой закончится.",
+  ["when loot goes up while you fight, a chat line says so and the window opens when your fight ends."] = "если добычу выставляют, пока вы в бою, об этом сообщает строка в чате, а окно открывается, когда ваш бой закончится.",
+  ["the notice sounds are softer and play less often. A small guild or friend notice plays the soft sound and the big banner one chime, and several notices at once make one sound."] = "звуки уведомлений стали тише и звучат реже. Небольшое уведомление о гильдии или друге проигрывает тихий звук, большое знамя один перезвон, а несколько уведомлений сразу дают один звук.",
 })

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.9 (2026-12-11)
+
+### Fixes
+- **Notices:** nothing pops up in a fight any more. A notice that arrives in combat waits and shows when the fight ends.
+- **Loot pop-up:** when loot goes up while you fight, a chat line says so and the window opens when your fight ends.
+- **Sounds:** the notice sounds are softer and play less often. A small guild or friend notice plays the soft sound and the big banner one chime, and several notices at once make one sound. The ready check card of Be Prepared plays the soft sound too.
+
 ## 1.0.8 (2026-12-09)
 
 ### Fixes

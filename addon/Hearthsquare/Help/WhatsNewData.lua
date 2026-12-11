@@ -5,6 +5,20 @@ local L = HSQ.L
 
 HSQ.WhatsNewData = {
   {
+    version = "1.0.9",
+    date = "2026-12-11",
+    groups = {
+      {
+        title = L["Fixes"],
+        bullets = {
+          { lead = L["Notices:"], text = L["nothing pops up in a fight any more. A notice that arrives in combat waits and shows when the fight ends."] },
+          { lead = L["Loot pop-up:"], text = L["when loot goes up while you fight, a chat line says so and the window opens when your fight ends."] },
+          { lead = L["Sounds:"], text = L["the notice sounds are softer and play less often. A small guild or friend notice plays the soft sound and the big banner one chime, and several notices at once make one sound."] },
+        },
+      },
+    },
+  },
+  {
     version = "1.0.8",
     date = "2026-12-09",
     groups = {

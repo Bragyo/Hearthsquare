@@ -1114,9 +1114,32 @@ function LootFrames:ShowPopup()
   self.popup:Refresh()
 end
 
+-- An item went up. Never a window in a fight (the user, 2026-12-11): a chat
+-- line says so once, and the pop-up opens when the fight ends.
+function LootFrames:OnItemUp()
+  if not Settings:Get("lootPopup") then return false end
+  if _G.InCombatLockdown ~= nil and _G.InCombatLockdown() then
+    if not self.waiting then
+      self.waiting = true
+      HSQ:Print(L["Loot is up. The loot window opens when your fight ends."])
+    end
+    return "held"
+  end
+  self:ShowPopup()
+  return true
+end
+
+-- The fight is over: the pop-up that waited opens (it closes itself when nothing is up any more).
+function LootFrames:AfterFight()
+  if not self.waiting then return false end
+  self.waiting = false
+  if not Settings:Get("lootPopup") then return false end
+  self:ShowPopup()
+  return true
+end
+
 function LootFrames:OnEnable()
-  HSQ:On("LOOT_ITEM_UP", function()
-    if Settings:Get("lootPopup") then LootFrames:ShowPopup() end
-  end)
+  HSQ:On("LOOT_ITEM_UP", function() LootFrames:OnItemUp() end)
+  HSQ:OnWoW("PLAYER_REGEN_ENABLED", function() LootFrames:AfterFight() end)
   HSQ:RegisterSlash("loot", function() LootFrames:ShowSession() end, L["open the loot session window"])
 end

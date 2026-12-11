@@ -56,15 +56,11 @@ local FILL_LEFT, FILL_RIGHT = "BossBanner-LeftFillagree", "BossBanner-RightFilla
 
 -- The game's sound kits: SOUNDKIT name, with its number for a client without the table
 -- (each found in the client's SoundKitConstants.lua).
+-- Toned down (the user, 2026-12-11: "not so loud with the noise"): a small notice
+-- plays the game's soft toast sound whatever its kind, and the banner one chime.
+-- The boss fanfare, the legendary fanfare and the other loud toasts are gone.
 local SOUNDS = {
-  loot = { "UI_EPICLOOT_TOAST", 31578 },
-  prof = { "UI_PROFESSIONS_NEW_RECIPE_LEARNED_TOAST", 73919 },
-  kill = { "UI_RAID_BOSS_DEFEATED", 50111 },
-  grand = { "UI_LEGENDARY_LOOT_TOAST", 63971 },
-  level = { "UI_GARRISON_TOAST_MISSION_COMPLETE", 44294 },
-  rep = { "UI_DIG_SITE_COMPLETION_TOAST", 38326 },
-  title = { "UI_GARRISON_TOAST_FOLLOWER_GAINED", 44296 },
-  rank = { "UI_GARRISON_TOAST_FOLLOWER_GAINED", 44296 },
+  banner = { "UI_EPICLOOT_TOAST", 31578 },
   plain = { "UI_BNET_TOAST", 18019 },
 }
 
@@ -126,17 +122,17 @@ end
 -- Sound
 ---------------------------------------------------------------------------
 function Toast.SoundFor(view)
-  if view.group == "kill" then return SOUNDS.kill end
-  if view.grand then return SOUNDS.grand end
-  return SOUNDS[view.group] or SOUNDS.plain
+  if type(view) == "table" and view.grand then return SOUNDS.banner end
+  return SOUNDS.plain
 end
 
+-- Through Notify:Sound: never in a fight, and one sound for several notices at once.
 local function sound(view)
-  if not (HSQ.Settings and HSQ.Settings:Get("toastSound")) or not _G.PlaySound then return false end
+  local N = HSQ.Notify
+  if not (N and N.Sound) then return false end
   local s = Toast.SoundFor(view)
   local kit = type(_G.SOUNDKIT) == "table" and _G.SOUNDKIT[s[1]] or s[2]
-  pcall(_G.PlaySound, kit)
-  return true
+  return N:Sound(kit)
 end
 
 ---------------------------------------------------------------------------
@@ -649,6 +645,19 @@ function Toast:FrameOf(view)
     for _, f in ipairs(list) do if f.view == view then return f end end
   end
   return nil
+end
+
+-- A fight starts: the notices on screen fade away now, so nothing stays over
+-- the fight. The recent moments box still has them. Returns how many.
+function Toast:FadeAll()
+  local n = 0
+  for _, list in pairs(shown) do
+    for _, f in ipairs(list) do
+      startFade(f)
+      n = n + 1
+    end
+  end
+  return n
 end
 
 function Toast:DismissAll()

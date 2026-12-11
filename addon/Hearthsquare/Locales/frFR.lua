@@ -5373,4 +5373,11 @@ HSQ:AddLocale("frFR", {
   ["the holiday decorations are fewer, round, and keep clear of the building signs."] = "les décorations de fête sont moins nombreuses, rondes, et ne cachent plus les enseignes des bâtiments.",
   ["two moments of one guildmate close together both stay in the timeline. A notice that waited out a fight is not shown if the guildmate made that kind private meanwhile."] = "deux moments rapprochés d'un membre de la guilde restent tous deux dans la chronologie. Un avis qui attendait la fin d'un combat n'est pas affiché si le membre a rendu ce type privé entre-temps.",
   ["a Hall of Legends title that changed hands showed an empty frame. The notice now shows the title's own picture."] = "un titre de la Salle des légendes qui changeait de mains affichait un cadre vide. L'avis montre maintenant l'image propre du titre.",
+  ["Loot is up. The loot window opens when your fight ends."] = "Du butin est proposé. La fenêtre de butin s'ouvre à la fin de votre combat.",
+  ["Notices:"] = "Notifications :",
+  ["Sounds:"] = "Sons :",
+  ["Loot pop-up:"] = "Alerte de butin :",
+  ["nothing pops up in a fight any more. A notice that arrives in combat waits and shows when the fight ends."] = "plus rien n'apparaît pendant un combat. Une notification qui arrive en combat attend et s'affiche à la fin du combat.",
+  ["when loot goes up while you fight, a chat line says so and the window opens when your fight ends."] = "quand du butin est proposé pendant que vous combattez, une ligne dans la discussion le dit et la fenêtre s'ouvre à la fin de votre combat.",
+  ["the notice sounds are softer and play less often. A small guild or friend notice plays the soft sound and the big banner one chime, and several notices at once make one sound."] = "les sons des notifications sont plus doux et plus rares. Une petite notification de guilde ou d'ami joue le son doux, la grande bannière un seul carillon, et plusieurs notifications à la fois ne font qu'un son.",
 })

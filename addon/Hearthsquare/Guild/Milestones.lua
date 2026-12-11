@@ -998,6 +998,11 @@ function Milestones:OnEnable()
       if st then st.lootAsked = true end
     end
   end)
+  -- a fight starts: the notices on screen step aside (nothing pops up or stays over a fight)
+  HSQ:OnWoW("PLAYER_REGEN_DISABLED", function()
+    local T = HSQ.MilestoneToast
+    if T and T.FadeAll then T:FadeAll() end
+  end)
   -- a fight ended: what waited may show
   HSQ:OnWoW("PLAYER_REGEN_ENABLED", function()
     if #Milestones.queue > 0 then Milestones:SchedulePump(1) end
