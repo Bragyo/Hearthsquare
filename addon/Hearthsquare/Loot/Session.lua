@@ -330,6 +330,11 @@ function Session:Restore()
   for i, item in pairs(s.items) do
     if type(i) == "number" and i > nextIndex then nextIndex = i end
     item.responses, item.votes, item.opts = item.responses or {}, item.votes or {}, item.opts or {}
+    -- a session kept by an older build settled no prices: the price (and the
+    -- lowest bid) the raiders were shown when the item went up stand from here on
+    if item.style == "wm" and type(item.fix) ~= "table" and type(item.price) == "number" then
+      item.fix = { price = item.price, minBid = tonumber(item.minBid) }
+    end
     -- the time to answer: a closed item stays closed (and its grace is over),
     -- a running one goes on with what is left by the wall clock
     local secs = Session.ValidSecs(item.secs)
@@ -363,6 +368,26 @@ function Session:SetRole(role, name)
   HSQ:Fire("LOOT_SESSION_CHANGED")
 end
 
+-- The Warmarks standings the rules go by for a team: a raider's main, and for
+-- family raiders from other guilds their own guild's Warmarks when the family
+-- shares points.
+local function ruleStandings(team)
+  local mainStand = HSQ.Warmarks:Standings(team)
+  return setmetatable({}, { __index = function(_, n)
+    local r = mainStand[HSQ.Alts and HSQ.Alts:MainOf(n) or n]
+    if r == nil and HSQ.Families then r = HSQ.Families:PointsFor(n) end
+    return r
+  end })
+end
+
+-- The same standings for the session I am in (the session window's Bid
+-- column), or nil when there are none, as in Context.
+function Session:RuleStandings()
+  local s = self.current
+  if not s or not HSQ.DB:GuildKey() then return nil end
+  return ruleStandings(s.team)
+end
+
 -- Context the Charter and Decide need for an item.
 function Session:Context(item)
   local s = self.current
@@ -386,20 +411,26 @@ function Session:Context(item)
   if HSQ.DB:GuildKey() then
     local cfg = HSQ.Warmarks:Config(s.team)
     ctx.preset = cfg.preset
-    local mainStand = HSQ.Warmarks:Standings(s.team)
-    -- family raiders from other guilds bring their own guild's Warmarks when the family shares points
-    ctx.standings = setmetatable({}, { __index = function(_, n)
-      local r = mainStand[HSQ.Alts and HSQ.Alts:MainOf(n) or n]
-      if r == nil and HSQ.Families then r = HSQ.Families:PointsFor(n) end
-      return r
-    end })
-    ctx.price = Items.Price(item.desc, cfg)
-    ctx.weight = Items.Weight(item.desc, cfg)
-    -- sealed bidding: the lowest bid that counts
-    if cfg.preset == "bid" and (cfg.minBidShare or 0) > 0 then ctx.minBid = math.max(1, math.ceil(ctx.price * cfg.minBidShare)) end
-    -- off spec costs a share of the price, if the team says so
-    ctx.osShare = math.max(0, math.min(1, cfg.osShare or 0))
-    if ctx.osShare > 0 then ctx.osPrice = math.max(1, math.floor(ctx.price * ctx.osShare + 0.5)) end
+    ctx.standings = ruleStandings(s.team)
+    -- What a Warmarks item costs is settled when it goes up (item.fix, see
+    -- AddItem): a price level or a share confirmed in the middle of a session
+    -- changes the items put up after it, never one that is already open (the
+    -- user, 2026-12-10). An item that is only now going up has no such numbers
+    -- yet and gets today's.
+    local fix = item.style == "wm" and type(item.fix) == "table" and item.fix or nil
+    ctx.price = (fix and tonumber(fix.price)) or Items.Price(item.desc, cfg)
+    ctx.weight = (fix and tonumber(fix.weight)) or Items.Weight(item.desc, cfg)
+    if fix and fix.all then
+      ctx.minBid, ctx.osShare, ctx.osPrice = tonumber(fix.minBid), tonumber(fix.osShare) or 0, tonumber(fix.osPrice)
+    else
+      -- sealed bidding: the lowest bid that counts
+      if cfg.preset == "bid" and (cfg.minBidShare or 0) > 0 then ctx.minBid = math.max(1, math.ceil(ctx.price * cfg.minBidShare)) end
+      -- (a session kept from an older build: the minimum the raiders were shown stands)
+      if fix and tonumber(fix.minBid) then ctx.minBid = tonumber(fix.minBid) end
+      -- off spec costs a share of the price, if the team says so
+      ctx.osShare = math.max(0, math.min(1, cfg.osShare or 0))
+      if ctx.osShare > 0 then ctx.osPrice = math.max(1, math.floor(ctx.price * ctx.osShare + 0.5)) end
+    end
     -- one main-spec Warmarks item a night
     if cfg.onePerNight then ctx.wonTonight = self:WonTonight() end
     ctx.plusOnes = self:PlusCounts(cfg)
@@ -473,6 +504,11 @@ function Session:AddItem(link, boss)
   item.ruleText = Charter.Describe(rule)
   -- what it costs, so raiders see it before they answer
   if item.style == "wm" then item.price, item.minBid = ctx.price, (item.opts.preset == "bid") and ctx.minBid or nil end
+  -- and it costs that until it is awarded: the price, the lowest bid, the
+  -- off-spec price and the price weight are settled now (read in Context)
+  if item.style == "wm" and ctx.price ~= nil then
+    item.fix = { all = true, price = ctx.price, weight = ctx.weight, minBid = ctx.minBid, osShare = ctx.osShare, osPrice = ctx.osPrice }
+  end
   -- the time to answer, when I chose one and the item is one raiders answer
   local secs = not NO_ANSWERS[item.style] and self:AnswerTime() or nil
   if secs then arm(item, secs) end
@@ -522,22 +558,78 @@ function Session:SetResponse(i, name, fields)
   HSQ:Fire("LOOT_SESSION_CHANGED")
 end
 
+-- Who can be handed an item besides the players who answered: everybody else
+-- in my group (the user, 2026-12-10: "anybody in the group"). Only when the
+-- game names the whole group: inside an instance it can hide names, and
+-- nothing is decided from a list that is not complete. Returns the names in
+-- order, and false as the second value when I am in a group the game does not
+-- name in full (then the list is empty).
+function Session:Others(item)
+  local s = self.current
+  if not s or s.owner ~= HSQ.Members.me or type(item) ~= "table" or item.awarded then return {}, true end
+  if not (IsInGroup and IsInGroup()) then return {}, true end
+  local here, sure = HSQ.Raids.GroupKnown()
+  if not sure or #here < 2 then return {}, false end
+  local out = {}
+  for _, n in ipairs(here) do
+    if not (item.responses and item.responses[n]) then out[#out + 1] = n end
+  end
+  table.sort(out)
+  return out, true
+end
+
+-- May the loot master hand this item to this player? Whoever answered it, the
+-- session's banker and disenchanter, and anybody else in my group (Others).
+local function mayGive(self, item, name)
+  if item.responses[name] then return true end
+  local roles = self.current.roles or {}
+  if name == roles.banker or name == roles.disenchanter then return true end
+  for _, n in ipairs((self:Others(item))) do
+    if n == name then return true end
+  end
+  return false
+end
+
+-- A Warmarks item handed to a player who did not answer: the loot master
+-- chooses each time, free or the item's price (the user, 2026-12-10). This is
+-- that price: what a main-spec pick by hand would pay. With fixed prices it is
+-- the item's price; under sealed bidding it is the lowest bid that counts
+-- (they made no bid, and no pick by hand costs a bidder more than they bid or
+-- that minimum). nil when there is nothing to choose: the item is not paid in
+-- Warmarks, the player answered, the player is the session's banker or
+-- disenchanter (always free), or that price is nothing.
+local function handPrice(self, item, name)
+  if item.style ~= "wm" or type(name) ~= "string" or item.responses[name] then return nil end
+  local roles = self.current.roles or {}
+  if name == roles.banker or name == roles.disenchanter then return nil end
+  local ctx = self:Context(item)
+  local price
+  if item.opts.preset == "bid" then price = ctx.minBid else price = ctx.price end
+  price = tonumber(price)
+  if not price or price <= 0 then return nil end
+  return price
+end
+
+function Session:HandPrice(i, name)
+  local s = self.current
+  local item = s and s.items[i]
+  if not item or item.awarded or s.owner ~= HSQ.Members.me then return nil end
+  return handPrice(self, item, name)
+end
+
 -- What the loot master's own pick pays. A Warmarks item is never free for a
--- main-spec answer just because it was picked by hand.
-function Session:ManualPrice(item, name)
+-- main-spec answer just because it was picked by hand. A player who did not
+-- answer gets it free, unless the loot master chose the item's price for this
+-- hand-over (charge = true, see HandPrice).
+function Session:ManualPrice(item, name, charge)
   if item.style ~= "wm" then return 0 end
   local r = item.responses[name]
-  if not r then return 0 end
+  if not r then return charge == true and handPrice(self, item, name) or 0 end
   local ctx = self:Context(item)
   if r.tier == "os" then return ctx.osPrice or 0 end
   if r.tier ~= "ms" then return 0 end
   if item.opts.preset == "bid" then
-    local bid = math.max(0, tonumber(r.bid) or 0)
-    if ctx.standings then
-      local st = ctx.standings[name]
-      bid = math.min(bid, math.max(0, (st and st.bal) or 0))
-    end
-    return math.max(math.floor(bid), ctx.minBid or 0)
+    return math.max(Decide.CountedBid(r.bid, ctx.standings, name), ctx.minBid or 0)
   end
   return ctx.price or 0
 end
@@ -546,13 +638,13 @@ end
 -- price, balance. nil when the item is not paid in Warmarks or the standings
 -- are not known. For the question before a pick by hand: the price stands
 -- (ManualPrice), also when it takes the player below zero, and the loot
--- master is told so first (the user, 2026-12-05).
-function Session:PickCost(i, name)
+-- master is told so first (the user, 2026-12-05). charge: as for Award.
+function Session:PickCost(i, name, charge)
   local s = self.current
   local item = s and s.items[i]
   if not item or item.awarded or item.style ~= "wm" or type(name) ~= "string" then return nil end
   local price
-  if item.result and item.result.winner == name then price = item.result.price or 0 else price = self:ManualPrice(item, name) end
+  if item.result and item.result.winner == name then price = item.result.price or 0 else price = self:ManualPrice(item, name, charge) end
   local ctx = self:Context(item)
   if not ctx.standings then return nil end
   local st = ctx.standings[name]
@@ -560,7 +652,9 @@ function Session:PickCost(i, name)
 end
 
 -- Award an item (the suggested winner, or the loot master's pick).
-function Session:Award(i, name)
+-- charge = true: the pick is a player who did not answer a Warmarks item, and
+-- the loot master chose the item's price over free for them.
+function Session:Award(i, name, charge)
   local s = self.current
   local item = s and s.items[i]
   if not item or s.owner ~= HSQ.Members.me then return false end
@@ -569,9 +663,12 @@ function Session:Award(i, name)
   name = name or (item.result and item.result.winner)
   if not name then return false, L["No winner yet."] end
   local suggested = item.result and item.result.winner == name
+  if not suggested and not mayGive(self, item, name) then
+    return false, string.format(L["Nothing was given: %s did not answer and the game does not name them in your group."], name)
+  end
   local why = suggested and item.result.reason or L["Loot master's choice"]
   local price
-  if suggested then price = item.result.price or 0 else price = self:ManualPrice(item, name) end
+  if suggested then price = item.result.price or 0 else price = self:ManualPrice(item, name, charge) end
   -- a +1 is a main-spec win by a player: not off spec, cosmetic, the bank or the disenchanter
   local tier = item.responses[name] and item.responses[name].tier
   local plus = item.style ~= "give" and (tier == nil or tier == "ms")
@@ -595,6 +692,17 @@ function Session:Award(i, name)
     end
     if #present > 1 and #present <= 100 then record.share = present end
   end
+  -- Sealed bids are opened for everyone once the item is awarded: each bid as
+  -- it counted, never more than the bidder had. Worked out before the award
+  -- is recorded, because the award itself moves the balances.
+  local bids
+  if item.style == "wm" and item.opts.preset == "bid" then
+    bids = {}
+    local standings = HSQ.DB:GuildKey() and ruleStandings(s.team) or nil
+    for who, r in pairs(item.responses) do
+      if r.bid then bids[who] = Decide.CountedBid(r.bid, standings, who) end
+    end
+  end
   -- The guild record comes first. When it cannot be written nothing is
   -- awarded: an item handed out without its record would cost no Warmarks.
   if HSQ.DB:GuildKey() then
@@ -617,11 +725,9 @@ function Session:Award(i, name)
   table.insert(HSQ.DB.char.lootLog, 1, { t = item.awarded.t, item = item.id, link = item.link, to = name, why = why, price = price })
   while #HSQ.DB.char.lootLog > 200 do table.remove(HSQ.DB.char.lootLog) end
   self:TryMasterLoot(item, name)
-  -- sealed bids are opened for everyone once the item is awarded
-  local bids
-  if item.style == "wm" and item.opts.preset == "bid" then
-    bids = {}
-    for who, r in pairs(item.responses) do if r.bid then bids[who] = r.bid end end
+  -- (my own window keeps showing the bids as they counted at this award)
+  if bids then
+    for who, bid in pairs(bids) do item.responses[who].counted = bid end
   end
   self:Broadcast("LW", { sid = s.id, i = i, to = name, why = why, link = item.link, price = price, bids = bids })
   self:RecomputeOpen() -- the winner paid: the other open items are decided on the new numbers
@@ -647,6 +753,8 @@ function Session:Undo(i)
   end
   local handed = item.handed
   item.awarded, item.announced, item.handed, item.bagged = nil, nil, nil, nil
+  -- the item is open again: its bids count by what the bidders have now
+  for _, r in pairs(item.responses) do r.counted = nil end
   self:Broadcast("LU", { sid = s.id, i = i })
   self:Watch()
   self:RecomputeOpen() -- this item, and the others: the points are back

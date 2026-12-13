@@ -387,7 +387,7 @@ function Window:ClearFx()
   for _, row in ipairs(win.rows) do Fx.ClearMarks(row) end
 end
 
--- The crown on the winner's row and the banner over the window.
+-- The crown on the winner's row and the banner inside the number panel.
 function Window:Crown(t, pop)
   local Fx, s, mine = HSQ.RollFx, t.state, me()
   local row = rowOf(s.winner)
@@ -396,7 +396,7 @@ function Window:Crown(t, pop)
   local sub = s.winner == mine and L["Last one standing. You win the Deathroll."] or L["Last one standing. Wins the Deathroll."]
   local round = s.out[mine]
   if round and not s.removed[mine] then sub = sub .. "\n" .. string.format(L["You were out in round %d."], round) end
-  Fx.Winner(win, display(s.winner), sub)
+  Fx.Winner(win, display(s.winner), sub, win.panel)
 end
 
 -- A roll's number has landed. A 1: shake, flash, the skull pops; then the

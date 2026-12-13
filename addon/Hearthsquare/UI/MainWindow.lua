@@ -247,7 +247,7 @@ function MainWindow:UpdateStatus()
   parts:SetSubtitle(guild or L["Your guild's home"])
   self.statusStale = nil
   -- Members keeps both counts up to date; no need to walk the roster here
-  local online, total = HSQ.Members.online or 0, HSQ.Members.count or 0
+  local online, total = HSQ.Members:OnlineCount(), HSQ.Members.count or 0
   -- who's online sits small in the title bar; the version is in the logo's tooltip
   local text = guild and ("|cff40d040\226\151\143|r " .. string.format(L["%d of %d guildmates online"], online, total)) or L["Not in a guild"]
   if parts.online then parts.online:SetText(text) end

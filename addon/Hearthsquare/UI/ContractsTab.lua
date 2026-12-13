@@ -219,6 +219,16 @@ local function contractsTab(f)
       Contracts:Pay(c, false)
     end
   end, "crimson")
+  -- an officer who will not pay a finished request closes it instead: nobody
+  -- is paid and the bounty goes back (version 1.1.0)
+  local decline = W.Button(db, L["Decline"], 90, function()
+    local c = selected
+    if not (c and c.status == "done") then return end
+    W.Confirm("HSQ_CONTRACTDECLINE", L["Decline this request? Nobody is paid and the bounty goes back to its poster. This cannot be undone."], function()
+      local ok, why = Contracts:Decline(c, false)
+      if not ok then HSQ:Print(L["Couldn't save: "] .. tostring(why or "?")) end
+    end)
+  end, "stone")
   local cancel = W.Button(db, L["Cancel"], 90, function()
     local c = selected
     if not (c and c.by == HSQ.Members.me) then return end
@@ -241,8 +251,24 @@ local function contractsTab(f)
   bountyBox:SetMaxLetters(5)
   bountyBox:SetPoint("TOPRIGHT", whatBox, "BOTTOMRIGHT", 0, -25)
   W.Label(fb, L["Crowns offered"], bountyBox)
-  W.AttachHelp(bountyBox, L["Crowns offered"], L["Your own Crowns, shared between the helpers on top of the guild's reward. They are set aside until the job is done."])
-  local kindBtn = W.Cycle(fb, 140, formKinds, function(v) cat = v end)
+  -- From version 1.1.0 on a bounty has a ceiling (what the guild pays for
+  -- that kind of help), and a bounty nobody takes goes back after 30 days.
+  local function bountyMax() return Contracts.BountyMax and Contracts.BountyMax(cat, false) or nil end
+  local function fitBounty()
+    local most, n = bountyMax(), tonumber(bountyBox:GetText() or "")
+    if most and n and n > most then bountyBox:SetText(tostring(most)) end
+  end
+  bountyBox:HookScript("OnTextChanged", function(_, typed) if typed then fitBounty() end end)
+  W.AttachHelp(bountyBox, function()
+    local body = L["Your own Crowns, shared between the helpers on top of the guild's reward. They are set aside until the job is done."]
+    local most = bountyMax()
+    if most then
+      body = body .. "\n" .. string.format(L["At most %s here: as much again as the guild pays."], HSQ.Crowns.Text(most))
+        .. "\n" .. string.format(L["If nobody takes the request in %d days, the bounty goes back to you."], math.floor(HSQ.Crowns.BOUNTY_LIFE / 86400))
+    end
+    return L["Crowns offered"], body
+  end)
+  local kindBtn = W.Cycle(fb, 140, formKinds, function(v) cat = v; fitBounty() end)
   kindBtn:SetPoint("TOPLEFT", whatBox, "BOTTOMLEFT", 0, -24)
   kindBtn:SetPoint("RIGHT", bountyBox, "LEFT", -8, 0)
   W.Label(fb, L["Kind of help"], kindBtn)
@@ -306,18 +332,19 @@ local function contractsTab(f)
         L["Post what you need help with and the Crowns you offer. Guildmates take the request, you confirm when it is done, and an officer pays the helpers: the guild's reward plus your bounty."])
       helpers:Hide()
       helpers.label:Hide()
-      lineUp(db, { { take, 100, false }, { done, 130, false }, { pay, 120, false }, { cancel, 90, false } })
+      lineUp(db, { { take, 100, false }, { done, 130, false }, { pay, 120, false }, { decline, 90, false }, { cancel, 90, false } })
       return
     end
     local isOpen, isMine = c.status == "open", c.by == me
     local base, bounty = picked.base, c.bounty or 0
     local people = isOpen and picked.takers or (c.helpers or {})
+    local declined = c.status == "declined" -- nobody is paid for it
     local lines = {
       fact(L["Posted by"], c.by .. DOT .. W.When(c.t)),
       fact(L["Kind of help"], kindName(c.cat)),
-      fact(L["Reward"], string.format(L["Guild reward %d + bounty %d"], base, bounty)),
-      fact(L["Status"], picked.status),
     }
+    if not declined then lines[#lines + 1] = fact(L["Reward"], string.format(L["Guild reward %d + bounty %d"], base, bounty)) end
+    lines[#lines + 1] = fact(L["Status"], picked.status)
 
     -- the helpers as rows when the card has room, as a line of names otherwise
     local fit = math.floor((bodyH - 150 - 32 - 32) / HELPER_H)
@@ -331,7 +358,7 @@ local function contractsTab(f)
       local hrows = {}
       for _, n in ipairs(people) do
         hrows[#hrows + 1] = person({ title = n, line = isOpen and L["Offered to help"] or L["Helped"],
-          right = HSQ.Util.Plural(each, L["1 Crown"], L["%d Crowns"]) }, n)
+          right = declined and "" or HSQ.Util.Plural(each, L["1 Crown"], L["%d Crowns"]) }, n)
       end
       helpers:ClearAllPoints()
       helpers:SetPoint("BOTTOMLEFT", db, "BOTTOMLEFT", 0, 44)
@@ -348,10 +375,14 @@ local function contractsTab(f)
       elseif bodyH >= 200 then -- (on small windows the button's hover text says it)
         lines[#lines + 1] = L["Confirms the helpers did it. Do this while you're still grouped: Hearthsquare notes that you were together."]
       end
+      if picked.lapse then lines[#lines + 1] = picked.lapse end
     elseif isOpen and c.accepted[me] then
       lines[#lines + 1] = L["You took this request. Help them out, then they confirm it."]
     elseif isOpen then
       lines[#lines + 1] = L["Take it to offer your help. They confirm when it is done, and an officer pays the Crowns."]
+      if picked.lapse and bodyH >= 200 then lines[#lines + 1] = picked.lapse end
+    elseif c.status == "declined" then
+      lines[#lines + 1] = L["An officer declined this request. Nobody was paid and the bounty went back to its poster."]
     elseif c.status == "done" and can then
       if view.flags then
         flagged = view.flags
@@ -366,6 +397,7 @@ local function contractsTab(f)
       { take, 100, isOpen and not isMine and not c.accepted[me] },
       { done, 130, isOpen and isMine },
       { pay, 120, c.status == "done" and can },
+      { decline, 90, c.status == "done" and can and view.decline },
       { cancel, 90, isOpen and isMine },
     })
     done:SetEnabled(#people > 0)
@@ -397,8 +429,8 @@ local function contractsTab(f)
           open = open + 1
           offer = offer + (tonumber(guildPay[c.cat]) or 0) + (c.bounty or 0)
         end
-        if c.by == me and c.status ~= "paid" then mine = mine + 1 end
-        if c.doneAt and now - c.doneAt < WEEK then week = week + 1 end
+        if c.by == me and c.status ~= "paid" and c.status ~= "declined" then mine = mine + 1 end
+        if c.doneAt and c.status ~= "declined" and now - c.doneAt < WEEK then week = week + 1 end
       end
     end
 
@@ -413,16 +445,26 @@ local function contractsTab(f)
         short = #names > 0 and L["taken"] or L["open"]
       elseif c.status == "done" then
         long, short = L["done, unpaid"], L["done, unpaid"]
+      elseif c.status == "declined" then
+        long, short = L["declined"], L["declined"]
       else
         long, short = L["paid"], L["paid"]
       end
       local base, bounty = tonumber(guildPay[c.cat]) or 0, c.bounty or 0
+      -- the bounty's 30 days (version 1.1.0): when it goes back, or that it did
+      local lapse
+      if c.status == "open" and c.bountyExpired then
+        lapse = string.format(L["Nobody took this in %d days, so the bounty went back to its poster."], math.floor(HSQ.Crowns.BOUNTY_LIFE / 86400))
+      elseif c.status == "open" and bounty > 0 and c.bountyFreeAt then
+        lapse = string.format(L["If nobody takes it by %s, the bounty goes back to its poster."], date("%d %b", c.bountyFreeAt))
+      end
+      local tip = string.format(L["Guild reward %d + bounty %d"], base, bounty)
       local row = {
-        job = c, takers = names, status = long, base = base,
+        job = c, takers = names, status = long, base = base, lapse = lapse,
         icon = kindIcon(c.cat), title = c.title,
         line = c.by .. DOT .. kindName(c.cat) .. DOT .. date("%d %b", c.t),
-        right = HSQ.Util.Plural(base + bounty, L["1 Crown"], L["%d Crowns"]) .. "\n" .. short,
-        tooltip = { title = c.title, body = string.format(L["Guild reward %d + bounty %d"], base, bounty) },
+        right = c.status == "declined" and short or (HSQ.Util.Plural(base + bounty, L["1 Crown"], L["%d Crowns"]) .. "\n" .. short),
+        tooltip = { title = c.title, body = (c.status == "declined" and short) or (lapse and (tip .. "\n" .. lapse)) or tip },
         onClick = function() selectedId = c.id; f:Refresh() end,
       }
       if c.id == selectedId then picked = row end
@@ -430,7 +472,7 @@ local function contractsTab(f)
     end
     -- the ones still to do first, then the finished ones (cancelled requests are not shown)
     for _, c in ipairs(all) do if (c.status == "open" or c.status == "done") and matches(c) then add(c) end end
-    for _, c in ipairs(all) do if c.status == "paid" and matches(c) then add(c) end end
+    for _, c in ipairs(all) do if (c.status == "paid" or c.status == "declined") and matches(c) then add(c) end end
     picked = picked or rows[1]
     selected = picked and picked.job or nil
     selectedId = selected and selected.id or nil
@@ -459,6 +501,7 @@ local function contractsTab(f)
       end
     end
     view.picked, view.me, view.can = picked, me, can
+    view.decline = HSQ.Crowns.NewRules and HSQ.Crowns.NewRules() or false -- (declining a finished request: version 1.1.0)
     view.flags = flags and #flags > 0 and table.concat(flags, "; ") or nil
     paint()
   end

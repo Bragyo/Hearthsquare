@@ -379,6 +379,9 @@ function DataFlow:BeforeLoot(go, again)
     button1 = again and L["Collect again"] or L["Collect first"], button2 = L["Start anyway"],
     OnAccept = function() DataFlow:Collect({ onDone = function() DataFlow:BeforeLoot(go, true) end }) end,
     OnCancel = function(_, _, reason) if reason == "clicked" then go() end end,
+    -- Escape closes the question and starts nothing (the game would otherwise
+    -- run the second button, "Start anyway", with the reason "clicked")
+    noCancelOnEscape = true,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
   }
   local dialog = StaticPopup_Show(id)

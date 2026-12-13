@@ -1,5 +1,6 @@
 -- RollFx: the roll animations of the dice games (both Deathroll screens).
--- Built from the game's own art and sounds only; no frames of its own besides
+-- Built from the game's own art and sounds (the winner's banner uses the add-on's
+-- own crimson plate); no frames of its own besides
 -- the small ones each effect needs. Nothing here knows about tables, seats or
 -- the Game Hall window, so any screen can use it.
 --
@@ -29,11 +30,14 @@
 --   RollFx.ClearMarks(frame)    hide the skull and the crown of a frame
 --   RollFx.MarkOf(frame, kind)  the "skull" or "crown" mark of a frame, or nil
 --   RollFx.Fraction(value, start)  the fall bar's part (log scale), 0 to 1
---   RollFx.Winner(parent, name, sub)  a banner that drops in over parent: the name in
---                               the title font, `sub` under it, gold coins and a
---                               fanfare. :Dismiss(); goes by itself after about six
---                               seconds or on a click. .shown, .frame. One per parent:
---                               a new call replaces the old banner.
+--   RollFx.Winner(parent, name, sub, inside)  the winner's banner: the add-on's own
+--                               crimson plate (the red buttons' art) with a crown, the
+--                               name in the title font, `sub` under it, gold coins and a
+--                               fanfare. It fills `inside` (the number panel) so nothing
+--                               beside it is covered; without `inside` it sits in the
+--                               middle of parent. :Dismiss(); goes by itself after about
+--                               six seconds or on a click. .shown, .frame, .inside. One
+--                               per parent: a new call replaces the old banner.
 --   RollFx.Banner(parent)       the banner over parent, if one was ever made
 --   RollFx.Sound(kind)          "roll", "land", "out", "win", and for the board games
 --                               "move", "capture", "check"; follows the sound setting
@@ -63,7 +67,6 @@ local DICE = { "Interface\\Icons\\INV_Misc_Dice_01", "Interface\\Icons\\INV_Misc
 local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
 local CROWN = "Interface\\GroupFrame\\UI-Group-LeaderIcon"
 local COIN = "coin-gold-20x20" -- atlas
-local BANNER_TOP, BANNER_MID, BANNER_BOTTOM = "BossBanner-BgBanner-Top", "BossBanner-BgBanner-Mid", "BossBanner-BgBanner-Bottom"
 -- The game's sound kits: SOUNDKIT name, with its number for a client without the table.
 local SOUNDS = {
   roll = { "UI_BONUS_LOOT_ROLL_START", 31579 },
@@ -573,61 +576,87 @@ end
 local banners = setmetatable({}, { __mode = "k" })
 local COINS = 14
 
+-- The plate behind the banner: the add-on's own crimson plate (the art the
+-- red buttons use), or a flat dark panel with a thin gold edge when the
+-- painted look is off. Returns the ink for the words on it.
+local function bannerPlate(f)
+  local Skin = HSQ.Skin
+  if Skin and Skin:Enabled() and Skin:Path("plate-crimson") then
+    Skin:Plate(f, "plate-crimson", "BACKGROUND")
+    local ink = Skin:PlateInk("crimson")
+    return ink[1], ink[2], ink[3]
+  end
+  local back = f:CreateTexture(nil, "BACKGROUND")
+  back:SetAllPoints()
+  back:SetColorTexture(role("panel"))
+  for _, edge in ipairs({ "TOP", "BOTTOM" }) do
+    local line = f:CreateTexture(nil, "BORDER")
+    line:SetHeight(1)
+    line:SetPoint(edge .. "LEFT"); line:SetPoint(edge .. "RIGHT")
+    line:SetColorTexture(role("trimLine"))
+  end
+  return role("bannerTitle")
+end
+
 local function buildBanner(parent)
   local b = { shown = false, token = 0 }
   local f = CreateFrame("Frame", nil, parent)
   b.frame = f
-  local level = parent.GetFrameLevel and parent:GetFrameLevel()
-  if type(level) == "number" then f:SetFrameLevel(level + 30) end
   f:EnableMouse(true)
+  f:SetSize(344, 150)
 
-  local pw = parent.GetWidth and parent:GetWidth()
-  local w = (type(pw) == "number" and pw > 60) and math.min(440, pw - 16) or 440
-  local k = w / 440 -- the art is 440 wide
-  f:SetSize(w, math.floor(196 * k))
-  f:SetPoint("CENTER", parent, "CENTER", 0, 24)
-
-  local top = f:CreateTexture(nil, "BORDER")
-  top:SetAtlas(BANNER_TOP)
-  top:SetSize(w, 112 * k)
-  top:SetPoint("TOP")
-  local bottom = f:CreateTexture(nil, "BORDER")
-  bottom:SetAtlas(BANNER_BOTTOM)
-  bottom:SetSize(w, 112 * k)
-  bottom:SetPoint("BOTTOM")
-  local mid = f:CreateTexture(nil, "BACKGROUND")
-  mid:SetAtlas(BANNER_MID)
-  mid:SetPoint("TOPLEFT", top, "TOPLEFT", 0, -34 * k)
-  mid:SetPoint("BOTTOMRIGHT", bottom, "BOTTOMRIGHT", 0, 25 * k)
+  local inkR, inkG, inkB = bannerPlate(f)
 
   local crown = f:CreateTexture(nil, "OVERLAY")
   crown:SetTexture(CROWN)
   crown:SetSize(30, 30)
-  crown:SetPoint("TOP", 0, -30 * k)
+  crown:SetPoint("TOP", 0, -16)
 
   b.name = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
   local face = HSQ.Skin and HSQ.Skin:TitleFont()
   if type(face) == "string" then b.name:SetFont(face, 28, "") end
   b.name:SetPoint("TOP", crown, "BOTTOM", 0, -2)
-  b.name:SetWidth(w - 70)
   b.name:SetWordWrap(false)
-  b.name:SetTextColor(role("bannerTitle"))
+  b.name:SetTextColor(inkR, inkG, inkB)
   b.name:SetShadowOffset(1, -1)
   b.name:SetShadowColor(role("shade", 0.9))
 
   b.sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
   b.sub:SetPoint("TOP", b.name, "BOTTOM", 0, -6)
-  b.sub:SetWidth(w - 90)
   b.sub:SetWordWrap(true)
-  b.sub:SetTextColor(role("chromeText"))
+  b.sub:SetTextColor(inkR, inkG, inkB)
+  b.sub:SetShadowOffset(1, -1)
+  b.sub:SetShadowColor(role("shade", 0.9))
 
-  -- coming in: fade up and drop from above
+  -- Where it sits: filling `inside` (the number panel) with a small margin, so
+  -- nothing beside the panel is covered; without one, in the middle of parent.
+  function b:Place(inside)
+    f:ClearAllPoints()
+    local box = inside or parent
+    local level = box.GetFrameLevel and box:GetFrameLevel()
+    if type(level) == "number" then f:SetFrameLevel(level + 30) end
+    local w = box.GetWidth and box:GetWidth()
+    if type(w) ~= "number" or w < 60 then w = 344 end
+    if inside then
+      f:SetPoint("TOPLEFT", inside, "TOPLEFT", 4, -4)
+      f:SetPoint("BOTTOMRIGHT", inside, "BOTTOMRIGHT", -4, 4)
+      w = w - 8
+    else
+      w = math.min(360, w - 16)
+      f:SetSize(w, 150)
+      f:SetPoint("CENTER", parent, "CENTER", 0, 24)
+    end
+    self.name:SetWidth(w - 40)
+    self.sub:SetWidth(w - 48)
+  end
+
+  -- coming in: fade up and settle from a little above
   local drop = f:CreateAnimationGroup()
   alpha(drop, 1, 0.2, 0, 1)
-  move(drop, 1, 0, 0, 60)
-  move(drop, 1, 0.42, 0, -60, "OUT")
-  scale(drop, 2, 0.08, 1, 1.04, "OUT")
-  scale(drop, 3, 0.12, 1.04, 1, "IN")
+  move(drop, 1, 0, 0, 16)
+  move(drop, 1, 0.3, 0, -16, "OUT")
+  scale(drop, 2, 0.08, 1, 1.03, "OUT")
+  scale(drop, 3, 0.12, 1.03, 1, "IN")
   b.drop = drop
 
   -- going: fade out, then hide
@@ -637,25 +666,25 @@ local function buildBanner(parent)
   fade:SetScript("OnFinished", function() if not b.shown then f:Hide() end end)
   b.fade = fade
 
-  -- the coin burst: each coin flies out on its own line and fades
+  -- the coin burst: each coin flies out on its own line and fades, within the plate's reach
   b.coins = {}
   for i = 1, COINS do
     local c = f:CreateTexture(nil, "OVERLAY", nil, 2)
     c:SetAtlas(COIN)
     c:SetSize(16, 16)
-    c:SetPoint("CENTER", f, "CENTER", 0, 10)
+    c:SetPoint("CENTER", f, "CENTER", 0, 0)
     c:SetAlpha(0)
     local angle = (i - 1) * (2 * math.pi / COINS) + 0.2
-    local reach = 95 + (i % 3) * 30
-    local g = c:CreateAnimationGroup()
-    g:SetToFinalAlpha(true)
+    local reach = 70 + (i % 3) * 30
+    local cg = c:CreateAnimationGroup()
+    cg:SetToFinalAlpha(true)
     local delay = 0.3 + (i % 4) * 0.04
-    alpha(g, 1, 0.05, 0, 1, delay)
-    move(g, 1, 0.9, math.cos(angle) * reach, math.sin(angle) * reach * 0.7 + 20, "OUT", delay)
-    alpha(g, 1, 0.45, 1, 0, delay + 0.5)
-    local turn = anim(g, "Rotation", 1, 0.9, nil, delay)
+    alpha(cg, 1, 0.05, 0, 1, delay)
+    move(cg, 1, 0.9, math.cos(angle) * reach, math.sin(angle) * reach * 0.4, "OUT", delay)
+    alpha(cg, 1, 0.45, 1, 0, delay + 0.5)
+    local turn = anim(cg, "Rotation", 1, 0.9, nil, delay)
     turn:SetDegrees((i % 2 == 0) and 270 or -270)
-    b.coins[i] = g
+    b.coins[i] = cg
   end
 
   function b:Stop()
@@ -716,12 +745,14 @@ local function buildBanner(parent)
   return b
 end
 
-function RollFx.Winner(parent, name, sub)
+function RollFx.Winner(parent, name, sub, inside)
   local b = banners[parent]
   if not b then
     b = buildBanner(parent)
     banners[parent] = b
   end
+  b.inside = inside
+  b:Place(inside)
   b:Show(name, sub)
   return b
 end

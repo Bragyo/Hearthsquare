@@ -15,6 +15,10 @@ HSQ.Atlas = Atlas
 local Items, Util, L = HSQ.Items, HSQ.Util, HSQ.L
 
 Atlas.OTHER = "Other drops"        -- boss name for trash and unknown sources
+-- The last entry of a place whose bosses the game lists, for the items the game's own
+-- item data names under sources that match none of them: their boss is not known yet.
+-- Never one of inst.bosses (pickers and boss counts leave it out): inst.unlisted.
+Atlas.UNLISTED = "Listed by the game"
 Atlas.WORLD = "World bosses"       -- the place that holds the outdoor raid bosses (Azuregos, Kazzak, the dragons)
 Atlas.BOSS_WINDOW = 120            -- seconds after a kill that loot counts as the boss's
 -- The Loot Atlas is for dungeons and raids only (the user, 2026-12-04). The
@@ -63,6 +67,11 @@ Atlas.FOREVER_PLACES = {
   { name = "Alcaz Prison", map = 2994, min = 48, max = 53, zone = "Dustwallow Marsh" },
   { name = "Blackmaw Hold", map = 2974, min = 55, max = 60, zone = "Azshara" },
   { name = "Shaper's Terrace", map = 3001, min = 58, max = 60, zone = "Un'Goro Crater" },
+  -- the raids new in WoW: Forever, open since 2026-12-09 (Blizzard's raid overview);
+  -- the game's data names no zone for them yet. Their bosses come with the Loot Data
+  -- (the game's encounter list) or from the first loot seen there.
+  { name = "The Barrow Deeps", map = 3052, min = 60, max = 60, raid = true },
+  { name = "Hyjal Summit", map = 2981, min = 60, max = 60, raid = true },
 }
 
 -- A place's name without the small differences between how it is written here
@@ -74,6 +83,19 @@ function Atlas.PlaceKey(name)
   return key ~= "" and key or nil
 end
 Atlas.RAID_ICON = "Interface\\Icons\\INV_Misc_Head_Dragon_01"
+
+-- Is a place name one the game does not have (a raid of classic while
+-- Atlas.CLASSIC_RAIDS is off)? Every list or picker of places skips such a name;
+-- records that already hold one are still shown as they are.
+function Atlas.Hidden(name)
+  if Atlas.CLASSIC_RAIDS or type(name) ~= "string" then return false end
+  local key = Atlas.PlaceKey(name)
+  if not key then return false end
+  for _, hidden in ipairs(Atlas.CLASSIC_RAID_NAMES) do
+    if hidden == name or Atlas.PlaceKey(hidden) == key then return true end
+  end
+  return false
+end
 
 -- Slot groups for the filter dropdown: value -> set of equip locations.
 Atlas.SLOTS = {
@@ -228,6 +250,8 @@ local function addTables(idx, data, source)
       if map and not inst.map then inst.map = map; idx.byMap[map] = inst end
       if type(d.min) == "number" then inst.min = d.min end
       if type(d.max) == "number" then inst.max = d.max end
+      if d.raid == true then inst.raid = true end
+      if type(d.size) == "number" and d.size > 0 then inst.size = d.size end
       inst.sources[source] = true
       for bi, b in ipairs(type(d.bosses) == "table" and d.bosses or {}) do
         if type(b) == "table" and (b.trash or type(b.name) == "string") then
@@ -407,6 +431,9 @@ end
 -- items no other source lists there: a boss is never added to such a place.
 -- Source "client": never marked as seen. A place is found by its map number
 -- first, so the file's spelling of a name never makes a second place.
+-- A source of such a place that matches none of its bosses is not guessed onto one:
+-- its items wait in inst.pendingUnlisted for the place's "Listed by the game" entry
+-- (addUnlisted, once every other source is in).
 local function addClient(idx, list)
   for _, d in ipairs(list) do
     if type(d) == "table" and type(d.name) == "string" then
@@ -436,6 +463,12 @@ local function addClient(idx, list)
                   addItem(idx, inst, boss, id, "client")
                   inst.sources.client = true
                 end
+              end
+            elseif type(b.items) == "table" then
+              local wait = inst.pendingUnlisted or {}
+              inst.pendingUnlisted = wait
+              for _, id in ipairs(b.items) do
+                if type(id) == "number" then wait[#wait + 1] = id end
               end
             end
           end
@@ -476,6 +509,77 @@ local function addSeen(idx, instName, raid, map, bossName, id, source, encNames)
   end
   boss = boss or newBoss(inst, bossName)
   addItem(idx, inst, boss, id, source)
+end
+
+-- The guild's own sightings shipped in the Loot Data (SightedLoot.lua, built by
+-- tools/dev/guild-sightings.js --write: place, boss, item number, how many players saw it).
+-- Each row goes onto the named boss of a place the Atlas has, source "sighted", no chance.
+-- An item the place already lists keeps its source and is marked as seen on Forever there.
+-- A place or boss the Atlas does not have is skipped; "Other drops" (trash) is the place's own.
+local function addSighted(idx, list)
+  local OTHER = Atlas.OTHER
+  for _, d in ipairs(list) do
+    local inst = type(d) == "table" and type(d.bosses) == "table"
+      and ((type(d.map) == "number" and idx.byMap[d.map])
+        or (type(d.name) == "string" and (idx.byName[d.name] or idx.byKey[Atlas.PlaceKey(d.name) or ""])))
+    if inst then
+      local lower
+      for _, b in ipairs(d.bosses) do
+        local boss
+        if type(b) == "table" and b.trash then
+          boss = inst.bossByName[OTHER] or newBoss(inst, OTHER)
+        elseif type(b) == "table" and type(b.name) == "string" and b.name ~= "" then
+          local name = Atlas.BOSS_ALIASES[b.name] or b.name
+          boss = inst.bossByName[name]
+          if not boss then
+            if not lower then
+              lower = {}
+              for _, x in ipairs(inst.bosses) do lower[x.name:lower()] = x end
+            end
+            boss = lower[name:lower()]
+          end
+        end
+        local items = boss and type(b.items) == "table" and b.items or {}
+        for k = 1, #items - 1, 2 do
+          local id = items[k]
+          if type(id) == "number" then
+            local listed = inst.where[id]
+            if listed then
+              if boss.has[id] then listed = boss end
+              -- (a row of this same file is no second witness)
+              if listed.has[id] ~= "sighted" then listed.confirmed[id] = listed.confirmed[id] or "sighted" end
+            else
+              addItem(idx, inst, boss, id, "sighted")
+              inst.sources.sighted = true
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+-- Each place's "Listed by the game" entry (Atlas.UNLISTED): the items its sources that
+-- match no boss name (addClient), each once, unless another source already lists the item
+-- in the place. Runs after every other source, so loot seen on a real boss wins. A place
+-- whose sources all match, or whose waiting items are all listed already, gets none.
+local function addUnlisted(idx)
+  for _, inst in ipairs(idx.list) do
+    local wait = inst.pendingUnlisted
+    inst.pendingUnlisted = nil
+    for _, id in ipairs(wait or {}) do
+      if not inst.whereAll[id] then
+        local entry = inst.unlisted
+        if not entry then
+          entry = { name = Atlas.UNLISTED, unlisted = true, items = {}, has = {}, chance = {}, confirmed = {} }
+          inst.unlisted = entry
+          inst.bossByName[Atlas.UNLISTED] = entry
+        end
+        addItem(idx, inst, entry, id, "client")
+        inst.sources.client = true
+      end
+    end
+  end
 end
 
 local function bossOrder(a, b)
@@ -540,6 +644,7 @@ function Atlas:Index()
       or newInstance(idx, p.name, p.raid, p.map)
     inst.min, inst.max = inst.min or p.min, inst.max or p.max
     inst.zone, inst.forever = p.zone, true
+    if p.raid then inst.raid = true end
     if p.map and not inst.map then inst.map = p.map; idx.byMap[p.map] = inst end
   end
   -- 1d. what the game's own item data lists and no other source has (read from EverlookDB)
@@ -564,6 +669,11 @@ function Atlas:Index()
       for _, id in ipairs(e.d.items or {}) do addSeen(idx, e.d.zone, e.d.raid, e.d.map, e.d.boss, id, "guild", encNames) end
     end
   end
+  -- 5. what Hearthsquare players saw drop, shipped in the Loot Data (SightedLoot.lua)
+  local sighted = _G.HearthsquareSightedLoot
+  if type(sighted) == "table" and type(sighted.instances) == "table" then addSighted(idx, sighted.instances) end
+  -- 6. the items the game lists in a place under no boss it has: the place's last entry
+  addUnlisted(idx)
   -- the outdoor raid bosses are not a place of the Atlas (see Atlas.OUTDOORS)
   if not Atlas.OUTDOORS then dropPlace(idx, Atlas.WORLD) end
   -- nor are the raids of classic, which WoW: Forever does not have (see Atlas.CLASSIC_RAIDS)
@@ -579,6 +689,8 @@ function Atlas:Index()
       local learned = (b.foreverEnc and encNames[b.foreverEnc]) or (b.enc and encNames[b.enc])
       if learned then b.label = learned end
     end
+    -- the "Listed by the game" entry comes after every boss, "Other drops" included
+    if inst.unlisted then inst.unlisted.pos, inst.unlisted.label = #inst.bosses + 1, L["Listed by the game"] end
     for _, all in pairs(inst.whereAll) do
       if #all > 1 then table.sort(all, function(a, b) return a.pos < b.pos end) end
     end
@@ -590,7 +702,8 @@ function Atlas:Index()
       local b = inst.where[id]
       if not bestBoss or (b.chance[id] or 0) > (bestBoss.chance[id] or 0) then best, bestBoss = inst, b end
     end
-    idx.source[id] = { inst = best.name, boss = bestBoss.name }
+    -- (an item of a "Listed by the game" entry has a place but no boss)
+    idx.source[id] = { inst = best.name, boss = (not bestBoss.unlisted) and bestBoss.name or nil }
   end
   self.index, self.indexLedger = idx, ledgerVersion
   return idx
@@ -745,6 +858,7 @@ function Atlas.Matches(id, f)
     local any = loc == "INVTYPE_CLOAK" or loc == "INVTYPE_FINGER" or loc == "INVTYPE_NECK" or loc == "INVTYPE_TRINKET"
     if x.classID == 4 and not any and x.subclassID ~= f.armor and x.subclassID ~= 0 then return false end
     if x.classID == 4 and x.subclassID == 6 then return false end -- shields
+    if x.classID == 2 then return false end -- weapons are not armor
   end
   if (f.quality or 0) > 0 or (f.text and f.text ~= "") then
     local name, quality = Atlas.NameOf(id, f.quiet)
@@ -767,6 +881,16 @@ local function itemRow(inst, b, id)
   if #all > 1 then r.bosses = all end
   return r
 end
+
+-- A place's bosses with its "Listed by the game" entry last, for walking every item.
+local function withUnlisted(inst)
+  if not inst.unlisted then return inst.bosses end
+  local all = {}
+  for i, b in ipairs(inst.bosses) do all[i] = b end
+  all[#all + 1] = inst.unlisted
+  return all
+end
+Atlas.WithUnlisted = withUnlisted
 
 -- Best chance first; rows with the same chance keep the order they were listed in.
 local function byChance(rows)
@@ -796,7 +920,7 @@ function Atlas:Items(instName, bossName, filters)
     return byChance(out)
   end
   local seen = {}
-  for _, b in ipairs(inst.bosses) do
+  for _, b in ipairs(withUnlisted(inst)) do
     for _, id in ipairs(b.items) do
       if not seen[id] then
         seen[id] = true
@@ -817,6 +941,19 @@ function Atlas:Items(instName, bossName, filters)
     return a.i < b.i
   end)
   return out
+end
+
+-- Whether any source knows loot for a boss (or, with no boss, for a place): false for
+-- a boss of a new raid nobody has looted yet, whatever the filters. The page shows
+-- "loot not known yet" there instead of "no items match".
+function Atlas:LootKnown(instName, bossName)
+  local inst = self:Instance(instName)
+  if not inst then return false end
+  if bossName then
+    local b = inst.bossByName[bossName]
+    return b ~= nil and #b.items > 0
+  end
+  return inst.count > 0
 end
 
 -- How many different items a boss (or a whole place) has, filtered, without building the rows.
@@ -864,8 +1001,10 @@ function Atlas:Sources(item)
   if not id then return out end
   for _, inst in ipairs(self:Index().places[id] or {}) do
     for _, b in ipairs(inst.whereAll[id]) do
-      out[#out + 1] = { inst = inst.name, instLabel = self:DisplayName(inst), boss = b.name, raid = inst.raid,
-        bossLabel = b.name == self.OTHER and L["Other drops"] or (b.label or b.name),
+      -- an item of the "Listed by the game" entry: the place is known, the boss is not
+      local label = b.unlisted and L["Boss not known yet"] or (b.name == self.OTHER and L["Other drops"] or (b.label or b.name))
+      out[#out + 1] = { inst = inst.name, instLabel = self:DisplayName(inst), boss = (not b.unlisted) and b.name or nil,
+        unlisted = b.unlisted, raid = inst.raid, bossLabel = label,
         chance = b.chance[id], confirmed = b.confirmed[id] and true or false }
     end
   end
@@ -879,7 +1018,7 @@ function Atlas:Search(filters, kind, limit)
   limit = limit or 400
   local idx = self:Index()
   for _, inst in ipairs(self:Instances(kind)) do
-    for _, b in ipairs(inst.bosses) do
+    for _, b in ipairs(withUnlisted(inst)) do
       for _, id in ipairs(b.items) do
         if not seen[id] then
           seen[id] = true
@@ -1118,16 +1257,18 @@ function Atlas:DropInfo(item)
   -- more = how many other bosses (here or elsewhere) drop it too
   local total = 0
   for _, place in ipairs(idx.places[id] or {}) do total = total + #place.whereAll[id] end
-  return { inst = self:DisplayName(inst or s.inst), boss = b and (b.label or b.name) or s.boss, chance = b and b.chance[id],
-    confirmed = b and b.confirmed[id] and true or false, more = math.max(0, total - 1) }
+  -- (unlisted: from the place's "Listed by the game" entry, no boss)
+  local unlisted = b and b.unlisted or nil
+  return { inst = self:DisplayName(inst or s.inst), boss = b and not unlisted and (b.label or b.name) or s.boss, unlisted = unlisted,
+    chance = b and b.chance[id], confirmed = b and b.confirmed[id] and true or false, more = math.max(0, total - 1) }
 end
 
--- "Ragnaros, Molten Core - 22% chance - confirmed on Forever" (short = without the place)
+-- "Ragnaros, Molten Core, 22% chance, confirmed on Forever" (short = without the place)
 function Atlas:DropText(item, short)
   local d = self:DropInfo(item)
   if not d then return nil end
   local parts = {}
-  local boss = (d.boss and d.boss ~= self.OTHER) and d.boss or L["Other drops"]
+  local boss = d.unlisted and L["Boss not known yet"] or ((d.boss and d.boss ~= self.OTHER) and d.boss or L["Other drops"])
   parts[1] = short and boss or (boss .. ", " .. d.inst)
   if d.more > 0 then parts[1] = parts[1] .. " " .. string.format(L["(+%d more)"], d.more) end
   if d.chance then
@@ -1135,7 +1276,7 @@ function Atlas:DropText(item, short)
     parts[#parts + 1] = string.format(L["%s%% chance"], p < 1 and "<1" or ((p >= 10 or p == math.floor(p)) and tostring(math.floor(p + 0.5)) or string.format("%.1f", p)))
   end
   if d.confirmed then parts[#parts + 1] = "|cff40c040" .. L["confirmed on Forever"] .. "|r" end
-  return table.concat(parts, " - ")
+  return table.concat(parts, ", ")
 end
 
 ---------------------------------------------------------------------------

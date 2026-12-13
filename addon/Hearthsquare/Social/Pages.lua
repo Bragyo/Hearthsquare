@@ -36,6 +36,15 @@ Pages.BACKGROUNDS = {
   { key = "kalimdor", label = "Kalimdor", path = LS .. "LoadScreenKalimdor" },
   { key = "eastern", label = "Eastern Kingdoms", path = LS .. "LoadScreenEasternKingdom" },
 }
+-- The backdrops a player may pick: the list without the places the game does not
+-- have (Atlas.CLASSIC_RAIDS). A page that already holds one still shows it.
+function Pages.VisibleBackgrounds()
+  local out = {}
+  for _, b in ipairs(Pages.BACKGROUNDS) do
+    if not (HSQ.Atlas and HSQ.Atlas.Hidden and HSQ.Atlas.Hidden(b.label)) then out[#out + 1] = b end
+  end
+  return out
+end
 Pages.FRAMES = {
   { key = "gold", label = "Gold", edge = "Interface\\DialogFrame\\UI-DialogBox-Border", size = 24 },
   { key = "slim", label = "Slim", edge = "Interface\\Tooltips\\UI-Tooltip-Border", size = 16 },
@@ -366,6 +375,12 @@ function Pages.Sanitize(p)
   out.mark = cosmetic(p.mark, "mark")
   out.line = cosmetic(p.line, "line")
   out.visibility = (p.visibility == "guild" or p.visibility == "friends" or p.visibility == "anyone") and p.visibility or "guild"
+  -- which statistics the owner shows and pins, and the road's few numbers (World/PlayerStats.lua)
+  out.stats = HSQ.PlayerStats and HSQ.PlayerStats.Clean(p.stats) or nil
+  -- the talents of the build the owner plays (Guild/Talents.lua): added below, after the
+  -- page's own limits (the part has limits of its own, and an older Hearthsquare never
+  -- counted it)
+  local talents = HSQ.Talents and HSQ.Talents.Clean(p.talents) or nil
   local valid = {}
   for _, t in ipairs(Pages.BLOCK_TYPES) do valid[t] = true end
   for _, b in ipairs(type(p.blocks) == "table" and p.blocks or {}) do
@@ -392,6 +407,7 @@ function Pages.Sanitize(p)
   local ok, raw = pcall(Encode.Serialize, out)
   if not ok or #raw > Pages.MAX_RAW then return nil, "too large" end
   if Pages.Size(out) > Pages.MAX_BYTES then return nil, "too large" end
+  out.talents = talents
   return out
 end
 
@@ -414,9 +430,59 @@ function Pages:SaveMine(page)
     if clean.line and not Crowns:CanUse(me, clean.line) then clean.line = nil end
     if not Crowns:CanUse(me, "frame:" .. clean.frame) then clean.frame = Pages.FREE_FRAME end
   end
+  -- the statistics part is not the editor's: what the page holds now stays
+  -- (the editor works on a copy made when it was opened)
+  local now = HSQ.DB.char.page
+  clean.stats = HSQ.PlayerStats and HSQ.PlayerStats.Clean(type(now) == "table" and now.stats or nil) or nil
+  -- ... and neither is the talents part (Guild/Talents.lua reads it from the game)
+  clean.talents = HSQ.Talents and HSQ.Talents.Clean(type(now) == "table" and now.talents or nil) or nil
   HSQ.DB.char.page = clean
   touched()
   return true
+end
+
+-- Which statistics my page shows and pins (World/PlayerStats.lua). why =
+-- "quiet": the road's numbers were brought up to date; the page is not sent
+-- to the guild for that alone.
+function Pages:SetStats(stats, why)
+  local page = self:Mine()
+  local was = page.stats
+  page.stats = HSQ.PlayerStats and HSQ.PlayerStats.Clean(stats) or nil
+  if Pages.Size(page) > Pages.MAX_BYTES then
+    page.stats = was
+    return nil, "too large"
+  end
+  touched(why)
+  return true
+end
+
+-- The talents of the build I play (Guild/Talents.lua), kept on my page. They stay on it
+-- whether or not I share them: what leaves this computer is decided in Pages:Outgoing.
+-- why = "quiet": read at login; the page is not sent to the guild for that alone.
+function Pages:SetTalents(build, why)
+  local page = self:Mine()
+  page.talents = HSQ.Talents and HSQ.Talents.Clean(build) or nil
+  touched(why)
+  return true
+end
+
+-- My page as it leaves this computer. The statistics part goes to guildmates
+-- only, and not at all while I keep my statistics private. The talents part goes to
+-- everybody who may see the page, while I share my talents (Talents:Outgoing: the
+-- build, a note that I keep it private, or nothing).
+-- asker: who asked for it (nil = the guild). plain: the asker's Hearthsquare
+-- does not know the statistics part (it would drop it, and its fingerprint is of a page
+-- without it). noTalents: the same for the talents part.
+function Pages:Outgoing(asker, plain, noTalents)
+  local page = self:Mine()
+  local guild = asker == nil or HSQ.Members:Get(asker) ~= nil
+  local stats = page.stats ~= nil and guild and not plain and HSQ.Privacy:Allows("stats") and page.stats or nil
+  local talents = not noTalents and HSQ.Talents and HSQ.Talents:Outgoing(page.talents) or nil
+  if stats == page.stats and talents == nil and page.talents == nil then return page end
+  local out = {}
+  for k, v in pairs(page) do out[k] = v end
+  out.stats, out.talents = stats, talents
+  return out
 end
 
 ---------------------------------------------------------------------------
@@ -443,6 +509,15 @@ function Pages:Forget(name)
   if c[name] then c[name] = nil; HSQ:Fire("PAGE_UPDATED", name) end
 end
 HSQ.Privacy:OnForget("page", function(name) Pages:Forget(name) end)
+-- a member asked to keep their statistics private: the copy of their page loses that part
+HSQ.Privacy:OnForget("stats", function(name)
+  local c = cache()[name]
+  if c and type(c.page) == "table" and c.page.stats ~= nil then
+    c.page.stats = nil
+    c.fp = Pages.Fingerprint(c.page)
+    HSQ:Fire("PAGE_UPDATED", name)
+  end
+end)
 
 function Pages:CachedTime(name)
   local c = cache()[name]
@@ -518,6 +593,8 @@ function Pages:StoreShared(owner, page, pt, via)
   local c = cache()
   -- a member who asked to keep their page private: no copy is kept
   if HSQ.Privacy:Asked(owner, "page") then c[owner] = nil; return false end
+  -- ... and one who keeps their statistics private: the page is kept without that part
+  if HSQ.Privacy:Asked(owner, "stats") then clean.stats = nil end
   local old = c[owner]
   local now = Util.Now()
   if type(pt) ~= "number" or pt ~= pt or pt < 0 then pt = nil end
@@ -552,7 +629,8 @@ end
 function Pages:Fetch(name)
   if name == HSQ.Members.me or not Settings:Get("downloadPages") then return false end
   local c = cache()[name]
-  local data = { fp = c and c.fp }
+  -- (s: I know the statistics part of a page; k: and the talents part)
+  local data = { fp = c and c.fp, s = 1, k = 1 }
   -- an answer ("SP") is only taken from somebody I asked
   self.asked = self.asked or {}
   if Util.Count(self.asked) > 200 then self.asked = {} end
@@ -656,7 +734,7 @@ function Pages:OnEnable()
   Comm:Register("SQ", function(d, sender, channel)
     if not lookLimit(sender) then return end
     if not Pages:Allowed(sender) then Comm:Reply("SP", { denied = true }, sender, channel); return end
-    local mine = Pages:Mine()
+    local mine = Pages:Outgoing(sender, not (type(d) == "table" and d.s == 1), not (type(d) == "table" and d.k == 1))
     local fp = Pages.Fingerprint(mine)
     if type(d) == "table" and d.fp == fp then Comm:Reply("SP", { fp = fp, same = true }, sender, channel); return end
     if not pageLimit(sender) then return end

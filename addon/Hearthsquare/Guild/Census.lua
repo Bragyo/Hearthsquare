@@ -82,13 +82,19 @@ function Census:Needs(teamId, targets)
   return short, have
 end
 
-Census.ROLE_PLURAL = { tank = "tanks", heal = "healers", dps = "damage dealers" }
+-- "1 tank", "3 healers": how many of one role, in the player's language (one of them is not "1 tanks")
+function Census.RoleCount(role, n)
+  local Plural = HSQ.Util.Plural
+  if role == "tank" then return Plural(n, L["1 tank"], L["%d tanks"]) end
+  if role == "heal" then return Plural(n, L["1 healer"], L["%d healers"]) end
+  return Plural(n, L["1 damage dealer"], L["%d damage dealers"])
+end
 
 function Census:RecruitMessage(teamId)
   local short = self:Needs(teamId)
   local parts = {}
   for _, role in ipairs({ "tank", "heal", "dps" }) do
-    if short[role] then parts[#parts + 1] = string.format("%d %s", short[role], L[Census.ROLE_PLURAL[role]]) end
+    if short[role] then parts[#parts + 1] = Census.RoleCount(role, short[role]) end
   end
   local guild = HSQ.DB:GuildKey() or "our guild"
   if #parts == 0 then return string.format(L["<%s> is recruiting friendly players of all classes. Whisper me."], guild) end

@@ -478,7 +478,7 @@ local function deathrollScreen(parent)
     self:Marks(t, false)
     local _, _, winner = platesOf(t)
     self.bannerId = t.id
-    Fx.Winner(v, winner == Games.me and L["You"] or shown(winner), resultText(t))
+    Fx.Winner(v, winner == Games.me and L["You"] or shown(winner), resultText(t), panel)
   end
 
   -- "Play again": banner, skull and crown go.
@@ -781,8 +781,18 @@ local function checkersScreen(parent)
           s.targets[m.path[#v.path + 1]] = true
         end
       end
-      -- part of a multi-jump is done: the pieces jumped so far
-      local first = s.options[1]
+      -- part of a multi-jump is done: the pieces jumped so far, and (rules 3)
+      -- the move that ends the chain where the piece stands now
+      if #v.path > 0 then
+        for _, m in ipairs(moves) do
+          local same = m.from == v.sel and #m.path == #v.path
+          for i = 1, #v.path do
+            if m.path[i] ~= v.path[i] then same = false end
+          end
+          if same then s.stop = m end
+        end
+      end
+      local first = s.options[1] or s.stop
       if first then
         for i = 1, #v.path do
           if first.caps[i] then s.taken[first.caps[i]] = true end
@@ -790,6 +800,30 @@ local function checkersScreen(parent)
       end
     end
     return s
+  end
+
+  -- Send a whole move to the table.
+  local function send(self, m, square)
+    local t = self.t
+    local text = Checkers.Encode(m)
+    self.sel, self.path = nil, {}
+    local ok, why = Games:Move(text)
+    Games.Trace("click", tostring(square), "move", text, ok and "made" or ("REFUSED: " .. tostring(why)))
+    -- a move that was not taken must not leave the old picture standing
+    if not ok then self:Draw(t) end
+  end
+
+  -- "End move" (rules 3): the chain stops where the piece stands.
+  local endMove = W.Button(v, L["End move"], PANEL_W - 4, function() v:EndMove() end, "crimson")
+  endMove:Hide()
+  v.endMove = endMove
+  function v:EndMove()
+    local t = self.t
+    if not t then return false end
+    local s = situation(t)
+    if not (s.myTurn and s.stop) then return false end
+    send(self, s.stop, "end")
+    return true
   end
 
   -- (every click is written into the table's record, Games.Trace, with what came of it)
@@ -808,18 +842,18 @@ local function checkersScreen(parent)
     for _ in pairs(s.movable) do movable = movable + 1 end
     if s.targets[square] then
       self.path[#self.path + 1] = square
+      -- the move ends here unless (rules 3) the piece may jump on from here
+      local done, more
       for _, m in ipairs(s.options) do
-        if #m.path == #self.path and m.path[#m.path] == square then
-          local text = Checkers.Encode(m)
-          self.sel, self.path = nil, {}
-          local ok, why = Games:Move(text)
-          Games.Trace("click", square, "move", text, ok and "made" or ("REFUSED: " .. tostring(why)))
-          -- a move that was not taken must not leave the old picture standing
-          if not ok then self:Draw(t) end
-          return
+        if m.path[#self.path] == square then
+          if #m.path == #self.path then done = m else more = true end
         end
       end
-      Games.Trace("click", square, "jump goes on from", self.sel)
+      if done and not more then return send(self, done, square) end
+      Games.Trace("click", square, "jump goes on from", self.sel, done and "(may stop here)" or "")
+    elseif s.stop and square == self.path[#self.path] then
+      -- the piece in hand clicked where it stands: the chain stops there (rules 3)
+      return send(self, s.stop, square)
     elseif s.movable[square] and not (self.sel == square and #self.path == 0) then
       self.sel, self.path = square, {}
       Games.Trace("click", square, "piece picked up, seat", s.seat, "pieces that can move:", movable)
@@ -881,7 +915,8 @@ local function checkersScreen(parent)
     local h, d = words(t)
     if not d and s.live then
       if s.myTurn then
-        if hand then d = L["Keep jumping with the same piece."]
+        if hand and s.stop then d = L["Jump on with the same piece, or end your move here."]
+        elseif hand then d = L["Keep jumping with the same piece."]
         elseif self.sel then d = L["Pick the square to move to."]
         elseif s.must then d = L["You must capture. The pieces that can are marked."]
         else d = L["Pick a piece, then the square to move to."] end
@@ -891,7 +926,13 @@ local function checkersScreen(parent)
     end
     head:SetText(h)
     detail:SetText(d or "")
-    buttons:Show(t, v, PANEL_X, 196)
+    local used = buttons:Show(t, v, PANEL_X, 196)
+    local canStop = s.myTurn and hand ~= nil and s.stop ~= nil
+    endMove:SetShown(canStop and true or false)
+    if canStop then
+      endMove:ClearAllPoints()
+      endMove:SetPoint("TOPLEFT", v, "TOPLEFT", PANEL_X, -(196 + (type(used) == "number" and used or 30) + 6))
+    end
   end
   return v
 end
@@ -1122,6 +1163,19 @@ function GameHall:PlayAgain()
     self.status = inviteProblem(why, opp)
     self:Refresh()
   end
+end
+
+-- From a player menu ("Challenge to a game"): open the Game Hall on its Play
+-- tab with this player picked as the opponent. (The Play tab reads
+-- GameHall.wanted when it draws.) The invite itself is still the player's click.
+function GameHall:Challenge(name)
+  if type(name) ~= "string" or name == "" or Util.IsSecret(name) then return false end
+  self.wanted = name
+  MainWindow:Open("games")
+  local page = MainWindow.pages and MainWindow.pages.games
+  local tabs = page and page.body and page.body.tabs
+  if tabs and tabs.Select then tabs:Select("play") end
+  return true
 end
 
 function GameHall:OfferDraw()
@@ -1410,6 +1464,18 @@ local function playTab(f)
     startBox:SetShown(dice)
     if startBox.label then startBox.label:SetShown(dice) end
 
+    -- sent here from a player menu ("Challenge to a game"): that player is the
+    -- opponent; when their Hearthsquare has not been heard yet, the search finds them
+    local want = GameHall.wanted
+    if want then
+      GameHall.wanted = nil
+      picked.name = want
+      GameHall.status = nil
+      local listed = false
+      for _, p in ipairs(Games:Players()) do if p.name == want and p.runs then listed = true end end
+      if not listed and search.SetText then search:SetText(want) end
+    end
+
     -- who can be invited: those seen with Hearthsquare; a search finds anyone online
     local text = Util.Trim(search:GetText() or ""):lower()
     rows = {}
@@ -1650,7 +1716,8 @@ local function rulesTab(f)
     },
     checkers = {
       L["Each player has 12 pieces on the dark squares. The dice decide who plays red, and red moves first."],
-      L["A piece moves one square diagonally forward. Jump an enemy piece next to yours to capture it. You may jump or make another move, but a piece that has jumped keeps jumping while it can."],
+      L["A piece moves one square diagonally forward. Jump an enemy piece next to yours to capture it. You may jump or make another move. After a jump the same piece may jump again, or you click End move to stop there."],
+      L["A game with a player on an older version of Hearthsquare uses the older rules: a piece that has jumped keeps jumping while it can."],
       L["A piece that reaches the far row becomes a king and the turn ends. Kings also move and capture backward."],
       L["You win when the other player has no pieces or no move. 40 moves with no capture and no ordinary piece moved make a draw."],
     },

@@ -2,7 +2,7 @@
 ## Title: Hearthsquare
 ## Notes: Your guild's home: roster, chat, raids, loot, points, events and more, for any guild.
 ## Author: Hearthsquare
-## Version: 1.0.9
+## Version: 1.1.0
 ## X-License: GPL-3.0
 ## SavedVariables: HSQ_DB
 ## OptionalDeps: Hearthsquare_LootData
@@ -33,6 +33,7 @@ Core/Privacy.lua
 Core/Perf.lua
 Core/DataFlow.lua
 Core/Features.lua
+Core/Support.lua
 Core/Search.lua
 Help/Help.lua
 #@dev@
@@ -62,10 +63,12 @@ Data/LootAtlas.lua
 Data/ItemCatalog.lua
 Loot/Atlas.lua
 Loot/QuestBook.lua
+Loot/Rolls.lua
 
 Guild/Alts.lua
 Guild/History.lua
 Guild/Gear.lua
+Guild/Talents.lua
 Guild/Enchants.lua
 Guild/Chat.lua
 Guild/News.lua
@@ -83,6 +86,7 @@ Economy/Bank.lua
 Economy/Crowns.lua
 Economy/Contracts.lua
 Economy/Flowers.lua
+Economy/Shopping.lua
 
 Social/Friends.lua
 Social/Pages.lua
@@ -103,6 +107,8 @@ World/Heroes.lua
 World/Legends.lua
 World/Reputation.lua
 World/Families.lua
+World/Journey.lua
+World/PlayerStats.lua
 
 Games/Games.lua
 Games/Deathroll.lua
@@ -142,6 +148,8 @@ UI/FlowersTab.lua
 UI/Treasury.lua
 UI/Artisans.lua
 UI/StandIn.lua
+UI/StatsView.lua
+UI/TalentsView.lua
 UI/SocialPage.lua
 UI/FriendsCamp.lua
 UI/TownView.lua
@@ -159,6 +167,7 @@ UI/BePreparedKeep.lua
 UI/BePreparedPicker.lua
 UI/LootOffice.lua
 UI/LootFrames.lua
+UI/RollFrames.lua
 Loot/Practice.lua
 UI/IntroLoot.lua
 UI/LootBrowser.lua
@@ -170,6 +179,8 @@ UI/Minimap.lua
 UI/Notify.lua
 UI/MilestoneToast.lua
 UI/MilestoneBox.lua
+UI/JourneyWindow.lua
+UI/ShoppingWindow.lua
 Help/WhatsNewData.lua
 Help/WhatsNew.lua
 UI/WhatsNew.lua

@@ -50,6 +50,15 @@ local function itemFace(link)
   return d.icon or (ICONS .. "INV_Misc_QuestionMark"), title, c and { c.r, c.g, c.b } or nil, d.link
 end
 
+-- The height every card of one row takes: the tallest of their own heights.
+function Tab.RowHeight(heights)
+  local tallest = 0
+  for _, h in pairs(heights or {}) do
+    if type(h) == "number" and h > tallest then tallest = h end
+  end
+  return tallest
+end
+
 function Tab.Build(f)
   local WR = HSQ.WeekReview
   local back = 0
@@ -172,17 +181,21 @@ function Tab.Build(f)
     local colW = math.floor((cw - GAP * (cols - 1)) / cols)
     local i = 1
     while i <= #cards do
-      local rowH = 0
       stops[#stops + 1] = y
+      -- the cards of one row are all as tall as the tallest of them (no hole under the shorter)
+      local own = {}
+      for col = 1, cols do
+        local c = cards[i + col - 1]
+        if c then own[col] = cardHeight(c) end
+      end
+      local rowH = Tab.RowHeight(own)
       for col = 1, cols do
         local c = cards[i]
         if c then
-          local ch = cardHeight(c)
           c.card:ClearAllPoints()
           c.card:SetPoint("TOPLEFT", page, "TOPLEFT", (col - 1) * (colW + GAP), -y)
-          c.card:SetSize(math.max(10, colW), ch)
+          c.card:SetSize(math.max(10, colW), rowH)
           c.list:SetHeight(math.max(2, math.min(#c.rows, MAX_ROWS)) * ROW)
-          rowH = math.max(rowH, ch)
           i = i + 1
         end
       end

@@ -187,11 +187,19 @@ local function settingsBuild(body)
   -- smaller when it is long), and the dropdowns line up in one column.
   local function fit()
     if type(viewW) ~= "number" then return end
+    -- one column for every dropdown: wide enough for the longest choice of any setting on show,
+    -- as far as the row allows (the name keeps at least 90 pixels)
+    local dropW = DROPDOWN_W
+    for _, r in ipairs(shown) do
+      if r.def.type == "choice" and r.control.NeededWidth then dropW = math.max(dropW, r.control:NeededWidth(DROPDOWN_W)) end
+    end
+    dropW = math.max(DROPDOWN_W, math.min(dropW, math.floor(viewW - 8 - 10 - 90 - 6)))
     for _, r in ipairs(shown) do
       local label = r.control.label
       local room
       if r.def.type == "choice" then
-        room = clamp(viewW - 8 - 10 - DROPDOWN_W - 6, 90, 240)
+        room = clamp(viewW - 8 - 10 - dropW - 6, 90, 240)
+        if r.control.drop then r.control.drop:SetWidth(dropW) end
         r.control:SetWidth(math.max(60, viewW - 8))
       elseif r.def.type == "range" then
         room = viewW - 16
@@ -956,9 +964,15 @@ local function aboutBuild(body)
   version:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
   local what = W.Text(head, L["A guild addon for WoW: Forever: roster, loot, raids and the life of your guild in one window."], "GameFontHighlightSmall")
   what:SetPoint("TOPLEFT", version, "BOTTOMLEFT", 0, -4)
-  what:SetPoint("RIGHT", head, "RIGHT", -16, 0)
+  what:SetPoint("RIGHT", head, "RIGHT", -170, 0)
   what:SetWordWrap(true)
   what:SetJustifyV("TOP")
+  -- a report to copy into a bug report (Core/Support.lua): no names in it
+  local supportBtn = W.Button(head, L["Support report"], 140, function()
+    if HSQ.Support and HSQ.Support.Show then HSQ.Support:Show() end
+  end, "stone")
+  supportBtn:SetPoint("TOPRIGHT", head, "TOPRIGHT", -16, -14)
+  body.supportBtn = supportBtn
 
   -- the credits card, scrolling when the window is small
   local card = W.Card(f, L["Credits"])

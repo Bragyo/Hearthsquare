@@ -47,6 +47,8 @@ const PLACES = {
   "Hall of Thanes": [3065], "Ruins of Lordaeron": [2999], "Excavation Site: Wetlands": [2998], "City of Dalaran": [2959],
   "The Drowned City": [2970], "Krol'dok Stronghold": [3039], "Alcaz Prison": [2994], "Blackmaw Hold": [2974],
   "The Shaper's Terrace": [3001],
+  // the raids new in Forever (open since 2026-12-09); EverlookDB names items in Hyjal Summit from 2026-12-12
+  "The Barrow Deeps": [3052], "Barrow Deeps": [3052, "The Barrow Deeps"], "Hyjal Summit": [2981],
 };
 // Bosses the game's item data names differently from its own encounter list
 // (the name a player sees in the fight, which ForeverDB and the vanilla tables

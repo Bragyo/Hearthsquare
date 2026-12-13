@@ -1233,7 +1233,7 @@ local function censusTab(f)
     roleRows:Set(data)
     local short = Census:Needs(team)
     local needs = {}
-    for _, r in ipairs({ "tank", "heal", "dps" }) do if short[r] then needs[#needs + 1] = short[r] .. " " .. L[Census.ROLE_PLURAL[r]] end end
+    for _, r in ipairs({ "tank", "heal", "dps" }) do if short[r] then needs[#needs + 1] = Census.RoleCount(r, short[r]) end end
     needText:SetText(#needs > 0 and table.concat(needs, ", ") or L["none, the team is full"])
     recruit:SetText(L["Message: "] .. Census:RecruitMessage(team))
 

@@ -87,6 +87,30 @@ function Reserves:Close()
   HSQ:Fire("RESERVES_CHANGED")
 end
 
+-- An old sheet. A sheet that was never closed still counts in the next
+-- session, so the loot master is warned when a session starts with one opened
+-- more than OLD_AFTER ago (the user, 2026-12-10). Nothing is closed by itself:
+-- the loot master decides.
+Reserves.OLD_AFTER = 12 * 3600
+
+-- How long ago the sheet was opened, in seconds. nil with no sheet, or when
+-- its saved time cannot be read.
+function Reserves:Age()
+  local s = self:Sheet()
+  local opened = s and s.opened
+  if type(opened) ~= "number" or opened ~= opened then return nil end
+  return math.max(0, Util.Now() - opened)
+end
+
+-- The sheet's age in words ("14 hours ago", "3 days ago") when it is old, else nil.
+function Reserves:OldText()
+  local age = self:Age()
+  if not age or age <= Reserves.OLD_AFTER then return nil end
+  local hours = math.floor(age / 3600)
+  if hours < 48 then return Util.Plural(hours, L["1 hour ago"], L["%d hours ago"]) end
+  return Util.Plural(math.floor(hours / 24), L["1 day ago"], L["%d days ago"])
+end
+
 -- Add a reserve. Returns ok, message.
 function Reserves:Add(name, link)
   local s = self:Sheet()

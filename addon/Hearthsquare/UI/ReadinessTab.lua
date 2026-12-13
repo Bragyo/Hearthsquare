@@ -23,6 +23,36 @@ local function classRGB(class)
   if c then return { c.r, c.g, c.b } end
 end
 
+-- "|cffrrggbb" for a theme role of the page, or nil
+local function roleHex(role)
+  if not (role and HSQ.Skin and HSQ.Skin.Role) then return nil end
+  local r, g, b = HSQ.Skin:Role(role)
+  if type(r) ~= "number" then return nil end
+  return string.format("|cff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+end
+
+-- How old the data is, in words: just now, today, 1 day ago, 5 days ago.
+local function ageWords(seconds)
+  if seconds <= HSQ.Readiness.FRESH_SECONDS then return L["just now"] end
+  local days = math.floor(seconds / 86400)
+  if days <= 0 then return L["Today"] end
+  return Util.Plural(days, L["1 day ago"], L["%d days ago"])
+end
+
+-- "Data: 12 days ago, old" (the word old in the theme's caution color), or nil
+-- when nothing carries a time.
+local function dataAgeText(r)
+  if type(r.dataAge) ~= "number" then return nil end
+  local text = string.format(L["Data: %s"], ageWords(r.dataAge))
+  if r.old then
+    local old = L["old"]
+    local hex = roleHex("fill")
+    text = text .. ", " .. (hex and (hex .. old .. "|r") or old)
+    if hex and HSQ.Skin.InkText then text = HSQ.Skin:InkText(text) end
+  end
+  return text
+end
+
 -- the verdict in the page's colors: an icon and the word, painted with its theme role
 local function verdictText(verdict)
   local R = HSQ.Readiness
@@ -95,6 +125,8 @@ local function lineOf(r)
   end
   parts[#parts + 1] = prepText(r)
   parts[#parts + 1] = attText(r)
+  local age = dataAgeText(r)
+  if age then parts[#parts + 1] = age end
   return table.concat(parts, DOT)
 end
 
@@ -137,6 +169,8 @@ local function detailOf(r)
   else
     lines[#lines + 1] = attText(r)
   end
+  local age = dataAgeText(r)
+  if age then lines[#lines + 1] = age end
   return table.concat(lines, "\n")
 end
 
@@ -227,8 +261,10 @@ function Tab:Build(f)
     local w, h = f:GetWidth(), f:GetHeight()
     if type(w) ~= "number" or type(h) ~= "number" or w < 10 then return end
     eventBtn:SetWidth(math.max(160, math.min(300, w - POST_W - GAP)))
-    W.LayoutTiles(f, tiles, GAP, TOP_ROW)
-    local top = TOP_ROW + TILE_H + GAP
+    -- with no event to pick (and nothing to post) the band for the picker closes up
+    local band = f.bandOpen == false and 0 or TOP_ROW
+    W.LayoutTiles(f, tiles, GAP, band)
+    local top = band + TILE_H + GAP
     card:ClearAllPoints()
     card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -top)
     card:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
@@ -297,6 +333,8 @@ function Tab:Build(f)
     for _, r in ipairs(board.rows) do rows[#rows + 1] = rowFor(r) end
     list:SetData(rows)
     refreshPost()
+    local open = #opts > 0 or R:MayPost(current) == true
+    if f.bandOpen ~= open then f.bandOpen = open; layout() end
   end
 
   -- a guildmate's gear arrived: the board may change (registered once, here)

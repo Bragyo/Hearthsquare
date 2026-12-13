@@ -35,7 +35,7 @@ local Milestones = HSQ:NewModule("Milestones")
 local Util, L, Settings = HSQ.Util, HSQ.L, HSQ.Settings
 
 Milestones.LOGIN_QUIET = 30   -- seconds after login in which nothing is shown
-Milestones.WAIT_MAX = 600     -- a notice waits out a fight this long, then only the timeline has it
+Milestones.WAIT_MAX = 600     -- a notice waits out a fight this long, then none comes (the box and the timeline have it)
 Milestones.STALE = 900        -- a moment older than this on arrival is not shown (timeline only)
 Milestones.WINDOW = 300       -- at most WINDOW_MAX notices are shown in this many seconds
 Milestones.WINDOW_MAX = 6
@@ -54,7 +54,16 @@ Milestones.RECENT_MAX = 10    -- lines in the recent moments box (the oldest go 
 Milestones.RECENT_DAYS = 3    -- a line older than this leaves the box by itself
 Milestones.SEND_AGAIN = 30    -- seconds between those tries
 
--- group: the switch under Notifications. privacy: the member's own sharing
+-- Big guilds (docs/MILESTONES-PLAN.md, Round 5): more than BIG_AT characters
+-- online or seen in the last ACTIVE_DAYS make a big guild, and it stays big
+-- until the count falls below BIG_BACK. There only the big moments pop up.
+Milestones.BIG_AT = 50
+Milestones.BIG_BACK = 40
+Milestones.ACTIVE_DAYS = 30
+Milestones.COUNT_EVERY = 60   -- seconds between two counts of the roster
+
+-- group: the color and the kind of notice. switch: the switch under
+-- Notifications (the group's when not given). privacy: the member's own sharing
 -- choice it follows. loot: needs the member's yes to share loot, and goes to
 -- the guild only. own: announced by the member's own addon ("MS").
 Milestones.KINDS = {
@@ -62,7 +71,7 @@ Milestones.KINDS = {
   wish = { group = "loot", own = true, privacy = "wishlists", loot = true },
   loot = { group = "loot", own = true, loot = true },
   prof = { group = "prof", own = true, privacy = "professions" },
-  recipe = { group = "prof", own = true, privacy = "professions" },
+  recipe = { group = "prof", switch = "recipe", own = true, privacy = "professions" },
   rep = { group = "rep", own = true, privacy = "reputation" },
   kill = { group = "kill" },
   title = { group = "title" },
@@ -75,10 +84,21 @@ Settings:Define({
   label = "Milestone notices",
   help = "A notice when a guildmate or a friend hits a big moment: a level mark, a Wishlist item, an epic item, a profession at the top, a rare recipe and more. Never during a fight.",
 })
+Settings:Define({
+  key = "milestones.amount", category = "notifications", type = "choice", default = "auto",
+  label = "Milestones: how many",
+  help = "Automatic: in a guild with more than 50 active members only the big moments pop up (the top level, a guild first kill, a recipe nobody else in the guild knows). The others make no notice and no sound, and wait in the recent moments box. Moments of your friends always pop up.",
+  choices = {
+    { value = "auto", label = "Automatic (by guild size)" },
+    { value = "all", label = "Everything" },
+    { value = "big", label = "Big moments only" },
+  },
+})
 Milestones.GROUPS = {
   { id = "level", label = "Milestones: levels", help = "Every tenth level, and a banner for the top level." },
   { id = "loot", label = "Milestones: loot and Wishlist items", help = "An epic item, or an item from the member's own Wishlist. Only from members who chose to share their loot." },
-  { id = "prof", label = "Milestones: professions and recipes", help = "A profession at the top, and a rare recipe learned." },
+  { id = "prof", label = "Milestones: professions", help = "A profession at the top." },
+  { id = "recipe", label = "Milestones: recipes", help = "A rare recipe learned, or a recipe nobody else in the guild knows." },
   { id = "rep", label = "Milestones: reputations", help = "A member reaches exalted with a faction." },
   { id = "kill", label = "Milestones: guild first kills", help = "A banner when the guild defeats a raid boss for the first time." },
   { id = "title", label = "Milestones: titles", help = "A Hall of Legends title changes hands." },
@@ -91,7 +111,7 @@ end
 Settings:Define({
   key = "milestones.box", category = "notifications", default = true,
   label = "Milestones: recent moments box",
-  help = "A small box that keeps the latest moments of guildmates and friends on screen until you close it, so nothing is missed while you are away.",
+  help = "A small box at the right of the screen. It opens when a milestone notice has gone by itself and keeps those moments until you close it, so nothing is missed while you are away. A notice you click away is not listed.",
 })
 -- My own side. These two are plain switches on this computer and not privacy
 -- categories: every published build refuses a privacy record that names a
@@ -630,8 +650,13 @@ end
 -- The recent moments box's list (UI/MilestoneBox.lua draws it). Kept per
 -- character, so a player logged out while away still finds it; a line leaves
 -- when the box is closed, after RECENT_DAYS, or when ten newer ones came.
+-- Round 6 (the user, 2026-12-12): a moment's notice comes first; the moment goes
+-- into the box when the notice has gone by itself, and never when it was clicked
+-- away. Its line is written at once with a mark (pn) and stays out of the box
+-- while this session still owes it a notice, so a logout does not lose it.
 ---------------------------------------------------------------------------
 local liveRecent = {}    -- [key] = the moment itself while this session has it (it can be cheered)
+local awaiting = {}      -- [key] = the moment while its notice is still to come or on screen
 
 local function recentKey(m)
   return tostring(m.name or m.team or "") .. "\1" .. m.kind .. "\1" .. tostring(m.v or "") .. "\1" .. tostring(m.id or m.n or "")
@@ -650,8 +675,10 @@ local function fromEntry(e)
     class = e.c }
 end
 
--- Put a moment at the top of the box's list and tell the box.
-function Milestones:Remember(m)
+-- Put a moment at the top of the box's list and tell the box. quiet: a moment
+-- that made no notice (a big guild); its line never opens a closed box (qt).
+-- pending: its notice is still to come; the line waits for Settle.
+function Milestones:Remember(m, quiet, pending)
   if not Settings:Get("milestones.box") then return false end
   local list = recentList()
   if not list then return false end
@@ -661,8 +688,9 @@ function Milestones:Remember(m)
   end
   table.insert(list, 1, { key = key, at = Util.Now(), t = m.t, k = m.kind, n = m.name, v = m.v, id = m.id, x = m.n,
     first = m.first, from = m.from, tie = m.tie, team = m.team, q = m.q, fr = m.friend, bn = m.channel == "BN" or nil,
-    h = m.how, g = m.friendGuild, c = classOf(m) })
+    h = m.how, g = m.friendGuild, c = classOf(m), qt = quiet and true or nil, pn = pending and true or nil })
   liveRecent[key] = m
+  awaiting[key] = pending and m or nil
   for i = #list, self.RECENT_MAX + 1, -1 do
     liveRecent[list[i].key] = nil
     list[i] = nil
@@ -671,8 +699,9 @@ function Milestones:Remember(m)
   return true
 end
 
--- The box's lines, newest first: { key, at, moment } (moment: the live one
--- while this session has it, else rebuilt from what was kept).
+-- The box's lines, newest first: { key, at, moment, quiet } (moment: the live
+-- one while this session has it, else rebuilt from what was kept; quiet: it
+-- made no notice).
 function Milestones:Recent()
   local out = {}
   local list = recentList()
@@ -691,16 +720,56 @@ function Milestones:Recent()
     end
   end
   for _, e in ipairs(list) do
-    out[#out + 1] = { key = e.key, at = e.at, moment = liveRecent[e.key] or fromEntry(e) }
+    -- (a line whose notice is still to come or on screen is not in the box yet)
+    if not (e.pn and awaiting[e.key]) then
+      e.pn = nil -- (a mark from an earlier session: that notice never ended there)
+      out[#out + 1] = { key = e.key, at = e.at, moment = liveRecent[e.key] or fromEntry(e), quiet = e.qt == true }
+    end
   end
   return out
 end
 
--- The box was closed: its lines go (the timeline keeps the guild's).
+-- A moment's notice is over, or will not come. seen: the player clicked the notice
+-- (away, or its Cheer or Whisper), so the box does not get the moment. Otherwise it
+-- went by itself or was held back: the moment is in the box now and the box opens.
+-- False when the moment was not waiting (the box is off, or it is settled already).
+function Milestones:Settle(m, seen)
+  if type(m) ~= "table" or not KINDS[m.kind] then return false end
+  local key = recentKey(m)
+  local kept = awaiting[key]
+  if not kept then return false end
+  awaiting[key] = nil
+  if not seen then return self:Remember(kept) end
+  local list = recentList()
+  if list then
+    for i = #list, 1, -1 do
+      if type(list[i]) ~= "table" or list[i].key == key then table.remove(list, i) end
+    end
+  end
+  liveRecent[key] = nil
+  HSQ:Fire("MILESTONES_RECENT")
+  return true
+end
+
+-- Is this moment's notice still to come or on screen (for tests and the try-out)?
+function Milestones:Awaiting(m)
+  return type(m) == "table" and KINDS[m.kind] and awaiting[recentKey(m)] ~= nil or false
+end
+
+-- The box was closed: its lines go (the timeline keeps the guild's). A moment
+-- whose notice is still to come was not in the box: it stays for its turn.
 function Milestones:ClearRecent()
   local st = mine()
-  if st then st.recent = {} end
-  liveRecent = {}
+  if st then
+    local keep = {}
+    for _, e in ipairs(type(st.recent) == "table" and st.recent or {}) do
+      if type(e) == "table" and e.pn and awaiting[e.key] then keep[#keep + 1] = e end
+    end
+    st.recent = keep
+  end
+  for key in pairs(liveRecent) do
+    if not awaiting[key] then liveRecent[key] = nil end
+  end
   HSQ:Fire("MILESTONES_RECENT")
 end
 
@@ -736,8 +805,135 @@ end
 local function wanted(m)
   if not Settings:Get("toasts") or not Settings:Get("milestones") then return false end
   local def = KINDS[m.kind]
-  if not Settings:Get("milestones." .. def.group) then return false end
+  if not Settings:Get("milestones." .. (def.switch or def.group)) then return false end
   if m.friend and not Settings:Get("milestones.friends") then return false end
+  return true
+end
+
+---------------------------------------------------------------------------
+-- Big guilds: only the big moments pop up
+---------------------------------------------------------------------------
+-- Characters online or seen in the last ACTIVE_DAYS. nil while the game has
+-- not handed over the roster (then nothing changes). A member whose last visit
+-- the game does not tell is not counted.
+function Milestones:ActiveCount()
+  local M = HSQ.Members
+  if not (M and M.loaded and type(M.byName) == "table") then return nil end
+  local cutoff = Util.Now() - self.ACTIVE_DAYS * 86400
+  local n, any = 0, false
+  for _, row in pairs(M.byName) do
+    any = true
+    if type(row) == "table" then
+      local at = row.lastOnline or row.lastSeen
+      if row.online == true then
+        n = n + 1
+      elseif type(at) == "number" and not Util.IsSecret(at) and at >= cutoff then
+        n = n + 1
+      end
+    end
+  end
+  if not any then return nil end
+  return n
+end
+
+-- Big or not, from a count and the last answer (it does not flip back and
+-- forth: big over BIG_AT, small again below BIG_BACK).
+function Milestones.BigFrom(n, was)
+  if type(n) ~= "number" then return was and true or false end
+  if n > Milestones.BIG_AT then return true end
+  return (was and n >= Milestones.BIG_BACK) and true or false
+end
+
+-- The last answer, kept per guild between sessions.
+function Milestones:IsBig()
+  local st = guildStore()
+  return st ~= nil and st.big == true
+end
+
+-- Count the roster: at most once a minute and never in a fight (force: now).
+function Milestones:CountSize(force)
+  local now = GetTime()
+  if not force then
+    if self.countedAt and now - self.countedAt < self.COUNT_EVERY then return nil end
+    if _G.InCombatLockdown and _G.InCombatLockdown() then return nil end
+  end
+  local n = self:ActiveCount()
+  if not n then return nil end
+  self.countedAt = now
+  self.active = n
+  local st = guildStore()
+  if not st then return nil end
+  local was = st.big == true
+  local big = Milestones.BigFrom(n, was)
+  st.big = big or nil
+  if big ~= was then HSQ:Fire("MILESTONES_SIZE", big) end
+  self:TellRule()
+  return big
+end
+
+-- Do only the big moments pop up now? ("Big moments only", or "Automatic" in a big guild)
+function Milestones:BigOnly()
+  local amount = Settings:Get("milestones.amount")
+  if amount == "all" then return false end
+  if amount == "big" then return true end
+  return self:IsBig()
+end
+
+-- The moments that pop up whatever the size: the top level, a guild first
+-- kill, a recipe nobody else in the guild knows.
+function Milestones.IsBigMoment(m)
+  if m.kind == "kill" then return true end
+  if m.kind == "level" then return m.v == Milestones.MaxLevel() end
+  if m.kind == "recipe" then return m.first and true or false end
+  return false
+end
+
+-- A quiet moment makes no notice, no banner and no sound; the timeline and
+-- the recent moments box still have it. A friend's moment is never quiet.
+-- bigOnly: the answer of Milestones:BigOnly() (asked when not given).
+function Milestones:Quiet(m, bigOnly)
+  if bigOnly == nil then bigOnly = self:BigOnly() end
+  if not bigOnly or type(m) ~= "table" then return false end
+  if Milestones.IsBigMoment(m) then return false end
+  local how = m.how
+  if m.friend or how == "friend" or how == "bn" or how == "both" then return false end
+  return true
+end
+
+-- The first time the automatic rule starts on a character, one chat line says
+-- so (never in the quiet seconds after login).
+function Milestones:TellRule()
+  if Settings:Get("milestones.amount") ~= "auto" or not self:IsBig() then return false end
+  if not (Settings:Get("toasts") and Settings:Get("milestones")) then return false end
+  local st = mine()
+  if not st or st.ruleTold then return false end
+  local wait = self.LOGIN_QUIET - (GetTime() - (self.loginAt or 0))
+  if wait > 0 then
+    if not self.ruleWaiting then
+      self.ruleWaiting = true
+      C_Timer.After(wait + 1, function()
+        Milestones.ruleWaiting = false
+        Milestones:TellRule()
+      end)
+    end
+    return false
+  end
+  st.ruleTold = true
+  HSQ:Print(string.format(L["Your guild has more than %d active members, so only the big moments pop up now. To change this, use the gear on the recent moments box or Settings, Notifications."], self.BIG_AT))
+  return true
+end
+
+-- Recipes had one switch with "a profession at the top" until 1.1.0. The first
+-- time a profile is read, the recipe switch takes the old one's answer, so a
+-- player who had it off does not get recipe notices back. After that the two
+-- are apart (one value is written, once per profile).
+function Milestones:SplitRecipeSwitch()
+  local DB = HSQ.DB
+  -- (a save from a newer version is never written to: there the two are apart already)
+  if not DB or DB.newerSave then return false end
+  local store = DB.root and DB.Profile and DB:Profile()
+  if type(store) ~= "table" or store["milestones.recipe"] ~= nil then return false end
+  store["milestones.recipe"] = store["milestones.prof"] ~= false
   return true
 end
 
@@ -748,6 +944,8 @@ local function present(view)
   local N = HSQ.Notify
   local title = view.tag and string.format("%s (%s)", tostring(view.title), view.tag) or view.title
   if N and N.Show then N:Show({ title = title, text = view.line, icon = view.icon, onClick = view.onClick }) end
+  -- (the plain notice does not tell how it ended: the box has the moment at once)
+  if type(view.onGone) == "function" then view.onGone(false) end
   return true
 end
 
@@ -766,26 +964,39 @@ end
 function Milestones:Pump()
   local q, now = self.queue, GetTime()
   for i = #q, 1, -1 do
-    if now - q[i].queued > self.WAIT_MAX then table.remove(q, i) end
+    -- waited too long behind a fight: no notice any more, the box has it
+    if now - q[i].queued > self.WAIT_MAX then self:Settle(table.remove(q, i)) end
   end
   if #q == 0 then return end
   if self:CanShow() then
     for i = #shownAt, 1, -1 do
       if now - shownAt[i] > self.WINDOW then table.remove(shownAt, i) end
     end
-    local i = 1
+    local i, bannerWaits = 1, false
     while i <= #q do
       local m = q[i]
-      if not wanted(m) or private(m) or #shownAt >= self.WINDOW_MAX then
-        -- switched off or made private meanwhile, or too many in a short time
+      if not m.test and (not wanted(m) or private(m)) then
+        -- switched off or made private meanwhile: no notice, and the box does not get it
         table.remove(q, i)
+        self:Settle(m, true)
+      elseif not m.test and #shownAt >= self.WINDOW_MAX then
+        -- too many in a short time: no notice, the box has it
+        table.remove(q, i)
+        self:Settle(m)
       else
         local view = self:View(m)
-        if roomFor(view) then
+        if m.test then view.onClick = nil end
+        -- (the banner and the small notices take turns; a banner that waits for its
+        -- turn goes before the small notices behind it)
+        if (view.grand or not bannerWaits) and roomFor(view) then
           table.remove(q, i)
-          shownAt[#shownAt + 1] = now
-          HSQ.SafeCall(present, view)
+          if not m.test then shownAt[#shownAt + 1] = now end
+          -- the notice tells how it ended: clicked (seen) or gone by itself
+          view.onGone = function(seenIt) Milestones:Settle(m, seenIt == true) end
+          local ok, up = HSQ.SafeCall(present, view)
+          if not (ok and up) then self:Settle(m) end -- (no notice came: the box has it)
         else
+          if view.grand then bannerWaits = true end
           i = i + 1
         end
       end
@@ -795,7 +1006,8 @@ function Milestones:Pump()
 end
 
 -- Every moment passes here, whoever noticed it. Returns "queued" (it will be
--- shown), "feed" (the timeline only), or false (dropped).
+-- shown), "quiet" (no notice: the timeline and the box only), "feed" (the
+-- timeline only), or false (dropped).
 function Milestones:Push(m)
   local def = type(m) == "table" and KINDS[m.kind] or nil
   if not def then return false end
@@ -819,11 +1031,21 @@ function Milestones:Push(m)
   if not wanted(m) then return "feed" end
   if Util.Now() - m.t > self.STALE then return "feed" end
   if m.kind ~= "kill" and type(m.name) == "string" and not m.how then m.how, m.friendGuild = self:KnowHow(m) end
-  -- the box keeps it even when the notices are held back (too many at once)
-  self:Remember(m)
-  if not showLimit(m.name or m.kind) then return "feed" end
+  -- a big guild: only the big moments pop up, the others wait in the box
+  if self:Quiet(m) then
+    self:Remember(m, true)
+    return "quiet"
+  end
+  -- a notice held back (one per member per minute): the box has the moment at once
+  if not showLimit(m.name or m.kind) then
+    self:Remember(m)
+    return "feed"
+  end
+  -- its line is kept now and stays out of the box while the notice is to come: the box
+  -- opens with it when the notice has gone by itself, never when it was clicked away
+  self:Remember(m, false, true)
   local q = self.queue
-  if #q >= self.QUEUE_MAX then table.remove(q, 1) end
+  if #q >= self.QUEUE_MAX then self:Settle(table.remove(q, 1)) end
   m.queued = now
   q[#q + 1] = m
   self:SchedulePump(0)
@@ -996,8 +1218,16 @@ function Milestones:OnEnable()
     if key == "milestones.shareLoot" then
       local st = mine()
       if st then st.lootAsked = true end
+    elseif key == "*" then
+      -- another profile was loaded (or reset)
+      Milestones:SplitRecipeSwitch()
+    elseif key == "milestones.amount" or key == "milestones" or key == "toasts" then
+      Milestones:TellRule()
     end
   end)
+  self:SplitRecipeSwitch()
+  -- the guild's size, from the roster (Members fires this after every look)
+  HSQ:On("ROSTER_UPDATED", function() Milestones:CountSize() end)
   -- a fight starts: the notices on screen step aside (nothing pops up or stays over a fight)
   HSQ:OnWoW("PLAYER_REGEN_DISABLED", function()
     local T = HSQ.MilestoneToast
@@ -1008,11 +1238,16 @@ function Milestones:OnEnable()
     if #Milestones.queue > 0 then Milestones:SchedulePump(1) end
   end)
   -- what the box kept from before the login shows once the first quiet seconds are over
-  C_Timer.After(self.LOGIN_QUIET + 1, function() HSQ:Fire("MILESTONES_RECENT") end)
+  C_Timer.After(self.LOGIN_QUIET + 1, function()
+    HSQ:Fire("MILESTONES_RECENT")
+    Milestones:TellRule() -- (a guild known as big from an earlier session)
+  end)
 end
 
--- /hsq cheer: a friend's small notice and a guildmate's banner, and three lines
--- in the recent moments box. /hsq cheer friend: a Battle.net friend's banner.
+-- /hsq cheer: a friend's small notice, then a guildmate's banner, the way real ones
+-- come: above the middle for a few seconds, then into the recent moments box unless
+-- clicked away (after a fight when typed in one). /hsq cheer friend: a Battle.net
+-- friend's banner.
 HSQ:RegisterSlash("cheer", function(arg)
   local name = me() or Util.UnitName("player") or "?"
   local now = Util.Now()
@@ -1026,13 +1261,10 @@ HSQ:RegisterSlash("cheer", function(arg)
     }
   end
   for _, m in ipairs(tests) do
-    local view = Milestones:View(m)
-    view.onClick = nil
-    HSQ.SafeCall(present, view)
+    -- (test: shown whatever the switches and the limits say)
+    m.test, m.queued = true, GetTime()
+    Milestones:Remember(m, false, true)
+    Milestones.queue[#Milestones.queue + 1] = m
   end
-  if arg ~= "friend" then
-    Milestones:Remember({ kind = "prof", name = name, n = L["Alchemy"], v = Milestones.PROF_TOP, t = now - 3600, how = "both" })
-    Milestones:Remember({ kind = "rep", name = name, id = 529, n = "Argent Dawn", t = now - 600, friend = true, how = "bn" })
-    Milestones:Remember({ kind = "level", name = name, v = Milestones.MaxLevel(), t = now, how = "guild" })
-  end
+  Milestones:SchedulePump(0)
 end, L["show a test milestone notice"])

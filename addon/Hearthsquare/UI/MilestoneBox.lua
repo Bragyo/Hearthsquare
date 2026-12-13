@@ -2,7 +2,9 @@
 -- keeps the latest moments of guildmates and friends on screen until its X is
 -- pressed, so a player who was away sees what happened and can still whisper
 -- or cheer. Guild/Milestones.lua keeps the list (Milestones:Recent) and fires
--- MILESTONES_RECENT when it changes; this file only draws it.
+-- MILESTONES_RECENT when it changes; this file only draws it. A moment comes
+-- into the list when its notice has gone by itself (Round 6), so the box opens
+-- after the notice, and never for a notice that was clicked away.
 --   MilestoneBox:Refresh()  draws the list; opens when there is something and
 --                           nothing is in the way, hides when empty. In a fight it
 --                           steps aside (so it never covers the action bars there)
@@ -230,6 +232,22 @@ local function build()
   f.close:SetSize(26, 26)
   f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
   f.close:SetScript("OnClick", function() Box:Close() end)
+  -- the gear, left of the X: a small menu to change how many moments pop up
+  local gearIcon = HSQ.Skin and HSQ.Skin.IconPath and HSQ.Skin:IconPath("gear")
+  if HSQ.Skin and HSQ.Skin:Enabled() and HSQ.Skin.SquareButton then
+    f.gear = HSQ.Skin:SquareButton(f, "gear", 20, function() Box:ToggleMenu() end, L["Settings"])
+  else
+    f.gear = CreateFrame("Button", nil, f)
+    f.gear:SetSize(18, 18)
+    f.gear.icon = f.gear:CreateTexture(nil, "ARTWORK")
+    f.gear.icon:SetAllPoints()
+    f.gear.icon:SetTexture(gearIcon or "Interface\\Icons\\INV_Misc_Gear_01")
+    f.gear:SetScript("OnClick", function() Box:ToggleMenu() end)
+    W.AttachHelp(f.gear, L["Settings"])
+  end
+  f.gear:SetPoint("RIGHT", f.close, "LEFT", -2, 0)
+  -- the menu goes with the box (it would come back with it otherwise)
+  f:SetScript("OnHide", function(self) if self.menu then self.menu.Close() end end)
   f.scroll = W.Scroll(f)
   f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -HEAD_H)
   f.scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(PAD + 14), PAD)
@@ -263,14 +281,28 @@ local function fill(f, list)
 end
 
 -- Draw the list. True when the box is on screen afterwards.
+-- self.wanted: the box is meant to be up (a loud moment's notice went by itself or
+-- never came, or /hsq moments).
+-- It stays so through a fight's step-aside; only the X or an empty list ends it.
+-- A list of quiet lines only (a big guild) never brings a closed box up.
 function Box:Refresh()
   local M, Settings = HSQ.Milestones, HSQ.Settings
   local on = M and M.Recent and Settings and Settings:Get("milestones") and Settings:Get("milestones.box")
   local list = on and M:Recent() or {}
   if #list == 0 then
     if self.frame then self.frame:Hide() end
-    self.open = false
+    self.open, self.wanted = false, false
     return false
+  end
+  if not self.wanted then
+    for _, item in ipairs(list) do
+      if not item.quiet then self.wanted = true break end
+    end
+    if not self.wanted then
+      if self.frame then self.frame:Hide() end
+      self.open = false
+      return false
+    end
   end
   -- it shows only when nothing is in the way: in a fight it steps aside and comes back after
   if M.CanShow and not M:CanShow() then
@@ -295,12 +327,161 @@ end
 
 -- The X: the box and its lines go until the next moment.
 function Box:Close()
-  self.open = false
+  self.open, self.wanted = false, false
   if self.frame then self.frame:Hide() end
   if GameTooltip then GameTooltip:Hide() end
   local M = HSQ.Milestones
   if M and M.ClearRecent then M:ClearRecent() end
 end
+
+-- /hsq moments: open the box by hand with what it holds (quiet lines too).
+-- True when it is on screen (or will be, after a fight).
+function Box:Show()
+  local M, Settings = HSQ.Milestones, HSQ.Settings
+  local on = M and M.Recent and Settings and Settings:Get("milestones") and Settings:Get("milestones.box")
+  if not on then
+    HSQ:Print(L["The recent moments box is off. Turn it on under Settings, Notifications."])
+    return false
+  end
+  if #M:Recent() == 0 then
+    HSQ:Print(L["No recent moments."])
+    return false
+  end
+  self.wanted = true
+  self:Refresh()
+  return true
+end
+
+---------------------------------------------------------------------------
+-- The gear's menu
+---------------------------------------------------------------------------
+local MENU_W, MENU_ROW_H, MENU_PAD = 220, 22, 8
+local MENU_NAME = "HearthsquareMilestoneMenu" -- (named for Escape: UISpecialFrames)
+
+-- The menu's lines: { id, label, tick } (tick nil: a plain line, no tick box).
+function Box.MenuItems()
+  local S = HSQ.Settings
+  return {
+    { id = "big", label = L["Big moments only"], tick = S:Get("milestones.amount") == "big" },
+    { id = "recipe", label = L["Recipe notices"], tick = S:Get("milestones.recipe") and true or false },
+    { id = "off", label = L["Turn milestones off"] },
+    { id = "settings", label = L["Open the notice settings"] },
+  }
+end
+
+-- What a line of the menu does.
+function Box:MenuAct(id)
+  local S = HSQ.Settings
+  if id == "big" then
+    -- off goes back to Automatic
+    S:Set("milestones.amount", S:Get("milestones.amount") == "big" and "auto" or "big")
+  elseif id == "recipe" then
+    S:Set("milestones.recipe", not S:Get("milestones.recipe"))
+  elseif id == "off" then
+    S:Set("milestones", false)
+    HSQ:Print(L["Milestone notices are off. Turn them on again under Settings, Notifications."])
+  elseif id == "settings" then
+    local MW = HSQ.MainWindow
+    if MW and MW.OpenSettings then MW:OpenSettings("notifications", "milestones.amount") end
+  end
+end
+
+local function buildMenu(f)
+  local menu = CreateFrame("Frame", MENU_NAME, f, "BackdropTemplate")
+  menu:SetFrameStrata("FULLSCREEN_DIALOG")
+  menu:SetFrameLevel(10)
+  menu:SetClampedToScreen(true)
+  menu:EnableMouse(true)
+  if HSQ.Skin and HSQ.Skin:Enabled() then
+    HSQ.Skin:Dialog(menu, { corner = 12 })
+  elseif menu.SetBackdrop then
+    menu:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 14,
+      insets = { left = 3, right = 3, top = 3, bottom = 3 } })
+    menu:SetBackdropColor(role("panel", 0.97))
+  end
+  if HSQ.Skin then HSQ.Skin:MarkDark(menu) end
+  -- a click anywhere else closes it (the box's child: it hides with the box)
+  local catcher = CreateFrame("Button", nil, f)
+  catcher:SetAllPoints(UIParent)
+  catcher:SetFrameStrata("FULLSCREEN_DIALOG")
+  catcher:SetFrameLevel(1)
+  catcher:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  local function close()
+    menu.up = false
+    catcher:Hide()
+    menu:Hide()
+  end
+  menu.Close = close
+  catcher:SetScript("OnClick", close)
+  catcher:Hide()
+  menu.catcher = catcher
+  -- Escape (UISpecialFrames) and the box hiding come through here
+  menu:SetScript("OnHide", function()
+    menu.up = false
+    catcher:Hide()
+  end)
+  menu.rows = {}
+  for i = 1, 4 do
+    local r = CreateFrame("Button", nil, menu)
+    r:SetHeight(MENU_ROW_H)
+    r:SetPoint("TOPLEFT", menu, "TOPLEFT", MENU_PAD, -MENU_PAD - (i - 1) * MENU_ROW_H)
+    r:SetPoint("RIGHT", menu, "RIGHT", -MENU_PAD, 0)
+    r.box = r:CreateTexture(nil, "ARTWORK")
+    r.box:SetSize(18, 18)
+    r.box:SetPoint("LEFT", r, "LEFT", 0, 0)
+    r.box:SetTexture("Interface\\Buttons\\UI-CheckBox-Up")
+    r.check = r:CreateTexture(nil, "OVERLAY")
+    r.check:SetAllPoints(r.box)
+    r.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    r.text = W.Text(r, "", "GameFontHighlight")
+    r.text:SetPoint("LEFT", r.box, "RIGHT", 4, 0)
+    r.text:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+    r.text:SetJustifyH("LEFT")
+    r.text:SetWordWrap(false)
+    local hl = r:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints()
+    hl:SetColorTexture(role("highlight", 0.18))
+    r:SetScript("OnClick", function(self)
+      close()
+      if self.id then HSQ.SafeCall(Box.MenuAct, Box, self.id) end
+    end)
+    menu.rows[i] = r
+  end
+  menu:SetSize(MENU_W, 2 * MENU_PAD + 4 * MENU_ROW_H)
+  menu:Hide()
+  if type(_G.UISpecialFrames) == "table" then table.insert(_G.UISpecialFrames, MENU_NAME) end
+  return menu
+end
+
+-- The gear: open the menu under it, or close it when it is open.
+function Box:ToggleMenu()
+  local f = self.frame
+  if not f then return false end
+  f.menu = f.menu or buildMenu(f)
+  local menu = f.menu
+  if menu.up then menu.Close() return false end
+  local widest = 0
+  for i, item in ipairs(Box.MenuItems()) do
+    local r = menu.rows[i]
+    r.id, r.label, r.ticked = item.id, item.label, item.tick
+    r.text:SetText(item.label)
+    r.box:SetShown(item.tick ~= nil)
+    r.check:SetShown(item.tick == true)
+    local w = r.text.GetStringWidth and r.text:GetStringWidth()
+    if type(w) == "number" and w > widest then widest = w end
+  end
+  -- as wide as its longest line (the words are longer in other languages)
+  menu:SetWidth(math.max(MENU_W, math.ceil(widest) + 18 + 4 + 2 + 2 * MENU_PAD + 6))
+  menu:ClearAllPoints()
+  menu:SetPoint("TOPRIGHT", f.gear, "BOTTOMRIGHT", 0, -2)
+  menu.catcher:Show()
+  menu:Show()
+  menu.up = true
+  return true
+end
+
+HSQ:RegisterSlash("moments", function() Box:Show() end, L["open the recent moments box"])
 
 -- The lines on screen, for tests and for code that wants to point at them.
 function Box:Rows()

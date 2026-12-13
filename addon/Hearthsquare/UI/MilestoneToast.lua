@@ -1,9 +1,13 @@
--- The milestone notices (docs/MILESTONES-PLAN.md): the cheer, a notice edged in the moment's color
--- at the bottom centre of the screen where the game puts its own loot alerts, and
--- the banner, the game's boss banner at the top for the grand moments (blue for a friend).
+-- The milestone notices (docs/MILESTONES-PLAN.md): the cheer, a notice edged in the moment's color,
+-- and the banner, the game's boss banner for the grand moments (blue for a friend).
+-- Both pop up just above the middle of the screen for a few seconds (Round 6: the user,
+-- 2026-12-12, "pop up on the center middle breifly"); the banner and the cheers take turns.
 -- Guild/Milestones.lua decides what to show and when (never in a fight) and calls
 --   MilestoneToast:Room(grand)  true when one more notice of that size fits
 --   MilestoneToast:Show(view)   shows a view from Milestones:View(moment)
+-- When a notice is over it calls view.onGone(seen): seen is true when the player clicked
+-- it (away, or its Cheer or Whisper), false when it went by itself. The core puts a moment
+-- that was not seen into the recent moments box.
 -- A plain table, not a module: it registers no events.
 local _, HSQ = ...
 local Toast = HSQ.MilestoneToast or {}
@@ -11,10 +15,28 @@ HSQ.MilestoneToast = Toast
 local W, L = HSQ.Widgets, HSQ.L
 
 Toast.MAX_CHEERS, Toast.MAX_BANNERS = 2, 1
--- How long a notice stays (the user, 2026-12-08: "I want it to linger"), and a slow fade.
-Toast.CHEER_LIFE, Toast.BANNER_LIFE, Toast.FADE = 12, 10, 1.2
-local CHEER_W, CHEER_H, CHEER_TALL, CHEER_Y = 380, 76, 96, 190
-local BANNER_W, BANNER_H, BANNER_Y = 440, 224, -120
+-- How long a notice stays, and its fade (the user, 2026-12-12: 5 seconds; it was 12 and 10
+-- from "I want it to linger" of 2026-12-08. The mouse over a notice still holds it).
+Toast.CHEER_LIFE, Toast.BANNER_LIFE, Toast.FADE = 5, 5, 0.8
+local CHEER_W, CHEER_H, CHEER_TALL, CHEER_GAP = 380, 76, 96, 8
+local BANNER_W, BANNER_H = 440, 224
+-- Where they stand: bottom edges above the screen's centre, so the character stays clear.
+-- Two tall cheers end 320 above the centre and the banner 324: both fit on the smallest
+-- screen (384 from the centre to the top in the game's own units).
+Toast.LAYOUT = { cheerBottom = 120, cheerGap = CHEER_GAP, cheerTall = CHEER_TALL, bannerBottom = 100, bannerHeight = BANNER_H }
+
+-- Where each notice stands: { cheers = { y, ... }, banners = { y, ... } }, each y the height
+-- of its bottom edge above the screen's centre. heights: the cheers' heights, oldest first.
+function Toast.Places(heights, banners)
+  local out = { cheers = {}, banners = {} }
+  local y = Toast.LAYOUT.cheerBottom
+  for i, h in ipairs(heights or {}) do
+    out.cheers[i] = y
+    y = y + (type(h) == "number" and h or CHEER_H) + CHEER_GAP
+  end
+  for i = 1, banners or 0 do out.banners[i] = Toast.LAYOUT.bannerBottom end
+  return out
+end
 
 -- Each kind of moment has its own color (the user, 2026-12-08: "different colors
 -- for different events"): the notice's edges, its stripe, its sheen and the
@@ -181,39 +203,48 @@ end
 
 local function letGo(f) f.hover = false end
 
-release = function(f)
-  if not f.view then return end
+-- The notice is over. seen: the player clicked it away (or answered it with Cheer or
+-- Whisper before it went); the view's owner is told last, when the frame is free again.
+release = function(f, seen)
+  local view = f.view
+  if not view then return end
+  seen = (seen == true or f.seen == true)
   local list = shown[f.kind]
   for i, x in ipairs(list) do if x == f then table.remove(list, i) break end end
   f.token = f.token + 1
-  f.view, f.fading, f.hover = nil, nil, nil
+  f.view, f.fading, f.hover, f.seen = nil, nil, nil, nil
   stopAll(f)
   f:SetScript("OnUpdate", nil)
   f:Hide()
   local pool = pools[f.kind]
   pool[#pool + 1] = f
   relayout()
+  if type(view.onGone) == "function" then HSQ.SafeCall(view.onGone, seen) end
 end
 
 relayout = function()
-  local y = CHEER_Y
-  for _, f in ipairs(shown.cheer) do
+  local heights = {}
+  for i, f in ipairs(shown.cheer) do heights[i] = f.tall or CHEER_H end
+  local at = Toast.Places(heights, #shown.banner)
+  for i, f in ipairs(shown.cheer) do
     f:ClearAllPoints()
-    f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, y)
-    y = y + (f.tall or CHEER_H) + 8
+    f:SetPoint("BOTTOM", UIParent, "CENTER", 0, at.cheers[i])
+    f.placedAt = at.cheers[i]
   end
-  for _, f in ipairs(shown.banner) do
+  for i, f in ipairs(shown.banner) do
     f:ClearAllPoints()
-    f:SetPoint("TOP", UIParent, "TOP", 0, BANNER_Y)
+    f:SetPoint("BOTTOM", UIParent, "CENTER", 0, at.banners[i])
+    f.placedAt = at.banners[i]
   end
 end
 
 -- A click on the notice runs its action and closes it; a right click only closes it.
+-- Either way the player has seen it.
 local function onClick(self, button)
   local view = self.view
   if not view then return end
   local fn = button ~= "RightButton" and view.onClick or nil
-  release(self)
+  release(self, true)
   if type(fn) == "function" then HSQ.SafeCall(fn) end
 end
 
@@ -263,6 +294,7 @@ local function cheerButton(f, style)
     local view = f.view
     if self.done or not view then return end
     self.done = true
+    f.seen = true -- (answered: the recent moments box does not bring it again)
     local M = HSQ.Milestones
     if M and M.Cheer then HSQ.SafeCall(M.Cheer, M, view.moment) end
     self:SetText(L["Cheered"])
@@ -291,6 +323,7 @@ local function whisperButton(f)
   W.WidenToWords(b)
   b:SetScript("OnClick", function()
     local view = f.view
+    if view then f.seen = true end -- (answered: the recent moments box does not bring it again)
     if view and type(view.whisper) == "function" then HSQ.SafeCall(view.whisper) end
   end)
   b:HookScript("OnEnter", function() hold(f) end)
@@ -600,10 +633,11 @@ end
 ---------------------------------------------------------------------------
 -- Public
 ---------------------------------------------------------------------------
--- True when one more notice of that size fits on screen.
+-- True when one more notice of that size fits on screen. The banner and the cheers
+-- take turns: together they would not fit above the middle of every screen.
 function Toast:Room(grand)
-  if grand then return #shown.banner < Toast.MAX_BANNERS end
-  return #shown.cheer < Toast.MAX_CHEERS
+  if grand then return #shown.banner < Toast.MAX_BANNERS and #shown.cheer == 0 end
+  return #shown.cheer < Toast.MAX_CHEERS and #shown.banner == 0
 end
 
 -- Shows a view from Milestones:View(moment). Returns true.
@@ -612,9 +646,12 @@ function Toast:Show(view)
   local kind = view.grand and "banner" or "cheer"
   local list = shown[kind]
   local max = kind == "banner" and Toast.MAX_BANNERS or Toast.MAX_CHEERS
-  while #list >= max do release(list[1]) end -- (the core asks Room first; this only keeps the limit)
+  -- (the core asks Room first; these two only keep the limit and the turns)
+  while #list >= max do release(list[1]) end
+  local others = shown[kind == "banner" and "cheer" or "banner"]
+  while #others > 0 do release(others[1]) end
   local f = table.remove(pools[kind]) or (kind == "banner" and makeBanner() or makeCheer())
-  f.view, f.fading, f.hover = view, nil, false
+  f.view, f.fading, f.hover, f.seen = view, nil, false, nil
   f:SetScript("OnUpdate", nil)
   stopAll(f)
   if kind == "banner" then fillBanner(f, view) else fillCheer(f, view) end
@@ -648,7 +685,8 @@ function Toast:FrameOf(view)
 end
 
 -- A fight starts: the notices on screen fade away now, so nothing stays over
--- the fight. The recent moments box still has them. Returns how many.
+-- the fight. They count as not seen, so the recent moments box has them after it.
+-- Returns how many.
 function Toast:FadeAll()
   local n = 0
   for _, list in pairs(shown) do

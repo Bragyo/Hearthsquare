@@ -154,6 +154,14 @@ function Officer:SetNote(name, text, officer)
   return call(officer and "GuildRosterSetOfficerNote" or "GuildRosterSetPublicNote", i, text or "")
 end
 
+-- May my rank invite players to the guild? (The game's own answer.)
+function Officer:CanGuildInvite()
+  local fn = _G.CanGuildInvite
+  if type(fn) ~= "function" then return false end
+  local ok, can = pcall(fn)
+  return ok and not Util.IsSecret(can) and can == true
+end
+
 -- Invite somebody from a click: to my group, or to the guild (toGuild). The
 -- same calls the game's own Invite buttons make; the name goes out in the link
 -- form ("Neo-Andersons"). Returns true when the game was asked. Only where the

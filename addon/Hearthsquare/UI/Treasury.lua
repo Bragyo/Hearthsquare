@@ -535,10 +535,12 @@ local function earnRows(me)
     add("step", string.format(L["Steps: %d of %d done"], stepsDone, #Crowns.STEPS), Crowns.Text(a.step),
       L["Once each: publish your privacy choices, link a main and an alt, sign up for an event."])
   end
+  local new = Crowns.NewRules and Crowns.NewRules() -- the rules of version 1.1.0 hold
   local per100 = math.floor((tonumber(cfg.perGold) or 0) * 100 + 0.5)
   if per100 > 0 then
     add("deposit", L["Per 100 gold put in the guild bank"], Crowns.Text(per100),
-      L["An officer pays these out from the bank's money log, within a daily and a weekly limit."])
+      L["An officer pays these out from the bank's money log, within a daily and a weekly limit."]
+        .. (new and (" " .. L["Alts count with their main."]) or ""))
   end
   local contract = type(cfg.contract) == "table" and cfg.contract or {}
   local lo, hi
@@ -554,7 +556,8 @@ local function earnRows(me)
     add("craft", L["Paid when the order is filled"], Crowns.Text(cfg.craft),
       L["Fill a guildmate's crafting order in Artisan's Row. A reward they offered comes on top."])
   end
-  add("award", L["Given by an officer"], "", L["For anything else that helps the guild. Officers give these by hand."])
+  add("award", L["Given by an officer"], "", L["For anything else that helps the guild. Officers give these by hand."]
+    .. (new and (" " .. string.format(L["At most %s a week for one member."], Crowns.Text(Crowns.HAND_WEEK_MAX))) or ""))
   return rows
 end
 
@@ -655,7 +658,13 @@ local function crownsTab(f)
   actBtn:SetPoint("TOPLEFT", nameBox, "BOTTOMLEFT", 0, -24)
   actBtn:SetPoint("RIGHT", give, "LEFT", -8, 0)
   W.Label(b, L["Activity"], actBtn)
-  W.AttachHelp(actBtn, L["Activity"], L["What the member did. The guild's list sets what it pays. The Guild Master changes the list on the Economy tab."])
+  W.AttachHelp(actBtn, function()
+    local body = L["What the member did. The guild's list sets what it pays. The Guild Master changes the list on the Economy tab."]
+    if Crowns.NewRules and Crowns.NewRules() then
+      body = body .. "\n" .. string.format(L["At most %s a week for one member."], Crowns.Text(Crowns.HAND_WEEK_MAX)) .. " " .. L["Alts count with their main."]
+    end
+    return L["Activity"], body
+  end)
   local function refreshTools()
     if act == "fix" and not HSQ.Permissions:Can("rights.edit") then act = Crowns.ACTS[1].key end
     actBtn:SetOptions(actOptions())
@@ -674,7 +683,11 @@ local function crownsTab(f)
     HSQ:Print(string.format(L["Deposits paid in Crowns: %d."], Crowns:PayDeposits()))
   end, "stone")
   payDep:SetPoint("BOTTOMLEFT", 0, 0)
-  W.AttachHelp(payDep, L["Pay deposit Crowns"], L["Pays Crowns for gold deposits in the bank's money log (open the bank first). Each deposit is paid only once, within the daily and weekly caps."])
+  W.AttachHelp(payDep, function()
+    local body = L["Pays Crowns for gold deposits in the bank's money log (open the bank first). Each deposit is paid only once, within the daily and weekly caps."]
+    if Crowns.NewRules and Crowns.NewRules() then body = body .. "\n" .. L["Alts count with their main."] end
+    return L["Pay deposit Crowns"], body
+  end)
   local depList = W.RichList(b, 36)
   depList.rightWidth = 50
   depList.emptyText = L["Nothing waiting. (Open the guild bank to read new deposits.)"]
@@ -910,7 +923,11 @@ local function storeTab(f)
   local fLimit = numberBox(fb, 100, 3)
   fLimit:SetPoint("TOPLEFT", fStock, "TOPRIGHT", 8, 0)
   W.Label(fb, L["Limit per person"], fLimit)
-  W.AttachHelp(fLimit, L["Limit per person"], L["How many one member may buy. Leave it empty for no limit."])
+  W.AttachHelp(fLimit, function()
+    local body = L["How many one member may buy. Leave it empty for no limit."]
+    if Crowns.NewRules and Crowns.NewRules() then body = body .. "\n" .. L["Alts count with their main."] end
+    return L["Limit per person"], body
+  end)
   local fDesc = W.EditBox(fb, 200)
   fDesc:SetPoint("TOPLEFT", fStock, "BOTTOMLEFT", 0, -24)
   fDesc:SetPoint("RIGHT", fb, "RIGHT", 0, 0)
@@ -1153,15 +1170,32 @@ local function economyTab(f)
   formNote:SetPoint("TOPLEFT", form.body, "TOPLEFT", 0, -#AUTO_FIELDS * ROW_H - 2)
   formNote:SetPoint("RIGHT", form.body, "RIGHT", 0, 0)
   formNote:SetText(L["0 switches a source off. A change counts from now on: nobody's earlier Crowns change."])
+  -- The most each of the five numbers can be (from version 1.1.0 on one
+  -- activity pays at most Crowns.ACT_MAX): as the list of rules has it.
+  local function autoMax()
+    local out = {}
+    for _, r in ipairs(Crowns:Rules()) do
+      local key = r.key:match("^auto%.(%w+)$")
+      if key then out[key] = r.max end
+    end
+    return out
+  end
   local function fillForm()
     local a = Crowns:Config().auto
     for _, fld in ipairs(fields) do fld.box:SetText(tostring(a[fld.key])) end
+    local note = L["0 switches a source off. A change counts from now on: nobody's earlier Crowns change."]
+    if Crowns.NewRules and Crowns.NewRules() then
+      note = note .. " " .. string.format(L["One activity pays at most %s."], Crowns.Text(Crowns.ACT_MAX))
+    end
+    formNote:SetText(note)
   end
   local saveAuto = W.Button(form.body, L["Save"], 100, function()
     local cfg = Crowns:Config()
+    local max = (Crowns.NewRules and Crowns.NewRules()) and autoMax() or {}
     for _, fld in ipairs(fields) do
       local n = tonumber((fld.box:GetText() or ""):match("%d+"))
-      if n then cfg.auto[fld.key] = n end
+      -- (a number above its ceiling would count as the ceiling anyway)
+      if n then cfg.auto[fld.key] = math.min(n, max[fld.key] or n) end
     end
     local ok, why = Crowns:SaveConfig(cfg)
     if not ok then HSQ:Print(L["Couldn't save: "] .. tostring(why)) return end
@@ -1257,12 +1291,20 @@ local function economyTab(f)
     ruleNote:SetShown(not gm)
     ruleNote:SetText(L["Only the Guild Master can change these numbers."])
     local rows = {}
+    local new = Crowns.NewRules and Crowns.NewRules() -- version 1.1.0: the ceilings are shown
     for _, r in ipairs(Crowns:Rules()) do
       if r.head then rows[#rows + 1] = { what = HSQ.Theme:PageHex("gold") .. L[r.head] .. "|r", crowns = "", head = true } end
-      local row = { what = L[r.label], crowns = r.v, rule = r.key,
-        tooltip = { title = L[r.label], body = L[r.help] .. (gm and ("\n" .. L["Click to change the number."]) or "") } }
-      if gm then row.onClick = function() askRule(r) end end
-      rows[#rows + 1] = row
+      local body = L[r.help]
+      if r.fixed then
+        -- a built-in number: shown, never changed
+        rows[#rows + 1] = { what = L[r.label], crowns = r.v, rule = r.key, tooltip = { title = L[r.label], body = body } }
+      else
+        if new then body = body .. "\n" .. string.format(L["The most this can be is %d."], r.max) end
+        local row = { what = L[r.label], crowns = r.v, rule = r.key,
+          tooltip = { title = L[r.label], body = body .. (gm and ("\n" .. L["Click to change the number."]) or "") } }
+        if gm then row.onClick = function() askRule(r) end end
+        rows[#rows + 1] = row
+      end
     end
     ruleList:SetData(rows)
 

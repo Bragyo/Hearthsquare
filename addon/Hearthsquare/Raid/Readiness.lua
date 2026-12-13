@@ -23,6 +23,8 @@ Readiness.ILVL_PEERS = 3       -- ...once this many raiders' item levels are kno
 Readiness.PREP_DAYS = 21       -- a recorded raid night tells the Be Prepared state this long
 Readiness.LIVE_SECONDS = 3600  -- the raid recorder's own reading of a raider counts this long
 Readiness.ATTEND_RAIDS = 10    -- attendance over this many recent raids
+Readiness.OLD_DAYS = 7         -- data older than this many days is marked "old" (the verdict does not change)
+Readiness.FRESH_SECONDS = 3600 -- data this young was read just now
 Readiness.POST_EVERY = 60      -- seconds between two posts
 Readiness.CHAT_BYTES = 255     -- the game's limit for one chat line
 Readiness.CHAT_LINES = 4       -- lines in one post at most
@@ -98,9 +100,29 @@ function Readiness.Judge(facts, middle)
   return "almost", issues
 end
 
+-- When the oldest piece of a raider's data was taken: gear.t (when it was
+-- shared), a Be Prepared reading taken now (now), a recorded raid night (its
+-- time). Nil when nothing carries a time.
+function Readiness.DataTime(f, now)
+  if type(f) ~= "table" then return nil end
+  local oldest
+  local function take(t)
+    t = tonumber(t)
+    if t and (not oldest or t < oldest) then oldest = t end
+  end
+  if type(f.gear) == "table" then take(f.gear.t) end
+  if type(f.prep) == "table" then
+    if f.prep.when == "now" then take(now) else take(f.prep.t) end
+  end
+  return oldest
+end
+
 -- Every raider's row: the facts plus verdict and issues, not ready first, then
--- almost, no data and ready; by name inside each.
-function Readiness.Rows(factsList)
+-- almost, no data and ready; by name inside each. Each row also says how old
+-- its data is: dataAt (a time or nil), dataAge (seconds) and old (older than
+-- OLD_DAYS days). The verdict does not depend on it.
+function Readiness.Rows(factsList, now)
+  now = tonumber(now) or Util.Now()
   local levels = {}
   for _, f in ipairs(factsList or {}) do
     if type(f.gear) == "table" and tonumber(f.gear.ilvl) then levels[#levels + 1] = tonumber(f.gear.ilvl) end
@@ -112,6 +134,11 @@ function Readiness.Rows(factsList)
     local row = {}
     for k, v in pairs(f) do row[k] = v end
     row.verdict, row.issues = verdict, issues
+    row.dataAt = Readiness.DataTime(f, now)
+    if row.dataAt then
+      row.dataAge = math.max(0, now - row.dataAt)
+      row.old = row.dataAge > Readiness.OLD_DAYS * 86400
+    end
     rows[#rows + 1] = row
   end
   table.sort(rows, function(a, b)

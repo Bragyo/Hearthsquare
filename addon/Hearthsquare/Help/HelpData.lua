@@ -600,6 +600,7 @@ Help:Add("warroom.prepared.shopping", {
   waits = L["this page fills when something on your list is missing."],
   steps = {
     { at = "prep.shop.raid", text = L["Pick what you are shopping for."] },
+    { at = "prep.shop.window", text = L["Opens your shopping list as a small window that stays up while you shop."] },
     { at = "prep.shop.list", text = L["Each line is one item with what it takes to make."] },
     { at = "prep.shop.detail", text = L["Pick a line to see who in the guild can craft it."] },
     { at = "prep.shop.order", text = L["Posts an order for any crafter to take."] },
@@ -887,7 +888,11 @@ Help:Add("barracks.contracts", {
     L["Take a request and help out."],
     L["Confirm a job is done so the helpers get paid."],
   },
-  tips = { L["Confirm while you are still grouped. Hearthsquare notes that you were together."] },
+  tips = {
+    L["Confirm while you are still grouped. Hearthsquare notes that you were together."],
+    L["A bounty can be as much again as the guild pays for that kind of help. If nobody takes the request in 30 days, the bounty goes back to you."],
+    L["Officers can decline a finished request instead of paying it. Nobody is paid then and the bounty goes back."],
+  },
   needs = L["Officers only: paying the helpers."],
   waits = L["this page fills when someone posts a request."],
   steps = {
@@ -967,7 +972,10 @@ Help:Add("treasury.crowns", {
     L["See who earned lately and the standings."],
     L["Give Crowns for a good reason."],
   },
-  tips = { L["Point at a tile to see what it counts."] },
+  tips = {
+    L["Point at a tile to see what it counts."],
+    L["Awards by hand give one member at most 100 Crowns a week. The caps for deposit Crowns are one per player: alts count with their main."],
+  },
   needs = L["Giving Crowns needs the right to run the guild store."],
   waits = L["this page fills when Crowns have been earned."],
   steps = {
@@ -987,7 +995,10 @@ Help:Add("treasury.store", {
     L["Buy a reward with your Crowns."],
     L["Add or change rewards."],
   },
-  tips = { L["Your orders shows what you bought and what is still waiting."] },
+  tips = {
+    L["Your orders shows what you bought and what is still waiting."],
+    L["A reward's limit per person is one per player: alts count with their main."],
+  },
   needs = L["Adding rewards and filling orders needs the right to run the guild store."],
   waits = L["this page fills when the guild adds rewards to the store."],
   steps = {
@@ -1030,7 +1041,10 @@ Help:Add("treasury.economy", {
     L["Read the earning rules."],
     L["Change the automatic earning."],
   },
-  tips = { L["A warning here means too many Crowns are given out compared with what is spent."] },
+  tips = {
+    L["A warning here means too many Crowns are given out compared with what is spent."],
+    L["One activity pays at most 50 Crowns, whatever number is set."],
+  },
   needs = L["Officers only: this page shows for those who run the guild store."],
   waits = L["this page fills when Crowns have been given out."],
   steps = {
@@ -1357,6 +1371,21 @@ Help:Add("heroes.mine", {
   },
 })
 
+Help:Add("heroes.stats", {
+  title = L["My statistics"],
+  purpose = L["Your own numbers in groups, and what guildmates see of them on your page."],
+  can = {
+    L["See your numbers and your place in the guild."],
+    L["Choose group by group what guildmates see."],
+    L["Pin up to four numbers for your Profile tab."],
+  },
+  tips = { L["The road starts private: tick it to show it."] },
+  steps = {
+    { at = "heroes.stats.list", text = L["Your numbers. Tick a group to show it, click a pin to pin a number."] },
+    { at = "heroes.stats.side", text = L["Your pinned numbers, and who sees what."] },
+  },
+})
+
 ---------------------------------------------------------------------------
 -- Watchtower
 ---------------------------------------------------------------------------
@@ -1466,7 +1495,9 @@ Help:Add("friends.people", {
     L["Write a note about a player."],
     L["Whisper, invite or star a player."],
   },
-  tips = { L["Nothing here is sent to anyone."] },
+  tips = { L["Nothing here is sent to anyone."],
+    L["Right-click a player for more: your blacklist, Ignore, copy the name."],
+    L["A player on your blacklist has a red mark. You are warned when they join your group or invite you."] },
   waits = L["this page fills as you group or trade with other players."],
   steps = {
     { at = "friends.people.tiles", text = L["People met, met this week, with a note, and dungeon runs together."] },
@@ -1553,7 +1584,10 @@ Help:Add("games.window", {
     L["Offer a draw or give up."],
     L["Play again when the game ends."],
   },
-  tips = { L["Drag the title bar to move the window. Escape closes it, and the game goes on."] },
+  tips = {
+    L["Drag the title bar to move the window. Escape closes it, and the game goes on."],
+    L["In Checkers, End move stops a chain of jumps where your piece stands."],
+  },
   steps = {
     { at = "games.window.area", text = L["The game. The top line says whose turn it is."] },
     { at = "games.window.resign", text = L["Gives up the game. It asks first."] },
@@ -1596,6 +1630,8 @@ Help:Add("settings", {
   tips = {
     L["Point at any setting to read what it does. Under Help you can start the tutorials again."],
     L["Milestones: Notifications has a switch for each kind of big moment you want to see. Privacy decides whether your own are announced."],
+    L["In a guild with more than 50 active members only the big moments pop up. The gear on the recent moments box changes it."],
+    L["A milestone notice shows above the middle of the screen for five seconds. Let it go and the moment waits in the recent moments box. Click it away and it does not."],
   },
   steps = {
     { at = "settings.search", text = L["Type a word to find a setting in any group."] },
@@ -1743,14 +1779,14 @@ Help:Add("charpage", {
   title = L["Character page"],
   purpose = L["One player in full: gear, standing and the page they wrote."],
   can = {
-    L["Read their page, showcase and guestbook."],
+    L["Read their page, showcase, guestbook, numbers and talents."],
     L["Leave kudos or a note."],
     L["Whisper them or invite them."],
   },
   tips = { L["Your own page opens here too. Edit my page changes it."] },
   steps = {
     { at = "charpage.tiles", text = L["Item level, achievements, Warmarks and attendance."] },
-    { at = "charpage.tabs", text = L["Their profile, their best loot and their guestbook."] },
+    { at = "charpage.tabs", text = L["Their profile, their best loot, their guestbook, their statistics and their talents."] },
     { at = "charpage.profile", text = L["What they wrote about themselves."] },
     { at = "charpage.note", text = L["Leaves a note in their guestbook."] },
     { at = "charpage.kudos", text = L["Gives them kudos."] },

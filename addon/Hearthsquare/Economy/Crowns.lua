@@ -40,7 +40,8 @@ Crowns.ACTS = {
 Crowns.ACT_LABEL = {}
 Crowns.DEFAULTS.acts = {}
 for _, a in ipairs(Crowns.ACTS) do Crowns.ACT_LABEL[a.key] = a.label; Crowns.DEFAULTS.acts[a.key] = a.v end
-Crowns.DEFAULTS.actWeek = 3 -- how often a week one activity pays the same member (0 = no limit)
+Crowns.DEFAULTS.actWeek = 5 -- how often a week one activity pays the same member (0 = no limit)
+Crowns.ACT_WEEK_BEFORE = 3  -- what that number was before version 1.1.0 (see Crowns.V109_FROM)
 -- The most a guild's own numbers may be, whatever a record says.
 Crowns.RULE_MAX, Crowns.ACT_WEEK_MAX, Crowns.CAP_MAX = 1000, 50, 100000
 
@@ -49,6 +50,41 @@ Crowns.RULE_MAX, Crowns.ACT_WEEK_MAX, Crowns.CAP_MAX = 1000, 50, 100000
 -- pays its helpers the guild's amount, deposits stay under the caps, and a
 -- free amount counts only from the Guild Master. Older records stay as they are.
 Crowns.SET_FROM = 1796515200
+
+-- Version 1.1.0: five rules, one start. (The name V109, here and in the tests,
+-- is from the plan: the batch was planned as 1.0.9, and the emergency fix of
+-- 2026-12-11 took that number.) For records dated from this moment on:
+--   1. the deposit caps and the store's limit per person are one per player:
+--      a main and its alts count together, as the guild's link records stood
+--      when the record was written (see linkTimeline)
+--   2. a bounty nobody took is free again 30 days after the job was posted
+--      (BOUNTY_LIFE); a job its poster confirmed never lapses, but an officer
+--      can decline it (the record "jobdecline", Economy/Contracts.lua)
+--   3. a bounty is at most as much again as the guild pays for that kind
+--   4. one activity pays at most ACT_MAX, and awards by hand give one member
+--      at most HAND_WEEK_MAX a week, whatever the guild's numbers say (a
+--      settings record with larger numbers stays valid: they count as capped)
+--   5. a guild that never set how often a week one activity pays gets
+--      DEFAULTS.actWeek (5); before, it was ACT_WEEK_BEFORE (3). A 3 in a
+--      settings record written before this moment counts as never set: older
+--      versions wrote the number along with every change, so nobody can tell
+--      that 3 from a chosen one (the user's answer of 2026-12-12: a 3 becomes 5). Any
+--      other number stays, and so does a 3 set from this moment on.
+-- Records dated before it count exactly as they did, so older versions and
+-- this one agree on them. Everything a rule needs comes from the guild's
+-- records and the time each record carries, never from this computer.
+-- 16 December 2026, 00:00 UTC: three days after the release of 1.1.0, so that
+-- most members have the version when the rules start (the owner's word of
+-- 2026-12-12). (Read as Crowns.V109_FROM wherever it is used, never copied.)
+Crowns.V109_FROM = 1797379200
+Crowns.ACT_MAX = 50
+Crowns.HAND_WEEK_MAX = 100
+Crowns.BOUNTY_LIFE = 30 * 86400
+
+-- Do the rules of 1.1.0 hold at time t (now, when not given)?
+function Crowns.NewRules(t)
+  return (t or Util.Now()) >= Crowns.V109_FROM
+end
 
 -- Raid nights and Atlas finds recorded before this moment earn nothing, so
 -- switching automatic earning on does not pay out a guild's whole history in
@@ -111,15 +147,20 @@ Ledger:RegisterKind("orderdone", {
 -- The automatic numbers a config record carries: whole numbers within bounds,
 -- the default for anything missing or malformed. (A record is only checked to
 -- be a table when it arrives, so nothing in it is taken on trust.)
+-- Two readings of the same record: as it counted before version 1.1.0, and as
+-- it counts from Crowns.V109_FROM on (what one activity pays is capped).
+local AUTO_PAYS = { raid = true, find = true, step = true }
 local function autoOf(d)
   local a = type(d) == "table" and type(d.auto) == "table" and d.auto or nil
-  local out = {}
+  local before, from = {}, {}
   for key, default in pairs(Crowns.DEFAULTS.auto) do
     local v = a and a[key]
     if type(v) ~= "number" or v ~= v or v < 0 then v = default end
-    out[key] = math.floor(math.min(v, AUTO_MAX[key]))
+    v = math.floor(math.min(v, AUTO_MAX[key]))
+    before[key] = v
+    from[key] = AUTO_PAYS[key] and math.min(v, Crowns.ACT_MAX) or v
   end
-  return out
+  return before, from
 end
 
 -- A guild's number as every client reads it: whole, not negative, under the ceiling.
@@ -128,35 +169,84 @@ local function amount(v, default, max)
   return math.floor(math.min(v, max or Crowns.RULE_MAX))
 end
 
--- What jobs, awards by hand and deposits pay, from one settings record (nil = a new guild).
-local function rulesOf(d)
-  d = type(d) == "table" and d or {}
-  local D = Crowns.DEFAULTS
-  local out = { acts = {}, contract = {} }
-  local acts = type(d.acts) == "table" and d.acts or {}
-  for _, a in ipairs(Crowns.ACTS) do out.acts[a.key] = amount(acts[a.key], a.v) end
-  out.actWeek = amount(d.actWeek, D.actWeek, Crowns.ACT_WEEK_MAX)
-  local c = type(d.contract) == "table" and d.contract or {}
-  for cat, default in pairs(D.contract) do out.contract[cat] = amount(c[cat], default) end
-  out.craft = amount(d.craft, D.craft)
-  out.dayCap = amount(d.dayCap, D.dayCap, Crowns.CAP_MAX)
-  out.weekCap = amount(d.weekCap, D.weekCap, Crowns.CAP_MAX)
-  return out
+-- Did the Guild Master set how often a week one activity pays? Only then does
+-- a settings record carry the number: without it the built-in number holds,
+-- and that one changed with version 1.1.0.
+local function weekSet(d)
+  return type(d) == "table" and type(d.actWeek) == "number" and d.actWeek == d.actWeek and d.actWeek >= 0
 end
 
+-- Does a settings record written at time t carry a number that counts as the
+-- Guild Master's own choice under the rules of 1.1.0? Not a 3 from before the
+-- start (rule 5): it reads as 3 until the start and as never set from it on.
+-- The number is taken as every client reads it (whole), and the time is the
+-- record's own, so every client answers the same.
+local function weekChosen(d, t)
+  if not weekSet(d) then return false end
+  local early = not (type(t) == "number" and t >= Crowns.V109_FROM)
+  return not (early and math.floor(math.min(d.actWeek, Crowns.ACT_WEEK_MAX)) == Crowns.ACT_WEEK_BEFORE)
+end
+
+-- What jobs, awards by hand and deposits pay, from one settings record (nil =
+-- a new guild) written at time t. Two readings, as for autoOf: before version
+-- 1.1.0 and from it on.
+local function rulesOf(d, t)
+  d = type(d) == "table" and d or {}
+  local D, top = Crowns.DEFAULTS, Crowns.ACT_MAX
+  local before, from = { acts = {}, contract = {} }, { acts = {}, contract = {} }
+  local acts = type(d.acts) == "table" and d.acts or {}
+  for _, a in ipairs(Crowns.ACTS) do
+    local v = amount(acts[a.key], a.v)
+    before.acts[a.key], from.acts[a.key] = v, math.min(v, top)
+  end
+  before.actWeek = amount(d.actWeek, Crowns.ACT_WEEK_BEFORE, Crowns.ACT_WEEK_MAX)
+  from.actWeek = amount(weekChosen(d, t) and d.actWeek or nil, D.actWeek, Crowns.ACT_WEEK_MAX)
+  local c = type(d.contract) == "table" and d.contract or {}
+  for cat, default in pairs(D.contract) do
+    local v = amount(c[cat], default)
+    before.contract[cat], from.contract[cat] = v, math.min(v, top)
+  end
+  local craft = amount(d.craft, D.craft)
+  before.craft, from.craft = craft, math.min(craft, top)
+  local dayCap, weekCap = amount(d.dayCap, D.dayCap, Crowns.CAP_MAX), amount(d.weekCap, D.weekCap, Crowns.CAP_MAX)
+  before.dayCap, from.dayCap, before.weekCap, from.weekCap = dayCap, dayCap, weekCap, weekCap
+  return before, from
+end
+
+-- The guild's numbers as they count for a record written now.
 function Crowns:Config()
+  local new = Crowns.NewRules()
   local cfg = Util.DeepCopy(Crowns.DEFAULTS)
   local list = Ledger:Entries("crowncfg")
   local e = list[#list]
   if e then for k, v in pairs(e.d) do cfg[k] = v end end
-  cfg.auto = autoOf(e and e.d)
-  local r = rulesOf(e and e.d)
+  local autoBefore, autoFrom = autoOf(e and e.d)
+  cfg.auto = new and autoFrom or autoBefore
+  local before, from = rulesOf(e and e.d, e and e.t)
+  local r = new and from or before
   cfg.acts, cfg.actWeek, cfg.contract, cfg.craft, cfg.dayCap, cfg.weekCap = r.acts, r.actWeek, r.contract, r.craft, r.dayCap, r.weekCap
   if type(cfg.perGold) ~= "number" or cfg.perGold ~= cfg.perGold or cfg.perGold < 0 or cfg.perGold > 100 then cfg.perGold = Crowns.DEFAULTS.perGold end
   return cfg
 end
 
-function Crowns:SaveConfig(cfg) return Ledger:Add("crowncfg", cfg) end
+-- setWeek: the Guild Master is setting how often a week one activity pays.
+-- Otherwise that number is only written when the record in force carries it
+-- as a choice (weekChosen; or the caller changed it): a guild that never set
+-- it follows the built-in number, also across the start of version 1.1.0, and
+-- a 3 that an older version wrote along is not carried on.
+function Crowns:SaveConfig(cfg, setWeek)
+  if type(cfg) == "table" and cfg.actWeek ~= nil and not setWeek then
+    local list = Ledger:Entries("crowncfg")
+    local last = list[#list]
+    if not weekChosen(last and last.d, last and last.t) and cfg.actWeek == self:Config().actWeek then
+      local copy = {}
+      for k, v in pairs(cfg) do copy[k] = v end
+      copy.actWeek = nil
+      cfg = copy
+    end
+  end
+  return Ledger:Add("crowncfg", cfg)
+end
 
 -- "1 Crown", "12 Crowns".
 function Crowns.Text(n)
@@ -308,7 +398,12 @@ function Crowns:Buy(itemId, qty, note)
   if item.left and item.left < qty then return nil, L["Not enough left in stock."] end
   if item.limit then
     local mine = 0
-    for _, o in ipairs(self:Orders()) do if o.name == me and o.item == itemId and o.status ~= "declined" then mine = mine + o.qty end end
+    if Crowns.NewRules() then
+      -- one limit per player: what my characters bought together, as the book counts it
+      mine = self:Book().boughtBy[self:PlayerAt(me) .. "\1" .. itemId] or 0
+    else
+      for _, o in ipairs(self:Orders()) do if o.name == me and o.item == itemId and o.status ~= "declined" then mine = mine + o.qty end end
+    end
     if mine + qty > item.limit then return nil, string.format(L["Limit: %d per person."], item.limit) end
   end
   return Ledger:Add("order", { id = Util.NewId("o"), name = me, item = itemId, qty = qty, price = price, note = note })
@@ -350,21 +445,122 @@ local function before(a, b)
 end
 
 -- at(t): the automatic numbers in force at time t (a change counts from its
--- own second on). Asked in rising order of time this is one step each.
+-- own second on), read the way they count at that time: as before version
+-- 1.1.0, or as from Crowns.V109_FROM on. Asked in rising order of time this is
+-- one step each.
 local function configTimeline(make)
   make = make or autoOf
   local list, made = Ledger:Entries("crowncfg"), {}
-  local base, hint = make(nil), 0
+  local hint = 0
   return function(t)
     local i = hint
     while i > 0 and list[i].t > t do i = i - 1 end
     while list[i + 1] and list[i + 1].t <= t do i = i + 1 end
     hint = i
-    if i == 0 then return base end
-    local a = made[i]
-    if not a then a = make(list[i].d); made[i] = a end
-    return a
+    local pair = made[i]
+    if not pair then
+      local old, new = make(i > 0 and list[i].d or nil, i > 0 and list[i].t or nil)
+      pair = { old, new }
+      made[i] = pair
+    end
+    return t >= Crowns.V109_FROM and pair[2] or pair[1]
   end
+end
+
+---------------------------------------------------------------------------
+-- Who is whose alt, at the time of a record
+--
+-- The links are guild records like any other ("main", "alts", "altok": see
+-- Guild/Alts.lua), so every client holds the same ones. The rules of version
+-- 1.1.0 that count "per player" read them as they stood at the time of the
+-- record being counted: a link made or undone later never changes what an
+-- earlier deposit or order counted for.
+-- The rules of a link are those of Alts:Map (both sides agree, or an officer
+-- confirmed it; an officer's refusal undoes it; no chains, no rings), worked
+-- out for one name at a time. tests/crowns_v109_spec.lua checks that the two
+-- agree.
+-- Returns playerAt(name, t): the main of that character at time t, or the
+-- name itself. Asked in rising order of time this is one step each; a step
+-- back in time starts over.
+---------------------------------------------------------------------------
+local function linkTimeline()
+  local mains, lists, oks = Ledger:Entries("main"), Ledger:Entries("alts"), Ledger:Entries("altok")
+  local declared, listed, confirmed, memo
+  local im, il, io, reached
+  local function reset()
+    declared, listed, confirmed, memo = {}, {}, {}, {}
+    im, il, io, reached = 0, 0, 0, -math.huge
+  end
+  reset()
+  local function seek(t)
+    if t < reached then reset() end
+    local moved = false
+    local e = mains[im + 1]
+    while e and e.t <= t do
+      im, moved = im + 1, true
+      if e.t > reached then reached = e.t end
+      declared[e.d.name] = e.d.main
+      e = mains[im + 1]
+    end
+    e = lists[il + 1]
+    while e and e.t <= t do
+      il, moved = il + 1, true
+      if e.t > reached then reached = e.t end
+      local set = {}
+      for _, a in ipairs(e.d.alts) do set[a] = true end
+      listed[e.d.name] = set
+      e = lists[il + 1]
+    end
+    e = oks[io + 1]
+    while e and e.t <= t do
+      io, moved = io + 1, true
+      if e.t > reached then reached = e.t end
+      confirmed[e.d.alt] = e.d.main or false
+      e = oks[io + 1]
+    end
+    if moved then memo = {} end
+  end
+  -- the main a character is linked to directly
+  local function direct(alt)
+    local main, ok = declared[alt], confirmed[alt]
+    local to
+    if main and main ~= alt and ((listed[main] and listed[main][alt]) or ok == main) then to = main end
+    if ok and ok ~= alt then to = ok elseif ok == false then to = nil end
+    return to
+  end
+  local function top(alt)
+    local main = direct(alt)
+    if not main then return alt end
+    local at, steps = main, 0
+    local up = direct(at)
+    while up and steps < 8 do
+      at, steps = up, steps + 1
+      up = direct(at)
+    end
+    if up or at == alt then return alt end -- a ring of characters naming each other: no link
+    -- a main that is somebody's alt in turn: only when that player agreed to this character as well
+    if at ~= main and not ((listed[at] and listed[at][alt]) or confirmed[alt] == at) then return alt end
+    return at
+  end
+  return function(name, t)
+    seek(t)
+    local m = memo[name]
+    if m == nil then
+      m = top(name)
+      memo[name] = m
+    end
+    return m
+  end
+end
+
+-- The player a character belonged to at time t (now, when not given): its
+-- main as the guild's link records stood then, or the name itself.
+function Crowns:PlayerAt(name, t)
+  if type(name) ~= "string" then return name end
+  if not self.links or self.linksVersion ~= Ledger.version then
+    self.links, self.linksVersion = linkTimeline(), Ledger.version
+  end
+  return self.links(name, t or Util.Now())
 end
 
 -- Adds one event per record that earns somebody Crowns to `events`:
@@ -495,11 +691,30 @@ end
 -- Automatic earnings (see above) take their place among these by the time of
 -- the record that earned them.
 --
+-- From Crowns.V109_FROM on (version 1.1.0; older records count as before):
+--   * "per player" means a main and its alts together, as the link records
+--     stood at the time of the record counted (playerAt): the day's and the
+--     week's cap for deposit Crowns, an item's limit per person in the store,
+--     and the most awards by hand give one member in a week
+--   * a bounty or crafting reward is set aside only up to what the guild pays
+--     for that kind of job at that moment
+--   * a bounty nobody took: 30 days after the job was posted (and not before
+--     V109_FROM) it is free again for its poster, and the job goes on without
+--     it. "Nobody took it" means: no record of another member taking the job,
+--     and no confirmation, dated before that moment. The book has no clock:
+--     the bounty is free for every record dated at that moment or later, and
+--     that is all "after 30 days" means here. (Crowns:Available and
+--     Crowns:Job add this computer's clock for the pages alone, so the poster
+--     sees the Crowns free on the day; no balance depends on it.)
+--   * an officer's "jobdecline" record closes a job its poster confirmed, as
+--     long as it was not paid or cancelled before: nobody is paid, the bounty
+--     goes back, and a later payout record for it does not take
+--
 -- Each member's row also keeps a log of what changed their Crowns, five
 -- values per change: time, Crowns (+ or -), source, a detail (false for none)
 -- and the record.
 ---------------------------------------------------------------------------
-local BOOK_KINDS = { "storeitem", "crown", "crownfix", "contract", "craft", "ctcancel", "craftcancel", "order" }
+local BOOK_KINDS = { "storeitem", "crown", "crownfix", "contract", "craft", "ctcancel", "craftcancel", "jobdecline", "order" }
 -- Officers' awards and store changes count a moment early, so an award and the
 -- purchase it pays for are never read the wrong way round when both carry the
 -- same second. (Not a job's payout: that follows the job.)
@@ -521,7 +736,8 @@ local function crownSource(src)
 end
 
 function Crowns:Book()
-  if self.book and self.bookVersion == Ledger.version then return self.book end
+  local start = Crowns.V109_FROM
+  if self.book and self.bookVersion == Ledger.version and self.bookStart == start then return self.book end
   local alts = HSQ.Alts and HSQ.Alts:Map() or {}
   local function main(n) return alts[n] or n end
   local rows = {}
@@ -556,13 +772,23 @@ function Crowns:Book()
   -- counts for is worked out here, the same on every computer.
   local rulesAt = configTimeline(rulesOf)
   local facts
-  -- What the records say about a job, when its poster confirmed it with helpers (else nil).
-  local function jobFacts(src)
+  -- What the records say about a job (who posted it, who took it and when,
+  -- whether and when its poster confirmed it), or nil.
+  local function factsOf(src)
     facts = facts or (HSQ.Contracts and HSQ.Contracts.Facts and HSQ.Contracts.Facts()) or {}
-    local f = facts[src]
+    return facts[src]
+  end
+  -- The same, when its poster confirmed it with helpers (else nil).
+  local function jobFacts(src)
+    local f = factsOf(src)
     return f and f.helpers and #f.helpers > 0 and f or nil
   end
   local actCount, depDay, depWeek = {}, {}, {}
+  -- Version 1.1.0 counts these per player: a main and its alts together, as
+  -- the links stood at the time of the record counted. Older records are added
+  -- up here too (they count as before; what they paid is part of the week).
+  local playerAt = linkTimeline()
+  local handWeek, poolDay, poolWeek, boughtBy = {}, {}, {}, {}
   local function sortedNames(deltas)
     local names = {}
     for n in pairs(deltas) do names[#names + 1] = n end
@@ -575,15 +801,24 @@ function Crowns:Book()
     if source == "award" then
       local act = d.act
       if type(act) == "string" and rules.acts[act] then
-        -- an activity from the list: its amount, so many times a week for one member
+        -- an activity from the list: its amount, so many times a week for one
+        -- member. From 1.1.0 on, all awards by hand together give one player
+        -- at most HAND_WEEK_MAX a week: an award pays what room is left.
         local v, week = rules.acts[act], Crowns.WeekOf(e.t)
+        local capped = e.t >= start
         for _, n in ipairs(sortedNames(d.d)) do
           if d.d[n] > 0 and v > 0 then
             local key = main(n) .. "\1" .. act .. "\1" .. week
             local had = actCount[key] or 0
             if rules.actWeek == 0 or had < rules.actWeek then
-              actCount[key] = had + 1
-              out[n] = v
+              local hk = playerAt(n, e.t) .. "\1" .. week
+              local got = handWeek[hk] or 0
+              local pay = capped and math.min(v, Crowns.HAND_WEEK_MAX - got) or v
+              if pay > 0 then
+                actCount[key] = had + 1
+                handWeek[hk] = got + pay
+                out[n] = pay
+              end
             end
           end
         end
@@ -594,15 +829,25 @@ function Crowns:Book()
       return out, why
     end
     if source == "deposit" then
-      -- the gold itself cannot be checked from here; the caps can
+      -- the gold itself cannot be checked from here; the caps can. Before
+      -- 1.1.0 they are one per character, from it on one per player.
       local day, week = math.floor(e.t / 86400), Crowns.WeekOf(e.t)
+      local pooled = e.t >= start
       for _, n in ipairs(sortedNames(d.d)) do
+        local p = playerAt(n, e.t)
         local dk, wk = n .. "\1" .. day, n .. "\1" .. week
-        local room = math.min(rules.dayCap - (depDay[dk] or 0), rules.weekCap - (depWeek[wk] or 0))
+        local pdk, pwk = p .. "\1" .. day, p .. "\1" .. week
+        local room
+        if pooled then
+          room = math.min(rules.dayCap - (poolDay[pdk] or 0), rules.weekCap - (poolWeek[pwk] or 0))
+        else
+          room = math.min(rules.dayCap - (depDay[dk] or 0), rules.weekCap - (depWeek[wk] or 0))
+        end
         local c = math.min(d.d[n], room)
         if c > 0 then
           out[n] = c
           depDay[dk], depWeek[wk] = (depDay[dk] or 0) + c, (depWeek[wk] or 0) + c
+          poolDay[pdk], poolWeek[pwk] = (poolDay[pdk] or 0) + c, (poolWeek[pwk] or 0) + c
         end
       end
       return out, why
@@ -629,7 +874,7 @@ function Crowns:Book()
     if e.t < Crowns.SET_FROM then return true end
     local source = crownSource(src)
     if source ~= "contract" and source ~= "craft" then return true end
-    return job and not job.cancelled and jobFacts(src) ~= nil or false
+    return job and not job.cancelled and not job.declined and jobFacts(src) ~= nil or false
   end
   local function release(job)
     if job.held then
@@ -638,10 +883,27 @@ function Crowns:Book()
       r.held = r.held - job.funded
     end
   end
+  -- Version 1.1.0: bounties nobody took, in the order they become free again
+  -- (jobs are met in order of time, and every bounty lives the same 30 days).
+  local lapsing, nextLapse = {}, 1
+  local function lapse(upTo)
+    local job = lapsing[nextLapse]
+    while job and job.freeAt <= upTo do
+      nextLapse = nextLapse + 1
+      -- (a job paid, cancelled or declined in the meantime holds nothing any more)
+      if job.held then
+        release(job)
+        job.funded, job.expired = 0, true
+      end
+      job.freeAt = nil
+      job = lapsing[nextLapse]
+    end
+  end
 
   for _, ev in ipairs(events) do
     local e = ev.e
     local d, kind = e.d, e.k
+    if lapsing[nextLapse] then lapse(ev.t) end
     if ev.src then
       -- earned automatically: the same for everyone this record names
       for _, m in ipairs(ev.names) do
@@ -702,10 +964,26 @@ function Crowns:Book()
       if not jobs[key] then
         local asked = (kind == "craft" and d.reward or d.bounty) or 0
         local job = { by = d.by, asked = asked, funded = 0, held = false }
+        if e.t >= start then
+          -- 1.1.0: at most as much again as the guild pays for that kind of job
+          local rules = rulesAt(e.t)
+          local most = kind == "craft" and rules.craft or (rules.contract[d.cat] or 0)
+          if asked > most then asked = most end
+        end
         if asked > 0 and free(d.by) >= asked then
           job.funded, job.held = asked, true
           local r = row(main(d.by))
           r.held = r.held + asked
+          -- 1.1.0: free again after 30 days (never before the rule began),
+          -- unless another member took the job or its poster confirmed it
+          -- before that moment
+          local freeAt = math.max(e.t + Crowns.BOUNTY_LIFE, start)
+          local f = factsOf(key)
+          local taken = f and ((f.taken and f.taken < freeAt) or (f.helpers and f.at and f.at < freeAt))
+          if not taken and freeAt < math.huge then
+            job.freeAt = freeAt
+            lapsing[#lapsing + 1] = job
+          end
         end
         jobs[key] = job
       end
@@ -715,6 +993,15 @@ function Crowns:Book()
       if job and job.by == d.by and not job.paid then
         release(job)
         job.cancelled = true
+      end
+    elseif kind == "jobdecline" then
+      -- 1.1.0: an officer declines a job its poster confirmed. Nobody is
+      -- paid, the bounty goes back; paid stays paid, cancelled stays cancelled.
+      local job = e.t >= start and jobs[d.src] or nil
+      local f = job and jobFacts(d.src)
+      if f and (f.at or 0) <= e.t and not job.paid and not job.cancelled and not job.declined then
+        release(job)
+        job.declined = true
       end
     elseif kind == "order" and not seenOrder[d.id] then
       seenOrder[d.id] = true
@@ -726,10 +1013,14 @@ function Crowns:Book()
       if st == "declined" then
         orders[#orders + 1] = o -- refunded: listed, costs nothing
       else
+        -- the item's limit per person: one per character before 1.1.0, one per player from it on
         local who = d.name .. "\1" .. d.item
+        local whose = playerAt(d.name, e.t) .. "\1" .. d.item
+        local had
+        if e.t >= start then had = boughtBy[whose] or 0 else had = bought[who] or 0 end
         local ok = known and not item.deleted and free(d.name) >= price
           and (type(item.stock) ~= "number" or (sold[d.item] or 0) + d.qty <= item.stock)
-          and (type(item.limit) ~= "number" or (bought[who] or 0) + d.qty <= item.limit)
+          and (type(item.limit) ~= "number" or had + d.qty <= item.limit)
         -- an officer who handed the item over has checked it themselves
         if ok or st == "filled" then
           local buyer = main(d.name)
@@ -737,6 +1028,7 @@ function Crowns:Book()
           r.spent = r.spent + price
           sold[d.item] = (sold[d.item] or 0) + d.qty
           bought[who] = (bought[who] or 0) + d.qty
+          boughtBy[whose] = (boughtBy[whose] or 0) + d.qty
           orders[#orders + 1] = o
           if price ~= 0 then note(r, e.t, -price, "store", clean(item and item.name, 60), e) end
           -- a cosmetic is the buyer's from this moment (as the store described it then)
@@ -755,17 +1047,52 @@ function Crowns:Book()
   for _, d in pairs(items) do
     if not d.deleted and d.kind == "cosmetic" and type(d.key) == "string" then listed[d.key] = true end
   end
-  self.book, self.bookVersion = { rows = rows, orders = orders, jobs = jobs, owned = owned, listed = listed, paid = seenSrc,
-    raidCount = raidCount, findCount = findCount, steps = steps, actCount = actCount }, Ledger.version
+  -- Bounties still set aside that go back when their 30 days are over, should
+  -- nobody take the job (no record has reached that moment yet): for the pages.
+  local due = {}
+  for i = nextLapse, #lapsing do
+    local job = lapsing[i]
+    if job.held then due[#due + 1] = { main = main(job.by), crowns = job.funded, at = job.freeAt } else job.freeAt = nil end
+  end
+  self.book, self.bookVersion, self.bookStart = { rows = rows, orders = orders, jobs = jobs, owned = owned, listed = listed, paid = seenSrc,
+    raidCount = raidCount, findCount = findCount, steps = steps, actCount = actCount,
+    handWeek = handWeek, poolDay = poolDay, poolWeek = poolWeek, boughtBy = boughtBy, due = due }, Ledger.version, start
   return self.book
 end
 
--- How many Crowns were really set aside for a contract ("ct:<id>") or a
--- crafting order ("cr:<id>"): what its poster asked for, or 0 when they did
--- not have that many.
+-- Has this job's bounty gone back by this computer's clock, though no record
+-- has reached that moment yet? (For the pages, and for the check before I
+-- write a record of my own: that record will carry this clock's time, and the
+-- book then counts the bounty as free for it.)
+local function lapsedNow(job)
+  return job.held and job.freeAt ~= nil and Util.Now() >= job.freeAt
+end
+
+-- How many Crowns are set aside right now for a contract ("ct:<id>") or a
+-- crafting order ("cr:<id>"): what its poster asked for (from version 1.1.0
+-- on at most what the guild pays for that kind), or 0 when they did not have
+-- that many, the bounty went back after 30 days, or an officer declined the job.
 function Crowns:Funded(key)
   local job = self:Book().jobs[key]
-  return job and job.funded or 0
+  if not job or job.declined or lapsedNow(job) then return 0 end
+  return job.funded
+end
+
+-- How a job stands in the book, for the pages (nil when the book has no such job):
+--   funded    Crowns set aside right now
+--   expired   nobody took it in 30 days: the bounty went back to its poster
+--   freeAt    when that happens if nobody takes it (nil when it cannot any more)
+--   declined  an officer declined it
+function Crowns:Job(key)
+  local job = self:Book().jobs[key]
+  if not job then return nil end
+  local gone = lapsedNow(job)
+  return {
+    funded = (gone or job.declined) and 0 or job.funded,
+    expired = (gone or job.expired) and true or false,
+    freeAt = (job.held and not gone) and job.freeAt or nil,
+    declined = job.declined and true or false,
+  }
 end
 
 -- name -> { earned, spent, held, balance, log }
@@ -778,10 +1105,22 @@ function Crowns:Balance(name)
   return r and r.balance or 0
 end
 
--- What a player can spend right now (balance minus Crowns set aside).
+-- What a player can spend right now (balance minus Crowns set aside). A
+-- bounty whose 30 days are over by this computer's clock counts as free: a
+-- record written now is dated now, and the book frees it for that record.
 function Crowns:Available(name)
-  local r = self:Standings()[mainOf(name)]
-  return r and (r.balance - r.held) or 0
+  local m = mainOf(name)
+  local book = self:Book()
+  local r = book.rows[m]
+  if not r then return 0 end
+  local free = r.balance - r.held
+  if book.due[1] then
+    local now = Util.Now()
+    for _, x in ipairs(book.due) do
+      if x.main == m and now >= x.at then free = free + x.crowns end
+    end
+  end
+  return free
 end
 
 -- A payout (a job, a deposit). What it counts for is worked out by every
@@ -807,7 +1146,18 @@ function Crowns:Reward(name, act)
     return nil, string.format(L["%s was already rewarded for this %s this week. That is the guild's limit."], name,
       Util.Plural(cfg.actWeek, L["1 time"], L["%d times"]))
   end
+  -- 1.1.0: a member's week of awards is full (an award that only partly fits pays what room is left)
+  if Crowns.NewRules() and self:HandWeek(name) >= Crowns.HAND_WEEK_MAX then
+    return nil, string.format(L["%s already got %s from awards this week. That is the most a member can get."], name,
+      Crowns.Text(Crowns.HAND_WEEK_MAX))
+  end
   return Ledger:Add("crown", { d = { [name] = v }, why = Crowns.ACT_LABEL[act], act = act })
+end
+
+-- The Crowns this member (alts with their main) got from awards by hand this week.
+function Crowns:HandWeek(name)
+  local now = Util.Now()
+  return self:Book().handWeek[tostring(self:PlayerAt(name, now)) .. "\1" .. Crowns.WeekOf(now)] or 0
 end
 
 -- A free amount, up or down: the Guild Master's alone. It shows in the
@@ -828,25 +1178,31 @@ Crowns.RULE_HEAD_LABEL = {
   jobs = "Contracts and crafting orders",
   acts = "Rewarded by an officer",
 }
+-- pays = true: Crowns for one activity (from version 1.1.0 on at most
+-- Crowns.ACT_MAX). fixed = true: built in, shown but never changed.
 local RULES = {
-  { group = "auto", key = "auto.raid", label = "Raid night", help = "Crowns for each raid night attended." },
+  { group = "auto", key = "auto.raid", label = "Raid night", help = "Crowns for each raid night attended.", pays = true },
   { group = "auto", key = "auto.raidCap", label = "Raid nights a week", help = "How many raid nights pay in one week.", max = 21 },
-  { group = "auto", key = "auto.find", label = "Loot Atlas find", help = "Crowns for each item recorded first.", max = 100 },
+  { group = "auto", key = "auto.find", label = "Loot Atlas find", help = "Crowns for each item recorded first.", max = 100, pays = true },
   { group = "auto", key = "auto.findCap", label = "Finds a week", help = "How many finds pay in one week.", max = 500 },
-  { group = "auto", key = "auto.step", label = "First step", help = "Crowns for each first step, paid once." },
+  { group = "auto", key = "auto.step", label = "First step", help = "Crowns for each first step, paid once.", pays = true },
   { group = "bank", key = "perHundred", label = "Gold deposits, per 100 gold", help = "Crowns for every 100 gold put into the guild bank.", max = 10000 },
   { group = "bank", key = "dayCap", label = "Daily cap for deposits", help = "The most deposit Crowns one member gets in a day.", max = 100000 },
   { group = "bank", key = "weekCap", label = "Weekly cap for deposits", help = "The most deposit Crowns one member gets in a week.", max = 100000 },
-  { group = "jobs", key = "contract.*", help = "Crowns for each helper when a contract of this kind is confirmed." },
-  { group = "jobs", key = "craft", label = "Crafting orders", help = "Crowns for the crafter when a crafting order is confirmed." },
-  { group = "acts", key = "acts.*" },
+  { group = "jobs", key = "contract.*", help = "Crowns for each helper when a contract of this kind is confirmed.", pays = true },
+  { group = "jobs", key = "craft", label = "Crafting orders", help = "Crowns for the crafter when a crafting order is confirmed.", pays = true },
+  { group = "acts", key = "acts.*", pays = true },
   { group = "acts", key = "actWeek", label = "Times a week per member", help = "How often a week one activity pays the same member. 0 means no limit.", max = 50 },
+  { group = "acts", key = "handWeek", label = "Crowns a week per member", help = "The most Crowns one member gets from awards by hand in a week. This number is built in.", fixed = true },
 }
 function Crowns:Rules()
   local cfg = self:Config()
+  local new = Crowns.NewRules()
   local out, last = {}, nil
   local function add(spec, key, label, help, v)
-    out[#out + 1] = { key = key, label = label, help = help, v = v, max = spec.max or Crowns.RULE_MAX, group = spec.group,
+    local max = spec.max or Crowns.RULE_MAX
+    if new and spec.pays then max = math.min(max, Crowns.ACT_MAX) end
+    out[#out + 1] = { key = key, label = label, help = help, v = v, max = max, group = spec.group, fixed = spec.fixed,
       head = spec.group ~= last and Crowns.RULE_HEAD_LABEL[spec.group] or nil }
     last = spec.group
   end
@@ -856,6 +1212,9 @@ function Crowns:Rules()
       for _, cat in ipairs(C and C.CATEGORIES or {}) do add(spec, "contract." .. cat, C.CATEGORY_LABEL[cat] or cat, spec.help, cfg.contract[cat] or 0) end
     elseif spec.key == "acts.*" then
       for _, a in ipairs(Crowns.ACTS) do add(spec, "acts." .. a.key, a.label, a.help, cfg.acts[a.key]) end
+    elseif spec.fixed then
+      -- the built-in ceiling of version 1.1.0: listed once it holds
+      if new then add(spec, spec.key, spec.label, spec.help, Crowns.HAND_WEEK_MAX) end
     else
       local group, name = spec.key:match("^(%a+)%.(%w+)$")
       local v = (group and cfg[group][name]) or (spec.key == "perHundred" and math.floor(cfg.perGold * 100 + 0.5)) or cfg[spec.key] or 0
@@ -871,6 +1230,12 @@ function Crowns:SetRule(key, n)
   n = tonumber(n)
   if type(key) ~= "string" or not n or n ~= n or n < 0 then return nil, L["Enter a number, 0 or more."] end
   n = math.floor(n)
+  if Crowns.NewRules() then
+    -- 1.1.0: a number above its ceiling would count as capped anyway: say so instead
+    for _, r in ipairs(self:Rules()) do
+      if r.key == key and not r.fixed and n > r.max then return nil, string.format(L["The most this can be is %d."], r.max) end
+    end
+  end
   local cfg = self:Config()
   local group, name = key:match("^(%a+)%.(%w+)$")
   if group == "auto" or group == "acts" or group == "contract" then
@@ -883,7 +1248,7 @@ function Crowns:SetRule(key, n)
   else
     return nil, "unknown"
   end
-  return self:SaveConfig(cfg)
+  return self:SaveConfig(cfg, key == "actWeek")
 end
 
 -- Was this job or deposit paid? As the book counts it: a payout record that
@@ -1039,7 +1404,10 @@ end
 -- Deposit Crowns (an officer pays them in a batch, never twice)
 ---------------------------------------------------------------------------
 -- Pure: which deposits still need paying, with caps. deposits = { {n, a (copper), d (day)} }
-function Crowns.DepositPayouts(deposits, cfg, alreadyPaid, paidToday, paidWeek)
+-- who (optional): name -> whose caps a character's deposits count against
+-- (version 1.1.0: the player, alts with their main); paidToday and paidWeek
+-- are then kept by that key. Without it the caps are one per character.
+function Crowns.DepositPayouts(deposits, cfg, alreadyPaid, paidToday, paidWeek, who)
   local out, seen = {}, {}
   local day, week = {}, {}
   for n, v in pairs(paidToday or {}) do day[n] = v end
@@ -1088,12 +1456,13 @@ function Crowns.DepositPayouts(deposits, cfg, alreadyPaid, paidToday, paidWeek)
     if not takePaid(key, dep.d) then
       seen[base] = idx + 1
       local crowns = math.floor(dep.a / 10000 * cfg.perGold)
-      local room = math.min(cfg.dayCap - (day[dep.n] or 0), cfg.weekCap - (week[dep.n] or 0))
+      local p = who and who(dep.n) or dep.n
+      local room = math.min(cfg.dayCap - (day[p] or 0), cfg.weekCap - (week[p] or 0))
       crowns = math.max(0, math.min(crowns, room))
       if crowns > 0 then
         out[#out + 1] = { name = dep.n, crowns = crowns, src = src, gold = dep.a }
-        day[dep.n] = (day[dep.n] or 0) + crowns
-        week[dep.n] = (week[dep.n] or 0) + crowns
+        day[p] = (day[p] or 0) + crowns
+        week[p] = (week[p] or 0) + crowns
       end
     end
   end
@@ -1101,22 +1470,37 @@ function Crowns.DepositPayouts(deposits, cfg, alreadyPaid, paidToday, paidWeek)
 end
 
 function Crowns:PendingDeposits()
-  local deposits = HSQ.Bank.lastDeposits or {}
+  local deposits = HSQ.Bank and HSQ.Bank.lastDeposits or {}
   local paid, today, week = {}, {}, {}
   -- the same day and week as the book counts the caps by (Crowns:Book): the
   -- day and the week the payment is written in, not "the last 24 hours"
   local now = Util.Now()
   local day, wk = math.floor(now / 86400), Crowns.WeekOf(now)
+  local pooled = Crowns.NewRules(now)
   for _, e in ipairs(Ledger:Entries("crown")) do
     if type(e.d.src) == "string" and e.d.src:sub(1, 4) == "dep:" then
       paid[e.d.src] = true
-      for n, v in pairs(e.d.d) do
-        if math.floor(e.t / 86400) == day then today[n] = (today[n] or 0) + v end
-        if Crowns.WeekOf(e.t) == wk then week[n] = (week[n] or 0) + v end
+      if not pooled then
+        for n, v in pairs(e.d.d) do
+          if math.floor(e.t / 86400) == day then today[n] = (today[n] or 0) + v end
+          if Crowns.WeekOf(e.t) == wk then week[n] = (week[n] or 0) + v end
+        end
       end
     end
   end
-  return Crowns.DepositPayouts(deposits, self:Config(), paid, today, week)
+  local who
+  if pooled then
+    -- 1.1.0: one cap per player (alts with their main), and what the book
+    -- counted for that player so far today and this week
+    local book = self:Book()
+    who = function(n) return self:PlayerAt(n, now) end
+    for _, dep in ipairs(deposits) do
+      local p = who(dep.n)
+      today[p] = book.poolDay[p .. "\1" .. day] or 0
+      week[p] = book.poolWeek[p .. "\1" .. wk] or 0
+    end
+  end
+  return Crowns.DepositPayouts(deposits, self:Config(), paid, today, week, who)
 end
 
 function Crowns:PayDeposits()

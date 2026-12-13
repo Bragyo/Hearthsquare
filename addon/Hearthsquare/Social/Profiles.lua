@@ -24,7 +24,7 @@ function Profiles:Mine()
   -- (this module belongs to another feature, so it has to ask for that itself)
   if Privacy:Allows("gear") and (not HSQ.Features or HSQ.Features:On("gear")) then out.gear = Gear:Shareable() end
   if Privacy:Allows("page") then
-    out.page = Pages:Mine()
+    out.page = Pages:Outgoing() -- (without its statistics part while my statistics are private)
     out.pt = Pages:MineTime()
   end
   return out
@@ -208,6 +208,8 @@ function Profiles:OnEnable()
   local guestTimer = false
   HSQ:On("PAGE_UPDATED", function(name, why)
     if name ~= HSQ.Members.me then return end
+    -- (the road's numbers of the Statistics tab, brought up to date: they go out with the next profile)
+    if why == "quiet" then return end
     if why ~= "guest" then send(); return end
     -- A guestbook note or kudos makes the page newer, but that is no reason to
     -- send the whole profile to the guild each time somebody leaves one.

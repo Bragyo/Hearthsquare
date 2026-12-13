@@ -467,6 +467,9 @@ local function mapTab(f)
   local mePin = makePin(22)
   mePin.ring:SetVertexColor(1, 0.82, 0.2) -- fixed color: the gold ring of my own pin on the map
   mePin.label:SetText(L["You"])
+  -- (above my pin: a guildmate standing on the same spot has their name under theirs, and "You" sat on top of it)
+  mePin.label:ClearAllPoints()
+  mePin.label:SetPoint("BOTTOM", mePin, "TOP", 0, 1)
   if type(level) == "number" then mePin:SetFrameLevel(level + 6) end
   mePin:Hide()
 
@@ -3396,6 +3399,9 @@ local function ledgerGrid(parent, onPick)
         b.tex:Show()
         b.abbr:SetText(plain(shortName(inst)))
         b.abbr:SetWidth(cw + 6)
+        -- a short name does not touch its neighbour: the text shrinks to fit the column with a
+        -- gap (the box stays wider than the column, so a name is never cut with dots)
+        W.FitText(b.abbr, cw - 3, 7)
         b.tex:SetAlpha(p.members > 0 and 1 or 0.45)
         b.abbr:SetAlpha(p.members > 0 and 1 or 0.55)
         if self.picked == self.first + j then
@@ -3635,13 +3641,16 @@ local function dungeonsTab(f, hall)
       if r.name == me then mine = i end
     end
     if mine and mine > chipCount then shown[chipCount] = { place = mine, row = board[mine] } end
+    -- (few members here: each takes more of the row, so a whole name fits instead of ending in "...")
+    local wide = chipW
+    if #shown > 0 and #shown < chipCount then wide = math.min(260, math.floor(chipW * chipCount / #shown)) end
     for i = 1, math.max(chipCount, #chips) do
       local s = shown[i]
       if s then
         local c = chip(i)
         c:ClearAllPoints()
-        c:SetPoint("TOPLEFT", sb, "TOPLEFT", (i - 1) * chipW, -42)
-        c:SetSize(chipW - 4, 34)
+        c:SetPoint("TOPLEFT", sb, "TOPLEFT", (i - 1) * wide, -42)
+        c:SetSize(wide - 4, 34)
         c.row = s.row
         local m = HSQ.Members:Get(s.row.name)
         c.place:SetText(s.place .. ".")
@@ -4030,6 +4039,16 @@ local function mineTab(f, hall, nav)
   }
 
   local held = W.Card(f, L["Your titles"])
+  -- the way into my journey (World/Journey.lua): the road of my levels in numbers
+  local journeyBtn = W.Button(held, L["My journey"], 110, function()
+    if HSQ.Journey and HSQ.Journey.Show then HSQ.Journey:Show() end
+  end, "stone")
+  journeyBtn:SetPoint("TOPRIGHT", held, "TOPRIGHT", -10, -7)
+  W.WidenToWords(journeyBtn)
+  held.title:SetPoint("RIGHT", journeyBtn, "LEFT", -8, 0)
+  held.title:SetWordWrap(false)
+  W.AttachHelp(journeyBtn, L["My journey"],
+    L["Opens your journey: the road of your levels, your fights, your adventures and your companions. Only you see it."])
   local heldList = W.RichList(held.body, 36)
   heldList.rightWidth = 70
   heldList.emptyText = L["No titles yet. The ones within reach are listed below."]
@@ -4335,19 +4354,21 @@ MainWindow:RegisterSection({
   label = "Hall of Legends", line = "Titles, guild totals and boards from everyone's game statistics",
   build = function(body)
     local hall = { period = "all" }
-    -- (eight tabs: they share the row when the window is narrow)
+    -- (nine tabs: they share the row when the window is narrow)
     function hall.fit() fitTabs(body.tabs, body:GetWidth()) end
     local function nav(key) body.tabs:Select(key) end
     W.TabbedSection(body, { { key = "legends", label = "Legends" }, { key = "boards", label = "Boards" },
         { key = "dungeons", label = "Dungeons" }, { key = "gear", label = "Gear" }, { key = "pvp", label = "PvP" },
         { key = "reputation", label = "Reputation" }, { key = "providers", label = "Providers" },
-        { key = "mine", label = "My legend" } },
+        { key = "mine", label = "My legend" }, { key = "stats", label = "My statistics" } },
       { legends = function(f) legendsTab(f, hall, nav) end, boards = function(f) boardsTab(f, hall) end,
         dungeons = function(f) dungeonsTab(f, hall) end, gear = function(f) gearTab(f, hall) end,
         pvp = function(f) pvpTab(f, hall) end, reputation = function(f) reputationTab(f, hall) end,
         -- who supplied the guild (UI/FlowersTab.lua)
         providers = function(f) if HSQ.FlowersTab then HSQ.FlowersTab.Providers(f, hall) end end,
-        mine = function(f) mineTab(f, hall, nav) end }, {})
+        mine = function(f) mineTab(f, hall, nav) end,
+        -- my own numbers in groups, what guildmates see of them, my pins (UI/StatsView.lua)
+        stats = function(f) if HSQ.StatsView then HSQ.StatsView.HallTab(f) end end }, {})
     hall.fit()
     -- numbers arrive in bursts while the guild syncs: one redraw for all of them
     local redraw = Util.Throttle(function() if body:IsVisible() then body.Refresh() end end, 3)

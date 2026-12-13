@@ -1060,13 +1060,16 @@ end
 ---------------------------------------------------------------------------
 local PEOPLE_SORTS = { { value = "recent", label = "Most recent" }, { value = "runs", label = "Most runs" }, { value = "name", label = "Name" } }
 local PEOPLE_SHOWN = { { value = "everyone", label = "Everyone" }, { value = "starred", label = "Starred only" },
-  { value = "online", label = "Online now" } }
+  { value = "online", label = "Online now" }, { value = "black", label = "Blacklisted" } }
 local PEOPLE_DETAIL_FOOT = 110 -- the note box and the rows of buttons under the automatic notes (without the friend row)
 local ONLINE_DOT = "|TInterface\\FriendsFrame\\StatusIcon-Online:12:12|t "
+local BLACK_RED = { 0.86, 0.2, 0.16 }   -- a blacklisted player's name in the list
+local BLACK_INK = "|cffb3261e"          -- the blacklist line on the card (dark red: it stands on parchment)
 
 local function peopleTab(f)
   local People = HSQ.People
-  local sort, starred, onlineOnly = "recent", false, false
+  local BLACK_MARK = "|T" .. People.BLACK_ICON .. ":12:12|t "
+  local sort, starred, onlineOnly, blackOnly = "recent", false, false, false
   local pickedName          -- the person in the details card (the first in the list until a row is clicked)
   local noteFor             -- whose note is in the note box: a redraw never overwrites what is being typed
   local remembering = true
@@ -1096,7 +1099,10 @@ local function peopleTab(f)
   W.Label(f, L["Search"], search)
   local sortBtn = W.Cycle(f, 150, PEOPLE_SORTS, function(v) sort = v; f:Refresh() end)
   W.Label(f, L["Sort by"], sortBtn)
-  local showBtn = W.Cycle(f, 150, PEOPLE_SHOWN, function(v) starred, onlineOnly = v == "starred", v == "online"; f:Refresh() end)
+  local showBtn = W.Cycle(f, 150, PEOPLE_SHOWN, function(v)
+    starred, onlineOnly, blackOnly = v == "starred", v == "online", v == "black"
+    f:Refresh()
+  end)
   W.Label(f, L["Show"], showBtn)
 
   -- the book
@@ -1106,7 +1112,7 @@ local function peopleTab(f)
   menu = W.Dropdown(listCard, 84, { { value = "forgetAll", label = "Forget everyone" } }, function(v)
     menu.text:SetText(L["More"])
     if v ~= "forgetAll" then return end
-    W.Confirm("HSQ_PEOPLE_FORGETALL", L["Forget everyone in this book? Your notes and stars are deleted too. This can't be undone."], function()
+    W.Confirm("HSQ_PEOPLE_FORGETALL", L["Forget everyone in this book? Your notes, your stars and your blacklist are deleted too. This can't be undone."], function()
       People:ForgetAll()
       pickedName, noteFor = nil, nil
       f:Refresh()
@@ -1121,6 +1127,7 @@ local function peopleTab(f)
   listCard.title:SetWordWrap(false)
   local list = W.RichList(listCard.body, 40)
   list.rightWidth = 96
+  list.rightOneLine = true -- (a guild name in capitals is wider than its 14 letters: it ends in "...", it does not fold)
   fill(list, listCard.body, 12)
   -- the first thing on the page, under the tabs: this book is private
   local private = wrapped(f, "GameFontDisableSmall")
@@ -1199,7 +1206,9 @@ local function peopleTab(f)
   local forget = W.Button(db, L["Forget this player"], 160, function()
     local name = pickedName
     if not name then return end
-    W.Confirm("HSQ_PEOPLE_FORGET", string.format(L["Forget %s? Your note about them is deleted too."], name), function()
+    local ask = People:Blacklisted(name) and L["Forget %s? Your note about them is deleted too, and they come off your blacklist."]
+      or L["Forget %s? Your note about them is deleted too."]
+    W.Confirm("HSQ_PEOPLE_FORGET", string.format(ask, name), function()
       People:Forget(name)
       if pickedName == name then pickedName, noteFor = nil, nil end
       f:Refresh()
@@ -1221,8 +1230,13 @@ local function peopleTab(f)
   -- a starred player who is not a friend: the game cannot say when they are online
   local offer = wrapped(db, "GameFontDisableSmall")
   offer:SetText(L["Add friend so you see when they are online"])
-  local parts = { face, who, where, status, facts, noteBox, noteLabel, save, whisper, invite, forget, starBtn }
-  local friendRow = { add = false, check = false, offer = false } -- what the picked person's card shows
+  -- somebody on my blacklist: the way off it (the way onto it is the right-click menu)
+  local unblack = W.Button(db, L["Remove from blacklist"], 160, function()
+    if pickedName and People:Unblacklist(pickedName) then f:Refresh() end
+  end, "stone")
+  W.AttachHelp(unblack, L["Blacklist"], L["Players you would rather not play with again. Only you see it. You are warned when one of them joins your group or invites you. Right-click any player to add them."])
+  local parts = { face, who, where, status, facts, noteBox, noteLabel, save, whisper, invite, forget }
+  local friendRow = { add = false, check = false, offer = false, black = false } -- what the picked person's card shows
   local detailW = 0
 
   -- inside the details card, from the bottom: Forget, Whisper and Invite, Add friend and Check
@@ -1256,6 +1270,12 @@ local function peopleTab(f)
         y = y + 16
       end
       y = y + 2
+    end
+    if friendRow.black then
+      unblack:ClearAllPoints()
+      unblack:SetPoint("BOTTOMLEFT", db, "BOTTOMLEFT", 0, y)
+      unblack:SetWidth(math.max(10, bw))
+      y = y + 30
     end
     -- the note sits right under the status line, and the history under the note
     local saveW = math.max(10, math.min(math.max(90, natural(save)), math.floor(bw / 2)))
@@ -1335,6 +1355,11 @@ local function peopleTab(f)
     elseif p then
       table.insert(out, 1, L["Offline"])
     end
+    -- on my blacklist: said first. Somebody I never played with has nothing else to say.
+    if r.black then
+      if r.met == false then out = { p and p.online and out[1] or nil } end
+      table.insert(out, 1, L["On your blacklist"])
+    end
     return table.concat(out, DOT)
   end
 
@@ -1347,7 +1372,7 @@ local function peopleTab(f)
     tiles[3]:Set(stats.notes)
     tiles[4]:Set(stats.runs)
 
-    local rows = People:List({ text = search:GetText() or "", sort = sort, starred = starred, online = onlineOnly })
+    local rows = People:List({ text = search:GetText() or "", sort = sort, starred = starred, online = onlineOnly, black = blackOnly })
     self.rows = rows
     local picked
     for _, r in ipairs(rows) do if r.name == pickedName then picked = r end end
@@ -1370,15 +1395,18 @@ local function peopleTab(f)
     for _, r in ipairs(rows) do
       local name = r.name
       local title = (r.presence and r.presence.online) and (ONLINE_DOT .. name) or name
+      if r.black then title = BLACK_MARK .. title end -- the red cross: on my blacklist
       local row = person({
         name = name, title = r.star and (title .. mark) or title, line = rowLine(r), right = Camp.Cut(r.guild or "", 14),
         selected = name == pickedName, onClick = function() pick(name) end,
       }, name, r.class, fallback)
+      if r.black then row.color, row.black = BLACK_RED, true end -- (the name in red, whatever their class)
       -- a guildmate: the guild hover card shows for them (it carries the same line and note);
       -- everybody else, and guildmates while hover cards are switched off, get the plain tooltip
       if HSQ.Members:Has(name) then row.member = name end
       local body = People:Summary(name) or ""
       if r.guild and Camp.Cut(r.guild, 14) ~= r.guild then body = "<" .. r.guild .. ">\n" .. body end
+      if r.black and r.met ~= false then body = body .. "\n" .. People:BlackLine(name) end
       if r.note then body = body .. "\n" .. string.format(L["Your note: %s"], r.note) end
       row.tooltip = { title = name, body = body }
       data[#data + 1] = row
@@ -1388,6 +1416,8 @@ local function peopleTab(f)
         or L["Nobody here. Remembering is switched off."]
     elseif starred and stats.starred == 0 then
       list.emptyText = L["Nobody has a star yet."]
+    elseif blackOnly and (search:GetText() or "") == "" then
+      list.emptyText = L["Nobody is on your blacklist. Right-click a player and choose Add to blacklist."]
     elseif onlineOnly and (search:GetText() or "") == "" then
       list.emptyText = L["None of your guildmates or friends in this book is online right now."]
     else
@@ -1401,17 +1431,21 @@ local function peopleTab(f)
     -- the picked person
     for _, part in ipairs(parts) do part:SetShown(picked ~= nil) end
     hint:SetShown(picked == nil)
-    -- Add friend: for anybody who is not me and not a friend already. Check: for
-    -- anybody the game says nothing about by itself. The offer: for a starred
-    -- player who is not a friend (the player still clicks; nothing is added by itself).
-    friendRow.add = picked ~= nil and People:CanAddFriend(picked.name)
+    -- Add friend: for anybody who is not me, not a friend already and not on my
+    -- blacklist. Check: for anybody the game says nothing about by itself. The
+    -- offer: for a starred player who is not a friend (the player still clicks;
+    -- nothing is added by itself). On my blacklist: no star, and the way off it.
+    friendRow.black = picked ~= nil and picked.black ~= nil
+    friendRow.add = picked ~= nil and not friendRow.black and People:CanAddFriend(picked.name)
     friendRow.check = picked ~= nil and People:CanCheck(picked.name)
     friendRow.offer = friendRow.add and picked.star and not People:Presence(picked.name) and true or false
     addFriend:SetShown(friendRow.add)
     check:SetShown(friendRow.check)
     offer:SetShown(friendRow.offer)
+    unblack:SetShown(friendRow.black)
+    starBtn:SetShown(picked ~= nil and not friendRow.black)
     arrangeDetail()
-    self.card = { add = friendRow.add, check = friendRow.check, offer = friendRow.offer }
+    self.card = { add = friendRow.add, check = friendRow.check, offer = friendRow.offer, black = friendRow.black }
     if picked then
       local onlineText, state = People:OnlineLine(picked.name)
       self.card.status, self.card.state = onlineText, state
@@ -1432,7 +1466,11 @@ local function peopleTab(f)
       local line = whoLine(picked.level, picked.class)
       who:SetText(line ~= "" and line or L["Player"])
       where:SetText(picked.guild and ("<" .. picked.guild .. ">") or L["Guild not seen yet"])
-      facts:SetText(table.concat(People:AutoNotes(name), "\n"))
+      local notes = People:AutoNotes(name)
+      local since = People:BlackSince(name)
+      if since then table.insert(notes, 1, BLACK_MARK .. BLACK_INK .. since .. "|r") end
+      self.card.since = since
+      facts:SetText(table.concat(notes, "\n"))
       starBtn:SetText(picked.star and L["Remove star"] or L["Add star"])
       if noteFor ~= name then
         noteFor = name

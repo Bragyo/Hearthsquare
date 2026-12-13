@@ -141,6 +141,15 @@ function Charter:ForTeam(teamId)
   return self:Get(t and t.charter or "bundle:sr_wm")
 end
 
+-- Does a charter have a Warmarks rule? (Display only: the rules decide loot.)
+function Charter.UsesWarmarks(charter)
+  if type(charter) ~= "table" or type(charter.rules) ~= "table" then return false end
+  for _, rule in ipairs(charter.rules) do
+    if type(rule) == "table" and rule.style == "wm" then return true end
+  end
+  return false
+end
+
 function Charter:Save(charter)
   charter.id = charter.id or HSQ.Util.NewId("c")
   return Ledger:Add("charter", charter)

@@ -255,7 +255,7 @@ local function onlineTab(f)
     end
     if picked and not (byName[picked] and byName[picked].online) then picked = nil end
     f.groups = Around.Group(roster, myZone)
-    tiles[1]:Set(string.format("%d / %d", online, total))
+    tiles[1]:Set(string.format("%d / %d", HSQ.Members:OnlineCount(), total))
     tiles[2]:Set(here)
     tiles[3]:Set(mobile)
     buttons()

@@ -501,8 +501,11 @@ local function build(name)
     if streak and streak >= 2 then
       lines[#lines + 1] = { text = string.format(L["Prepared for %d raids in a row"], streak) }
     end
+    local black = str(call("People", "BlackLine", name)) -- (on my blacklist, with my reason)
+    if black then lines[#lines + 1] = { text = black } end
     local met = str(call("People", "Summary", name))
-    if met then lines[#lines + 1] = { text = met } end
+    -- (never played with them: the book's line would only say the same again)
+    if met and not (black and met == str(call("People", "BlackSince", name))) then lines[#lines + 1] = { text = met } end
     if #lines > 0 then f.togetherTitle = string.format(L["You and %s"], plain(name)) end
   end
 

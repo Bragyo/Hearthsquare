@@ -1,15 +1,21 @@
--- The What's new window: the changelog's news for the versions the player has not
--- seen, newest on top, scrolling as a whole. "Got it" (or closing it) marks them seen.
--- Logic and saved state: Help/WhatsNew.lua. Texts: Help/WhatsNewData.lua.
+-- The What's new window: one card for each big addition of the versions the player has
+-- not seen (a game icon, the feature's name, a few lines, "Show me", and the feature's
+-- own switches). "Got it" or closing it marks them seen. "Show me" puts the window
+-- aside, opens the feature and leaves a small "Back to what's new" button on screen.
+-- Logic and saved state: Help/WhatsNew.lua. The cards: Help/WhatsNewData.lua.
 local _, HSQ = ...
 local Page = HSQ:NewModule("WhatsNewPage")
 HSQ.WhatsNewPage = Page
 local W, L, Util = HSQ.Widgets, HSQ.L, HSQ.Util
 
-local WIN_W, WIN_H = 660, 470
-local GAP = 6
-local BULLET_INDENT = 18
+local WIN_W, WIN_H = 640, 520
+local PAD = 12        -- inside a card
+local ICON = 36
+local BUTTON_W = 96
+local CARD_GAP = 8
+local CHECK_H = 26
 local LINE_H = 15
+local BACK_LIFE = 300 -- seconds the "Back to what's new" button stays on screen
 
 local function num(v) return type(v) == "number" and v or nil end
 
@@ -21,30 +27,98 @@ local function textHeight(fs, text, width)
   return math.max(1, math.ceil(Util.Chars(text) / perLine)) * LINE_H
 end
 
+local function recolor(fs, role)
+  fs:SetTextColor(HSQ.Skin:Color(fs:GetParent(), role))
+end
+
 ---------------------------------------------------------------------------
--- The pieces (kept in a pool, made once)
+-- The pieces (kept in pools, made once)
 ---------------------------------------------------------------------------
-local function piece(self, kind, font)
-  local pool = self.pool[kind]
-  local n = self.used[kind] + 1
-  self.used[kind] = n
-  local fs = pool[n]
+local function versionLine(self)
+  local n = self.usedLines + 1
+  self.usedLines = n
+  local fs = self.lines[n]
   if not fs then
-    fs = W.Text(self.scroll.child, "", font, "LEFT")
-    fs:SetWordWrap(true)
-    pool[n] = fs
+    fs = W.Text(self.scroll.child, "", "GameFontNormal", "LEFT")
+    self.lines[n] = fs
   end
   fs:ClearAllPoints()
   fs:Show()
   return fs
 end
 
-local function recolor(fs, role)
-  fs:SetTextColor(HSQ.Skin:Color(fs:GetParent(), role))
+local function cardFrame(self)
+  local n = self.usedCards + 1
+  self.usedCards = n
+  local c = self.cards[n]
+  if c then c:ClearAllPoints(); c:Show(); return c end
+  c = CreateFrame("Frame", nil, self.scroll.child)
+  if HSQ.Skin and HSQ.Skin:Enabled() then HSQ.Skin:Card(c) end
+  c.icon = c:CreateTexture(nil, "ARTWORK")
+  c.icon:SetSize(ICON, ICON)
+  c.icon:SetPoint("TOPLEFT", PAD, -PAD)
+  c.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  c.title = W.Text(c, "", "GameFontNormal", "LEFT")
+  c.title:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", PAD, 0)
+  c.text = W.Text(c, "", "GameFontHighlight", "LEFT")
+  c.text:SetWordWrap(true)
+  c.text:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -4)
+  c.show = W.Button(c, L["Show me"], BUTTON_W, function() Page:ShowMe(c.card) end, "quiet")
+  c.show:SetPoint("TOPRIGHT", -PAD, -PAD)
+  c.checks = {} -- by setting key
+  self.cards[n] = c
+  return c
+end
+
+-- Fills a card frame and gives its height.
+local function fillCard(c, card, width)
+  c.card = card
+  c:SetWidth(width)
+  c.icon:SetTexture(card.icon or HSQ.Theme.NEUTRAL_ICON)
+  local canOpen = type(card.open) == "function"
+  c.show:SetShown(canOpen)
+  c.canOpen = canOpen -- (for the tests)
+  local textW = width - PAD * 3 - ICON - (canOpen and (BUTTON_W + PAD) or 0)
+  local text = card.text
+  if type(text) == "function" then
+    local ok, got = HSQ.SafeCall(text)
+    text = ok and got or ""
+  end
+  text = type(text) == "string" and text or ""
+  c.words = text -- (for the tests)
+  c.title:SetWidth(textW)
+  c.title:SetText(card.title or "")
+  recolor(c.title, "heading")
+  c.text:SetWidth(textW)
+  c.text:SetText(text)
+  recolor(c.text, "text")
+  local y = PAD + 16 + 4 + textHeight(c.text, text, textW)
+  -- the feature's own switches: the same settings as on the settings page
+  for _, cb in pairs(c.checks) do cb:Hide() end
+  c.switches = 0
+  for _, key in ipairs(type(card.settings) == "table" and card.settings or {}) do
+    local def = HSQ.Settings:Def(key)
+    if def and def.type == "toggle" then
+      local cb = c.checks[key]
+      if not cb then
+        cb = W.SettingCheck(c, def)
+        c.checks[key] = cb
+      end
+      cb:ClearAllPoints()
+      cb:SetPoint("TOPLEFT", c, "TOPLEFT", PAD + ICON + PAD - 4, -(y + 2))
+      cb:Refresh()
+      cb:Show()
+      c.switches = c.switches + 1
+      y = y + CHECK_H
+    end
+  end
+  local tall = math.max(y + PAD, ICON + PAD * 2)
+  c:SetHeight(tall)
+  return tall
 end
 
 ---------------------------------------------------------------------------
--- Layout: every piece is placed from the top, as tall as its words
+-- Layout: the cards of each version from the top, each as tall as its words
 ---------------------------------------------------------------------------
 function Page:Layout()
   local f = self.frame
@@ -53,63 +127,107 @@ function Page:Layout()
   local width = num(child:GetWidth())
   if not width or width < 100 then width = num(self.scroll:GetWidth()) end
   if not width or width < 100 then width = WIN_W - 70 end
-  for kind, pool in pairs(self.pool) do
-    for i = 1, #pool do pool[i]:Hide() end
-    self.used[kind] = 0
-  end
+  for i = 1, #self.cards do self.cards[i]:Hide() end
+  for i = 1, #self.lines do self.lines[i]:Hide() end
+  self.usedCards, self.usedLines = 0, 0
+  self.shown = {} -- the ids of the cards on screen, in order (for the tests)
   local y = 0
-  local entries = HSQ.WhatsNew and HSQ.WhatsNew:Entries() or {}
-  if #entries == 0 then
-    local fs = piece(self, "bullet", "GameFontHighlight")
+  local entries = self.entries or (HSQ.WhatsNew and HSQ.WhatsNew:Entries()) or {}
+  for _, entry in ipairs(entries) do
+    local cards = HSQ.WhatsNew:Cards(entry)
+    if #cards > 0 then
+      if #self.shown > 0 then
+        -- an older version the player also missed: its own line
+        y = y + 6
+        local head = versionLine(self)
+        head:SetPoint("TOPLEFT", child, "TOPLEFT", 2, -y)
+        head:SetWidth(width)
+        local title = string.format(L["Version %s"], tostring(entry.version))
+        if entry.date then title = title .. "  (" .. entry.date .. ")" end
+        head:SetText(title)
+        recolor(head, "gold")
+        y = y + 22
+      end
+      for _, card in ipairs(cards) do
+        local c = cardFrame(self)
+        c:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
+        y = y + fillCard(c, card, width) + CARD_GAP
+        self.shown[#self.shown + 1] = card.id or card.title or "?"
+      end
+    end
+  end
+  if #self.shown == 0 then
+    local fs = versionLine(self)
     fs:SetPoint("TOPLEFT", child, "TOPLEFT", 0, 0)
     fs:SetWidth(width)
     fs:SetText(L["Nothing to show yet."])
     recolor(fs, "muted")
-    y = textHeight(fs, L["Nothing to show yet."], width)
+    y = LINE_H + 8
   end
-  for ei, entry in ipairs(entries) do
-    if ei > 1 then y = y + 14 end
-    local head = piece(self, "version", "GameFontNormalLarge")
-    head:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-    head:SetWidth(width)
-    local title = string.format(L["Version %s"], entry.version)
-    if entry.date then title = title .. "  (" .. entry.date .. ")" end
-    head:SetText(title)
-    recolor(head, "heading")
-    y = y + 24
-    for _, group in ipairs(entry.groups or {}) do
-      y = y + 4
-      local g = piece(self, "group", "GameFontNormal")
-      g:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -y)
-      g:SetWidth(width)
-      g:SetText(group.title)
-      recolor(g, "gold")
-      y = y + 20
-      for _, b in ipairs(group.bullets or {}) do
-        local fs = piece(self, "bullet", "GameFontHighlight")
-        local w = width - BULLET_INDENT
-        fs:SetPoint("TOPLEFT", child, "TOPLEFT", BULLET_INDENT, -y)
-        fs:SetWidth(w)
-        local lead = (b.lead and b.lead ~= "") and (HSQ.Theme:Hex("accent") .. b.lead .. "|r ") or ""
-        local text = lead .. (b.text or "")
-        fs:SetText(text)
-        recolor(fs, "text")
-        local dot = piece(self, "dot", "GameFontNormal")
-        dot:SetPoint("TOPLEFT", child, "TOPLEFT", 4, -y)
-        dot:SetWidth(12)
-        dot:SetText("\194\183")
-        recolor(dot, "gold")
-        y = y + textHeight(fs, text, w) + GAP
-      end
-    end
-  end
-  child:SetHeight(y + 8)
+  child:SetHeight(y + 4)
   if self.scroll.UpdateBar then self.scroll:UpdateBar() end
+end
+
+---------------------------------------------------------------------------
+-- "Show me": the window steps aside, the feature opens, and a small button on top of
+-- the screen brings the news back
+---------------------------------------------------------------------------
+local function hideBack()
+  if Page.back then Page.back:Hide() end
+  Page.backUp = false
+end
+
+function Page:ShowBack()
+  local b = self.back
+  if not b then
+    b = W.Button(UIParent, L["Back to what's new"], 200, function() Page:Back() end, "gold")
+    b:SetPoint("TOP", UIParent, "TOP", 0, -96)
+    b:SetFrameStrata("DIALOG")
+    W.WidenToWords(b)
+    b.close = CreateFrame("Button", nil, b, "UIPanelCloseButton")
+    b.close:SetSize(22, 22)
+    b.close:SetPoint("LEFT", b, "RIGHT", 2, 0)
+    b.close:SetScript("OnClick", hideBack)
+    self.back = b
+  end
+  b:Show()
+  self.backUp = true
+  -- it leaves by itself after a while, unless a later "Show me" put it up again
+  self.backTurn = (self.backTurn or 0) + 1
+  local turn = self.backTurn
+  C_Timer.After(BACK_LIFE, function()
+    if Page.backTurn == turn then hideBack() end
+  end)
+end
+
+function Page:Back()
+  hideBack()
+  self:Show(self.kept)
+end
+
+function Page:ShowMe(card)
+  if type(card) ~= "table" or type(card.open) ~= "function" then return end
+  self.kept = self.entries
+  self:Close() -- (closing marks the news seen)
+  HSQ.SafeCall(card.open)
+  self:ShowBack()
 end
 
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
+-- Closing it in any way (Got it, the cross, Escape, "Show me") counts as seen.
+local function closed()
+  if not Page.open then return end
+  Page.open = false
+  if HSQ.WhatsNew then HSQ.WhatsNew:MarkSeen() end
+end
+
+function Page:Close()
+  closed()
+  if self.frame then self.frame:Hide() end
+end
+
 local function build(self)
   local f = CreateFrame("Frame", "HearthsquareWhatsNew", UIParent, "BackdropTemplate")
   f:SetSize(WIN_W, WIN_H)
@@ -126,7 +244,7 @@ local function build(self)
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", -4, -4)
 
-  f.title = W.Text(f, L["What's new"], "GameFontNormalLarge", "LEFT", true)
+  f.title = W.Text(f, L["What's new in Hearthsquare"], "GameFontNormalLarge", "LEFT", true)
   f.title:SetPoint("TOPLEFT", 22, -20)
   f.title:SetTextColor(HSQ.Skin:Color(f, "heading"))
   f.sub = W.Text(f, "", "GameFontDisableSmall", "LEFT")
@@ -136,24 +254,44 @@ local function build(self)
   self.scroll = W.Scroll(f)
   self.scroll:SetPoint("TOPLEFT", 22, -66)
   self.scroll:SetPoint("BOTTOMRIGHT", -40, 56)
-  self.pool = { version = {}, group = {}, bullet = {}, dot = {} }
-  self.used = { version = 0, group = 0, bullet = 0, dot = 0 }
+  self.cards, self.lines = {}, {}
+  self.usedCards, self.usedLines = 0, 0
 
-  f.gotIt = W.Button(f, L["Got it"], 120, function() f:Hide() end, "crimson")
+  -- the player's own switch: off, and nothing appears after the next update
+  local def = HSQ.Settings:Def("whatsNewAuto")
+  f.auto = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  f.auto:SetSize(24, 24)
+  f.auto:SetPoint("BOTTOMLEFT", 20, 16)
+  f.auto.label = W.Text(f.auto, L["Show this after each update"], "GameFontHighlightSmall")
+  f.auto.label:SetPoint("LEFT", f.auto, "RIGHT", 4, 1)
+  f.auto:SetHitRectInsets(0, -220, 0, 0)
+  f.auto:SetScript("OnClick", function(cb)
+    HSQ.Settings:Set("whatsNewAuto", cb:GetChecked() and true or false)
+    if PlaySound then pcall(PlaySound, cb:GetChecked() and 856 or 857) end
+  end)
+  if def then W.AttachHelp(f.auto, L[def.label], L[def.help]) end
+
+  f.gotIt = W.Button(f, L["Got it"], 120, function() Page:Close() end, "crimson")
   f.gotIt:SetPoint("BOTTOMRIGHT", -24, 18)
 
-  -- closing it any way counts as seen
-  f:SetScript("OnHide", function()
-    if HSQ.WhatsNew then HSQ.WhatsNew:MarkSeen() end
-  end)
+  f:SetScript("OnHide", closed)
   f:SetScript("OnSizeChanged", function() Page:Layout() end)
   self.scroll:HookScript("OnSizeChanged", function() Page:Layout() end)
   return f
 end
 
-function Page:Show()
+-- Shows the window. `entries` (the versions to list) is only given by "Back to what's
+-- new", so the player returns to the same cards.
+function Page:Show(entries)
   local f = self.frame or build(self)
-  f.sub:SetText(string.format(L["Version %s"], tostring(HSQ.version or "")))
+  self.entries = entries or (HSQ.WhatsNew and HSQ.WhatsNew:Entries()) or {}
+  hideBack()
+  self.open = true
+  local first = self.entries[1]
+  local sub = first and string.format(L["Version %s"], tostring(first.version)) or ""
+  if first and first.date then sub = sub .. "  (" .. first.date .. ")" end
+  f.sub:SetText(sub)
+  f.auto:SetChecked(HSQ.Settings:Get("whatsNewAuto") ~= false)
   self:Layout()
   f:Show()
   self:Layout()
@@ -162,5 +300,5 @@ function Page:Show()
 end
 
 function Page:Hide()
-  if self.frame then self.frame:Hide() end
+  self:Close()
 end

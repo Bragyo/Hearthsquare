@@ -242,6 +242,35 @@ function Quartermaster:NightStart(now)
   return start
 end
 
+-- Which raid "tonight" means: the raid being recorded right now wins (its
+-- place from the zone it started in, its team), even with no event planned or
+-- with an event for another place. With no raid running it is the next planned
+-- event (Supplies:Tonight). Returns place, bosses, event, team, running.
+-- The event is only given when it is for the same place.
+function Quartermaster:Tonight()
+  local Raids = HSQ.Raids
+  local cur = Raids and Raids.Current and Raids:Current()
+  if type(cur) == "table" and cur.id then
+    local okR, rec = pcall(Raids.Get, Raids, cur.id)
+    local zone = okR and type(rec) == "table" and type(rec.zone) == "string" and rec.zone or nil
+    local place
+    if zone and not Util.IsSecret(zone) then
+      local okP, p = pcall(Supplies.PlaceOf, Supplies, { place = zone, title = zone })
+      if okP then place = p end
+    end
+    local planned, bosses, ev = Supplies:Tonight()
+    if not place then
+      place = planned
+    elseif place ~= planned then
+      bosses, ev = Supplies:Bosses(place), nil
+    end
+    return place, bosses, ev, cur.team, true
+  end
+  local place, bosses, ev = Supplies:Tonight()
+  if not place then return nil end
+  return place, bosses, ev, type(ev) == "table" and ev.team or nil, false
+end
+
 -- What the guild handed each member since a time: [name][item] = count.
 local function receivedAll(since)
   local out = {}

@@ -519,7 +519,7 @@ function Supplies:Places()
   local Atlas = HSQ.Atlas
   if not (Atlas and Atlas.Instances) then return out end
   for _, inst in ipairs(Atlas:Instances("all")) do
-    if #self:Bosses(inst.name) > 0 then
+    if #self:Bosses(inst.name) > 0 and not (Atlas.Hidden and Atlas.Hidden(inst.name)) then
       local shown = Atlas:DisplayName(inst)
       out[#out + 1] = { name = inst.name, label = shown, raid = inst.raid and true or false }
     end
@@ -564,6 +564,17 @@ function Supplies:Tonight()
     if place then return place, self:Bosses(place), ev end
   end
   return nil
+end
+
+-- The place "tonight" means for my own lists: the raid being recorded wins
+-- (Quartermaster:Tonight), else the next planned event.
+local function tonightPlace()
+  local Q = HSQ.Quartermaster
+  if Q and Q.Tonight then
+    local ok, place = pcall(Q.Tonight, Q)
+    if ok then return place end
+  end
+  return (Supplies:Tonight())
 end
 
 ---------------------------------------------------------------------------
@@ -692,7 +703,7 @@ end
 -- alone when there is none). Nil when I have no list.
 function Supplies:Status(place, boss)
   if not myClass() then return nil end
-  if place == nil then place = (self:Tonight()) end
+  if place == nil then place = tonightPlace() end
   local rows = self:List(place, boss)
   if #rows == 0 then return nil end
   local s = { required = 0, missing = 0, inBank = 0, recommendedMissing = 0, place = place }
@@ -727,7 +738,7 @@ function Supplies:Report()
     end
   end
   take(nil)
-  local tonight = (self:Tonight())
+  local tonight = tonightPlace()
   if tonight then take(tonight) end
   local Atlas = HSQ.Atlas
   local here = Atlas and Atlas.Current and (Atlas:Current()) or nil

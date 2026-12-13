@@ -85,6 +85,19 @@ local function rollScore(candidates, bonus)
   return function(n) return (candidates[n].roll or 0) + (bonus and bonus(n) or 0) end
 end
 
+-- A sealed bid as it counts: a whole number, never under nothing, and never
+-- more than the bidder has (standings given: a player with no Warmarks record
+-- has none to bid). The rules, a pick by hand and the Bid column of the
+-- session window all read a bid here, so they never disagree.
+function Decide.CountedBid(bid, standings, name)
+  bid = math.max(0, tonumber(bid) or 0)
+  if standings then
+    local st = standings[name]
+    bid = math.min(bid, math.max(0, (st and st.bal) or 0))
+  end
+  return math.floor(bid)
+end
+
 ---------------------------------------------------------------------------
 local styles = {}
 
@@ -177,11 +190,7 @@ function styles.wm(candidates, ctx, opts)
     local minBid = ctx.minBid or 0
     -- nobody can bid more than they have
     -- (standings given: a player with no Warmarks record has none to bid)
-    local function bidOf(n)
-      local bid = math.max(0, tonumber(candidates[n].bid) or 0)
-      if ctx.standings then bid = math.min(bid, math.max(0, (st[n] and st[n].bal) or 0)) end
-      return math.floor(bid)
-    end
+    local function bidOf(n) return Decide.CountedBid(candidates[n].bid, ctx.standings, n) end
     -- bids under the minimum don't count
     if minBid > 0 then
       local bidders = {}

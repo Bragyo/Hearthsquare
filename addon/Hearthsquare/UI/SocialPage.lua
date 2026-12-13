@@ -329,6 +329,14 @@ function SocialPage:Build()
   f.refresh:SetPoint("RIGHT", 0, 0)
   f.card = W.Button(bar, L["Loot and attendance"], 150, function() HSQ.MemberCard:ShowCard(f.owner, f) end, "quiet")
   W.AttachHelp(f.card, L["Loot and attendance"], L["Rank, notes and officer tools for this member."])
+  -- the journey (World/Journey.lua): my own on my page, a guildmate's when they shared it
+  f.journey = W.Button(bar, L["My journey"], 130, function()
+    local J = HSQ.Journey
+    if not (J and J.Show) then return end
+    if f.owner == HSQ.Members.me then J:Show() else J:Show(f.owner) end
+  end, "quiet")
+  f.journey:SetPoint("LEFT", 0, 0)
+  f.journey:Hide()
 
   -- the character pane: scene, model and gear
   local pane = CreateFrame("Frame", nil, content)
@@ -520,6 +528,7 @@ function SocialPage:Build()
   for _, t in ipairs(f.tiles) do tilePlace(t) end
   f.tabs = W.Tabs(info, {
     { key = "profile", label = "Profile" }, { key = "showcase", label = "Showcase and loot" }, { key = "guestbook", label = "Guestbook" },
+    { key = "stats", label = "Statistics" }, { key = "talents", label = "Talents" },
   }, function(key) SocialPage:ShowTab(key) end)
   f.tabs:SetPoint("TOPLEFT", 0, -62)
   f.tabs:SetPoint("RIGHT", info, "RIGHT", 0, 0)
@@ -529,6 +538,10 @@ function SocialPage:Build()
   f.profile = CreateFrame("Frame", nil, info)
   f.profile:SetPoint("TOPLEFT", f.tabs, "BOTTOMLEFT", 0, -8)
   f.profile:SetPoint("BOTTOMRIGHT", info, "BOTTOMRIGHT", 0, 0)
+  -- the numbers the owner pinned (UI/StatsView.lua): a row of tiles above the card, when there are any
+  f.pins = HSQ.StatsView.Tiles(f.profile)
+  f.pins:SetPoint("TOPLEFT")
+  f.pins:Hide()
   f.profileCard = W.Card(f.profile, nil)
   f.profileCard:SetPoint("TOPLEFT")
   f.profileCard:SetPoint("BOTTOMRIGHT")
@@ -541,6 +554,10 @@ function SocialPage:Build()
   f.profileText:SetPoint("RIGHT", scroll.child, "RIGHT", -6, 0)
   f.profileText:SetWordWrap(true)
   f.profileText:SetSpacing(3)
+  if scroll.child.SetHyperlinksEnabled then
+    scroll.child:SetHyperlinksEnabled(true)
+    scroll.child:SetScript("OnHyperlinkClick", function(_, link) SocialPage:OnLink(link) end)
+  end
   -- professions: a name and a skill bar each, between the details and the notes
   f.profBox = CreateFrame("Frame", nil, scroll.child)
   f.profBox:SetPoint("TOPLEFT", f.profileText, "BOTTOMLEFT", 0, -4)
@@ -609,6 +626,20 @@ function SocialPage:Build()
   f.guestList = W.RichList(f.guest.body, 44)
   f.guestList:SetAllPoints()
   f.guestList.emptyText = L["No notes yet. Be the first."]
+
+  -- Statistics tab: the character's numbers in groups (World/PlayerStats.lua, UI/StatsView.lua)
+  f.stats = W.Card(info, nil)
+  f.stats:SetPoint("TOPLEFT", f.tabs, "BOTTOMLEFT", 0, -8)
+  f.stats:SetPoint("BOTTOMRIGHT", info, "BOTTOMRIGHT", 0, 0)
+  f.statsList = HSQ.StatsView.List(f.stats.body, { hint = true, private = true, foot = true, journey = true })
+  f.statsList:SetAllPoints()
+  -- Talents tab: the build the character plays, tree by tree (Guild/Talents.lua, UI/TalentsView.lua)
+  f.talents = W.Card(info, nil)
+  f.talents:SetPoint("TOPLEFT", f.tabs, "BOTTOMLEFT", 0, -8)
+  f.talents:SetPoint("BOTTOMRIGHT", info, "BOTTOMRIGHT", 0, 0)
+  f.talentsView = HSQ.TalentsView.New(f.talents.body)
+  f.talentsView:SetPoint("TOPLEFT", 6, -4)
+  f.talentsView:SetPoint("BOTTOMRIGHT", -6, 4)
   HSQ.Help:Anchor("charpage.tiles", f.tiles[1], f.tiles[4])
   HSQ.Help:Anchor("charpage.tabs", f.tabs)
   HSQ.Help:Anchor("charpage.profile", f.profileCard)
@@ -636,6 +667,8 @@ function SocialPage:Build()
   end)
   HSQ:On("LEDGER_CHANGED", function() if f:IsShown() then SocialPage:Render() end end)
   HSQ:On("LEGENDS_UPDATED", function() if f:IsShown() then SocialPage:Render() end end) -- the Titles line
+  -- my road moved on (the Statistics tab of my own page)
+  HSQ:On("JOURNEY_CHANGED", function() if f:IsShown() and f.owner == HSQ.Members.me then SocialPage:Stats() end end)
   HSQ:On("ROSTER_UPDATED", function() boards.ilvl, boards.points = nil, nil end)
   -- (a privacy request arrives through the ledger; Privacy announces it before the line above runs)
   HSQ:On("PRIVACY_CHANGED", function() boards.ilvl, boards.points = nil, nil end)
@@ -663,7 +696,11 @@ function SocialPage:Layout()
   local n = f.upCount or 0
   f.upCard:SetShown(n > 0)
   f.profileCard:ClearAllPoints()
-  f.profileCard:SetPoint("TOPLEFT")
+  -- the pinned numbers take a row above the card; with none the card starts at the top as before
+  local pins = f.pins.count or 0
+  local pinsH = pins > 0 and f.pins:Arrange(f.info:GetWidth()) or 0
+  f.pins:SetShown(pinsH > 0)
+  f.profileCard:SetPoint("TOPLEFT", f.profile, "TOPLEFT", 0, pinsH > 0 and -(pinsH + 8) or 0)
   if n > 0 then
     f.upCard:SetHeight(46 + n * UP_H)
     f.profileCard:SetPoint("BOTTOMRIGHT", f.upCard, "TOPRIGHT", 0, 10)
@@ -672,6 +709,8 @@ function SocialPage:Layout()
   end
   local w = f.info:GetWidth()
   if type(w) ~= "number" or w < 10 then return end
+  -- five tabs: in a language with long words they shrink together instead of running out of the page
+  if f.tabs.Fit then f.tabs:Fit(w) end
   local gap = 8
   local tw = math.floor((w - gap * 3) / 4)
   for i, t in ipairs(f.tiles) do
@@ -690,6 +729,45 @@ function SocialPage:ShowTab(key)
   f.profile:SetShown(key == "profile")
   f.showcase:SetShown(key == "showcase")
   f.guest:SetShown(key == "guestbook")
+  f.stats:SetShown(key == "stats")
+  f.talents:SetShown(key == "talents")
+  if key == "stats" and f.owner then self:Stats() end
+  if key == "talents" and f.owner then self:Talents() end
+end
+
+-- The Talents tab: the build of the page's owner (mine read from the game, anybody
+-- else's from the copy of their page).
+function SocialPage:Talents()
+  local f = self.frame
+  local T = HSQ.Talents
+  if not (f and f.owner and T and f.tab == "talents") then return end
+  -- the class picks the painting behind the trees
+  local mine = f.owner == HSQ.Members.me
+  local gear, m = HSQ.Gear:Get(f.owner), HSQ.Members:Get(f.owner)
+  local class = (gear and gear.class) or (m and m.class)
+  if not class and mine and _G.UnitClass then class = select(2, _G.UnitClass("player")) end
+  f.talentsView:Set(T:Of(f.owner), { name = f.owner, mine = mine, class = class })
+end
+
+-- A link in the Profile tab's text ("Talents: ..." opens the Talents tab).
+SocialPage.TALENTS_LINK = "hsq:talents"
+function SocialPage:OnLink(link)
+  local f = self.frame
+  if f and link == SocialPage.TALENTS_LINK and f.tabs and f.tabs.Select then f.tabs:Select("talents") end
+end
+
+-- The Statistics tab and the pinned numbers of the Profile tab.
+-- laidOut: the caller lays the page out itself.
+function SocialPage:Stats(laidOut)
+  local f = self.frame
+  local P = HSQ.PlayerStats
+  if not (f and f.owner and P) then return end
+  local view = P:View(f.owner)
+  f.statsView = view
+  local was = f.pins.count or 0
+  f.pins:SetPins(view.pins, view.mine)
+  if not laidOut and ((f.pins.count or 0) > 0 or was > 0) then self:Layout() end
+  if f.tab == "stats" then f.statsList:SetView(view) end
 end
 
 ---------------------------------------------------------------------------
@@ -1124,6 +1202,10 @@ function SocialPage:Render()
   local role = HSQ.Census:RoleOf(owner)
   local prof = HSQ.Census:Profile(owner)
   add("Role", L[HSQ.Events.ROLE_LABEL[role] or role] .. (prof and prof.spec and (" (" .. prof.spec .. ")") or ""))
+  -- the build they play, in one line that opens the Talents tab (nothing while there is none to show)
+  local build = HSQ.Talents and HSQ.Talents.Line(HSQ.Talents:Of(owner))
+  f.talentsLine = build
+  if build then add("Talents", "|H" .. SocialPage.TALENTS_LINK .. "|h" .. build .. "|h") end
   -- thanks for what they supplied to the guild (none shown for a giver who is not named)
   local thanked = HSQ.Flowers and HSQ.Flowers.ThankedText and HSQ.Flowers:ThankedText(owner)
   f.thanked = thanked
@@ -1257,6 +1339,14 @@ function SocialPage:Render()
   f.card:ClearAllPoints()
   f.card:SetPoint("RIGHT", isMe and f.edit or f.refresh, "LEFT", -6, 0)
   f.card:SetShown(m ~= nil)
+  local J = HSQ.Journey
+  local hasJourney = J ~= nil and (isMe or (J.HasShared ~= nil and J:HasShared(owner)))
+  f.journey:SetText(isMe and L["My journey"] or L["Their journey"])
+  f.journey:ClearAllPoints()
+  if isMe then f.journey:SetPoint("LEFT", 0, 0) else f.journey:SetPoint("LEFT", f.kudos, "RIGHT", 6, 0) end
+  f.journey:SetShown(hasJourney and true or false)
+  self:Stats(true)
+  self:Talents()
   self:Layout()
 end
 

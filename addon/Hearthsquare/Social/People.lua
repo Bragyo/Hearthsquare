@@ -17,7 +17,10 @@
 --     groups, trades, whispers,            counts
 --     runs = { { t, place, raid, bosses, as }, ... }   newest first, at most People.MAX_RUNS
 --     note, star,
+--     black = { t, why },                  on my blacklist since t, with my reason (optional)
 --   }
+-- first.how = "list": a player I put on the blacklist by hand before ever
+-- playing with them.
 -- Names can be hidden inside dungeons and raids on this client, so the roster
 -- read clearly last (usually just before zoning in) is kept as "who I am with",
 -- and runs are credited to those players.
@@ -28,6 +31,7 @@ local Util, L, Settings = HSQ.Util, HSQ.L, HSQ.Settings
 People.MAX = 3000        -- people kept at most
 People.MAX_RUNS = 15     -- runs kept per person
 People.NOTE_MAX = 200    -- characters in my own note
+People.WHY_MAX = 80      -- characters in my reason for a blacklist entry
 People.REENTER = 1800    -- walking back in within this many seconds continues the same run
 People.RESUME = 900      -- logging back in within this many seconds continues the same group
 
@@ -105,7 +109,8 @@ local function mergeInto(rec, other)
     if n > 0 then rec[k] = n end
   end
   rec.note = rec.note or other.note
-  rec.star = rec.star or other.star
+  rec.black = rec.black or other.black
+  rec.star = not rec.black and (rec.star or other.star) or nil
   rec.class, rec.level, rec.guild = rec.class or other.class, rec.level or other.level, rec.guild or other.guild
   local a, b = type(rec.first) == "table" and tonumber(rec.first.t), type(other.first) == "table" and tonumber(other.first.t)
   if b and (not a or b < a) then rec.first = other.first end
@@ -157,6 +162,13 @@ local function runsOf(rec)
   return type(rec.runs) == "table" and rec.runs or {}
 end
 
+-- Did I ever play or trade with them? Not somebody who is in the book only
+-- because I put them on the blacklist by hand.
+local function met(rec)
+  if type(rec.first) ~= "table" or rec.first.how ~= "list" then return true end
+  return (tonumber(rec.groups) or 0) > 0 or (tonumber(rec.trades) or 0) > 0 or #runsOf(rec) > 0
+end
+
 -- The book changed: tell open screens, at most once a second.
 local fire = Util.Throttle(function() HSQ:Fire("PEOPLE_CHANGED") end, 1)
 
@@ -179,6 +191,14 @@ local function cleanNote(text)
   return Util.Trim(clampChars(Util.Trim(text), People.NOTE_MAX))
 end
 
+-- My reason for a blacklist entry: one short line of plain text, or nil.
+local function cleanWhy(text)
+  if type(text) ~= "string" then return nil end
+  text = text:gsub("%c", " "):gsub("|", "")
+  text = Util.Trim(clampChars(Util.Trim(text), People.WHY_MAX))
+  return text ~= "" and text or nil
+end
+
 -- "today", "yesterday", "3 days ago", or the date once it is long ago.
 function People.Ago(t)
   if type(t) ~= "number" then return "" end
@@ -194,6 +214,9 @@ end
 -- with[name] = true: in my group and remembered.
 -- with[name] = false: in my group, but forgotten by hand: left alone until they leave.
 local with = {}
+-- blackWith[name] = true: a blacklisted player in my group I have been warned about
+-- (once for each time they are in it). Never saved.
+local blackWith = {}
 -- The dungeon or raid in progress: { place, raid, t, left }. left = when I walked out.
 local run
 -- The player in the open trade window: { name, class, level, guild }.
@@ -303,7 +326,13 @@ local function ensure(name, how)
   local b = book()
   if not b then return nil end
   local rec = b[name]
-  if type(rec) == "table" then return rec, false end
+  if type(rec) == "table" then
+    -- on the blacklist by hand until now: this is where we first met
+    if how and type(rec.first) == "table" and rec.first.how == "list" then
+      rec.first = { t = Util.Now(), zone = zone(), how = how, as = me() }
+    end
+    return rec, false
+  end
   if not how then return nil end
   -- An entry written before the book kept surnames is under the first name
   -- alone. When that player is met again the entry moves to their full name
@@ -360,6 +389,7 @@ end
 -- A nudge when somebody I have a note or a star for joins my group.
 local nudged = Util.Limiter(HOUR)
 function People:Nudge(name, rec)
+  if rec.black then return false end -- (the blacklist warning says it, with my reason)
   if not (rec.star or rec.note) or not (HSQ.Notify and HSQ.Notify.Show) then return false end
   if not nudged(name) then return false end
   HSQ.Notify:Show({
@@ -405,14 +435,16 @@ end
 
 -- Read my party or raid: who is there, and what the game shows about them.
 function People:ReadGroup()
-  if not remembering() then return end
+  -- (with remembering switched off the group is still read, only to warn about the blacklist)
+  local keep = remembering()
   local mine = me()
   if not mine or not book() then return end
   local inRaid = clear((call(_G.IsInRaid))) and true or false
   local inGroup = inRaid or (clear((call(_G.IsInGroup))) and true or false)
   if not inGroup then
+    if next(blackWith) ~= nil then blackWith = {} end
     if next(with) ~= nil then with = {} end
-    self:CheckPlace()
+    if keep then self:CheckPlace() end
     return
   end
 
@@ -445,37 +477,40 @@ function People:ReadGroup()
     unclear = true
   end
 
-  local how = inRaid and "raid" or "party"
-  local dirty = false
-  inSight = {}
-  for name in pairs(seen) do
-    local first = Util.FirstName(name)
-    inSight[first] = (inSight[first] or 0) + 1
-  end
-  for name, unit in pairs(seen) do
-    local known = with[name]
-    if known ~= false then
-      local rec, new = ensure(name, how)
-      if rec then
-        if known == nil then
-          -- newly in my group: one more time we were grouped
-          rec.groups = (tonumber(rec.groups) or 0) + 1
-          with[name] = true
-          dirty = true
-          if not new then self:Nudge(name, rec) end
+  self:WarnGroup(seen, unclear)
+  if keep then
+    local how = inRaid and "raid" or "party"
+    local dirty = false
+    inSight = {}
+    for name in pairs(seen) do
+      local first = Util.FirstName(name)
+      inSight[first] = (inSight[first] or 0) + 1
+    end
+    for name, unit in pairs(seen) do
+      local known = with[name]
+      if known ~= false then
+        local rec, new = ensure(name, how)
+        if rec then
+          if known == nil then
+            -- newly in my group: one more time we were grouped
+            rec.groups = (tonumber(rec.groups) or 0) + 1
+            with[name] = true
+            dirty = true
+            if not new then self:Nudge(name, rec) end
+          end
+          touch(rec)
+          if describe(rec, readUnit(unit)) then dirty = true end
         end
-        touch(rec)
-        if describe(rec, readUnit(unit)) then dirty = true end
       end
     end
-  end
-  if not unclear then
-    for name in pairs(with) do
-      if not seen[name] then with[name] = nil end
+    if not unclear then
+      for name in pairs(with) do
+        if not seen[name] then with[name] = nil end
+      end
     end
+    self:CheckPlace() -- saves, and credits a run in progress to anyone who joined
+    if dirty then fire() end
   end
-  self:CheckPlace() -- saves, and credits a run in progress to anyone who joined
-  if dirty then fire() end
   if not unloaded then
     retries = 0
   elseif not retrying and retries < 3 then
@@ -559,7 +594,8 @@ end
 -- Keeping the book small
 ---------------------------------------------------------------------------
 -- Over the limit: first the people seen longest ago who have no note, no star
--- and no runs; then the oldest of the rest. Returns how many were dropped.
+-- and no runs; then the oldest of the rest; the blacklist goes last of all.
+-- Returns how many were dropped.
 function People:Prune()
   lastPrune = GetTime()
   local b = book()
@@ -569,13 +605,15 @@ function People:Prune()
     if type(name) ~= "string" or type(rec) ~= "table" then
       b[name] = nil
     else
-      local keep = rec.note ~= nil or rec.star == true or #runsOf(rec) > 0
-      list[#list + 1] = { name = name, t = lastSeen(rec), keep = keep }
+      local black = type(rec.black) == "table"
+      local keep = black or rec.note ~= nil or rec.star == true or #runsOf(rec) > 0
+      list[#list + 1] = { name = name, t = lastSeen(rec), keep = keep, black = black }
     end
   end
   local over = #list - People.MAX
   if over <= 0 then return 0 end
   table.sort(list, function(a, c)
+    if a.black ~= c.black then return not a.black end
     if a.keep ~= c.keep then return not a.keep end
     if a.t ~= c.t then return a.t < c.t end
     return a.name < c.name
@@ -639,22 +677,26 @@ function People:Stats()
 end
 
 -- The people for the page.
---   opts = { text = search, sort = "recent" | "runs" | "name", starred = bool, online = bool }
+--   opts = { text = search, sort = "recent" | "runs" | "name", starred = bool, online = bool, black = bool }
 --   The search finds by first name, by surname, and by the name written either way.
 --   online = true: only the guildmates and friends who are online now.
+--   black = true: only the players on my blacklist.
 -- Each entry: { name, rec, class, level, guild, note, star, last, zone, place, runs, groups, trades,
---               presence }   presence: see People:Presence (nil for somebody the game says nothing about)
+--               presence, black, met }   presence: see People:Presence (nil for somebody the game says
+--               nothing about); black: the blacklist entry { t, why } or nil; met: false for somebody
+--               who is in the book only because I put them on the blacklist by hand
 function People:List(opts)
   opts = type(opts) == "table" and opts or {}
   local query = type(opts.text) == "string" and Util.Trim(opts.text):lower() or ""
   local out = {}
   for name, rec in pairs(book() or {}) do
-    if type(name) == "string" and type(rec) == "table" and (not opts.starred or rec.star) then
+    local black = type(rec) == "table" and type(rec.black) == "table" and rec.black or nil
+    if type(name) == "string" and type(rec) == "table" and (not opts.starred or rec.star) and (not opts.black or black) then
       local runs = runsOf(rec)
       local keep = query == ""
       if not keep then
         local hay = { name, rec.guild or "", rec.note or "", type(rec.last) == "table" and rec.last.zone or "",
-          type(rec.first) == "table" and rec.first.zone or "" }
+          type(rec.first) == "table" and rec.first.zone or "", black and black.why or "" }
         for _, r in ipairs(runs) do
           if type(r) == "table" and type(r.place) == "string" then hay[#hay + 1] = r.place end
         end
@@ -669,7 +711,7 @@ function People:List(opts)
           zone = (type(rec.last) == "table" and rec.last.zone) or (type(rec.first) == "table" and rec.first.zone) or nil,
           place = type(runs[1]) == "table" and runs[1].place or nil,
           runs = #runs, groups = tonumber(rec.groups) or 0, trades = tonumber(rec.trades) or 0,
-          presence = presence,
+          presence = presence, black = black, met = met(rec),
         }
       end
     end
@@ -688,6 +730,8 @@ end
 function People:Summary(name)
   local rec = self:Get(name)
   if not rec then return nil end
+  -- never played with them: on the blacklist by hand
+  if not met(rec) then return (self:BlackSince(name)) end
   local r = runsOf(rec)[1]
   if type(r) == "table" and type(r.place) == "string" then
     return string.format(L["Ran %s together %s"], r.place, People.Ago(r.t))
@@ -757,8 +801,8 @@ function People:AutoNotes(name)
     if type(n) == "string" and not (first and n == first.as) then others[#others + 1] = n end
   end
   if #others > 0 then out[#out + 1] = string.format(L["Also played with them on %s"], table.concat(others, ", ")) end
-  -- where it began: the oldest fact, so the last line
-  if first and type(first.t) == "number" then
+  -- where it began: the oldest fact, so the last line (nothing for somebody I never played with)
+  if first and type(first.t) == "number" and first.how ~= "list" then
     local where = type(first.zone) == "string" and first.zone or L["an unknown place"]
     local day, as = date("%d %b", first.t), type(first.as) == "string" and first.as or "?"
     if first.how == "raid" then
@@ -800,12 +844,146 @@ function People:SetNote(name, text)
   return true
 end
 
+-- (No star for somebody on the blacklist: one mark at a time.)
 function People:SetStar(name, on)
   local rec = self:Get(name)
-  if not rec then return false end
+  if not rec or (on and rec.black) then return false end
   rec.star = on and true or nil
   fire()
   return true
+end
+
+---------------------------------------------------------------------------
+-- My blacklist: players I would rather not play with again
+--
+-- A mark on the entry in this book, with my reason. It stays on this computer
+-- like everything else here: nothing is sent, and nobody is declined, removed
+-- or ignored by it. All it does is tell me (People:Warn).
+---------------------------------------------------------------------------
+People.BLACK_ICON = "Interface\\RaidFrame\\ReadyCheck-NotReady"
+
+-- Is anybody in my party or raid called this, as far as the game shows?
+local function inMyGroup(name)
+  local inRaid = clear((call(_G.IsInRaid))) and true or false
+  for i = 1, inRaid and 40 or 4 do
+    if unitName((inRaid and "raid" or "party") .. i) == name then return true end
+  end
+  return false
+end
+
+-- The blacklist entry of a player: { t = since when, why = my reason or nil }. nil when they are not on it.
+function People:Blacklisted(name)
+  local rec = self:Get(name)
+  local b = rec and rec.black
+  return type(b) == "table" and b or nil
+end
+
+-- May this player go on my blacklist? Anybody but me.
+function People:CanBlacklist(name)
+  name = fullName(name)
+  return name ~= nil and name ~= me() and #name <= (Util.NAME_MAX or 64) and book() ~= nil
+end
+
+-- Put a player on my blacklist, with my reason (optional, one short line).
+-- Somebody who is not in the book yet gets an entry. A star does not stay.
+function People:Blacklist(name, why)
+  name = fullName(name)
+  if not name or not self:CanBlacklist(name) then return false end
+  local b = book()
+  local rec = b[name]
+  local now = Util.Now()
+  if type(rec) ~= "table" then
+    rec = { first = { t = now, how = "list", as = me() }, last = { t = now }, groups = 0 }
+    b[name] = rec
+  end
+  rec.black = { t = now, why = cleanWhy(why) }
+  rec.star = nil
+  -- in my group right now: I know, no warning about somebody I just listed
+  if with[name] ~= nil or inMyGroup(name) then blackWith[name] = true end
+  fire()
+  return true
+end
+
+-- Take a player off my blacklist. Somebody I never played with, and have no
+-- note about, leaves the book with it: nothing is left to remember.
+function People:Unblacklist(name)
+  name = fullName(name)
+  local rec = name and self:Get(name)
+  if not rec or not rec.black then return false end
+  rec.black = nil
+  blackWith[name] = nil
+  if not met(rec) and not rec.note then book()[name] = nil end
+  fire()
+  return true
+end
+
+-- "On your blacklist: left after the first wipe" (or without a reason). nil when they are not on it.
+function People:BlackLine(name)
+  local b = self:Blacklisted(name)
+  if not b then return nil end
+  if type(b.why) == "string" and b.why ~= "" then return string.format(L["On your blacklist: %s"], b.why) end
+  return L["On your blacklist"]
+end
+
+-- "On your blacklist since 10 Dec 2026: left after the first wipe". nil when they are not on it.
+function People:BlackSince(name)
+  local b = self:Blacklisted(name)
+  if not b then return nil end
+  local day = type(b.t) == "number" and date("%d %b %Y", b.t) or "?"
+  if type(b.why) == "string" and b.why ~= "" then
+    return string.format(L["On your blacklist since %s: %s"], day, b.why)
+  end
+  return string.format(L["On your blacklist since %s"], day)
+end
+
+-- Tell me that a blacklisted player is in my group (how = "group") or invites
+-- me (how = "invite"): a notice and one line of chat, with my reason. Returns
+-- true when it was said.
+function People:Warn(name, how)
+  local line = self:BlackLine(name)
+  if not line then return false end
+  local title = string.format(how == "invite" and L["%s invites you to a group"] or L["%s is in your group"], name)
+  if HSQ.Notify and HSQ.Notify.Show then
+    HSQ.Notify:Show({ title = title, text = line, icon = People.BLACK_ICON, long = true })
+  end
+  HSQ:Print("|cffff6060" .. title .. ". " .. line .. "|r")
+  return true
+end
+
+-- The group as read just now (seen[name] = unit): warn once about each
+-- blacklisted player in it, and again only after they have left and come back.
+function People:WarnGroup(seen, unclear)
+  for name in pairs(seen) do
+    if not blackWith[name] and self:Blacklisted(name) then
+      blackWith[name] = true
+      self:Warn(name, "group")
+    end
+  end
+  if not unclear then
+    for name in pairs(blackWith) do
+      if not seen[name] then blackWith[name] = nil end
+    end
+  end
+end
+
+-- A group invite arrived (the game's PARTY_INVITE_REQUEST: the inviter's name
+-- and GUID). The game's own question stays as it is: this only says so when
+-- the inviter is on my blacklist, at most once a minute for one player.
+local invitedBy = Util.Limiter(60)
+function People:OnInvite(name, guid)
+  local who
+  local typed = fullName(name)
+  if typed and self:Blacklisted(typed) then who = typed end
+  if not who and guid ~= nil and not Util.IsSecret(guid) and type(_G.GetPlayerInfoByGUID) == "function" then
+    -- (the sixth and seventh values: the name, and what stands behind it)
+    local ok, _, _, _, _, _, first, last = pcall(_G.GetPlayerInfoByGUID, guid)
+    if ok and not Util.IsSecret(first) and not Util.IsSecret(last) then
+      local byGuid = fullName(first, last)
+      if byGuid and self:Blacklisted(byGuid) then who = byGuid end
+    end
+  end
+  if not who or not invitedBy(who) then return false end
+  return self:Warn(who, "invite")
 end
 
 -- Forget one player. While they stay in my group they are not written down again.
@@ -814,6 +992,7 @@ function People:Forget(name)
   local short = fullName(name)
   if not b or not short or b[short] == nil then return false end
   b[short] = nil
+  blackWith[short] = nil
   if with[short] ~= nil then with[short] = false end
   if trade and trade.name == short then trade = nil end
   save()
@@ -826,6 +1005,7 @@ function People:ForgetAll()
   local acc = HSQ.DB and HSQ.DB.Account and HSQ.DB:Account()
   if type(acc) ~= "table" then return false end
   acc.people = {}
+  blackWith = {}
   for name in pairs(with) do with[name] = false end
   run, trade = nil, nil
   save()
@@ -922,6 +1102,50 @@ function People:AddFriend(name)
   return true
 end
 
+---------------------------------------------------------------------------
+-- The game's own Ignore list (from a click). The blacklist never touches it.
+---------------------------------------------------------------------------
+-- Can the menu offer Ignore for this player? Not for me.
+function People:CanIgnore(name)
+  name = fullName(name)
+  if not name or name == me() then return false end
+  local F = _G.C_FriendList
+  return type(F) == "table" and type(F.AddIgnore) == "function" and type(F.DelIgnore) == "function"
+end
+
+-- Is this player on my Ignore list in the game? (Asked with the name in both
+-- of its forms: the game's own menu passes the name as it has it.)
+function People:IsIgnored(name)
+  name = fullName(name)
+  local F = _G.C_FriendList
+  if not name or type(F) ~= "table" then return false end
+  local fn = F.IsOnIgnoredList or F.IsIgnored
+  return clear((call(fn, Util.LinkName(name)))) == true or clear((call(fn, name))) == true
+end
+
+-- Ignore a player in the game, or stop ignoring them. The same calls the
+-- game's own Ignore makes; the name goes out in the form a typed name has
+-- ("Neo-Andersons"). Returns true when the game was asked.
+function People:SetIgnored(name, on)
+  name = fullName(name)
+  if not name or not self:CanIgnore(name) then return false end
+  local F = _G.C_FriendList
+  local to = Util.LinkName(name)
+  local ok, done
+  if on then
+    ok, done = pcall(F.AddIgnore, to)
+  else
+    ok, done = pcall(F.DelIgnore, to)
+    if ok and clear(done) == false and to ~= name then ok, done = pcall(F.DelIgnore, name) end
+  end
+  if not ok or clear(done) == false then
+    HSQ:Print(L["The game did not change your Ignore list just now."])
+    return false
+  end
+  HSQ:Print(string.format(on and L["Asked the game to ignore %s."] or L["Asked the game to stop ignoring %s."], name))
+  return true
+end
+
 People.CHECK_EVERY = 5    -- seconds between two who-searches
 People.CHECK_TIMEOUT = 8  -- seconds to wait for the game's answer
 
@@ -968,6 +1192,11 @@ local function finishCheck(result)
   result.t, result.at = GetTime(), Util.Now()
   checks[p.name] = result
   fire()
+  -- asked from a menu, away from the card: the answer goes to the chat window
+  if p.tell then
+    local text = People:OnlineLine(p.name)
+    if text then HSQ:Print(p.name .. ": " .. text) end
+  end
 end
 
 -- Seconds until the next check is allowed (0 when one may be made now).
@@ -988,8 +1217,10 @@ end
 -- Ask the game whether this exact player is online. MUST be called straight
 -- from a click (the game refuses a who-search from anywhere else). Returns
 -- true when asked; false and "wait" when the last check was under five
--- seconds ago. The answer arrives with the game's who-list event.
-function People:Check(name)
+-- seconds ago. The answer arrives with the game's who-list event; with
+-- tell = true it is also written to the chat window (for a menu, where no
+-- card shows it).
+function People:Check(name, tell)
   name = fullName(name)
   if not name or not self:CanCheck(name) then return false, "no" end
   if pending or GetTime() - lastCheck < People.CHECK_EVERY then return false, "wait" end
@@ -998,7 +1229,7 @@ function People:Check(name)
   checkId = checkId + 1
   local id = checkId
   local quiet, open = quietWhoWindow()
-  pending = { name = name, id = id, quiet = quiet, open = open }
+  pending = { name = name, id = id, quiet = quiet, open = open, tell = tell and true or nil }
   call(F.SetWhoToUi, true) -- the answer as a list (the event), not as lines of chat
   -- the game's own search for one exact player (what a shift-click on a name in chat sends)
   local tag = type(_G.WHO_TAG_EXACT) == "string" and _G.WHO_TAG_EXACT or "x-"
@@ -1112,6 +1343,8 @@ function People:OnEnable()
   local readSoon = Util.Throttle(function() People:ReadGroup() end, 2)
   local placeSoon = Util.Throttle(function() People:CheckPlace() end, 2)
   HSQ:OnWoW("GROUP_ROSTER_UPDATE", readSoon)
+  -- (the first value is the inviter's name, the eighth their GUID)
+  HSQ:OnWoW("PARTY_INVITE_REQUEST", function(name, _, _, _, _, _, _, guid) People:OnInvite(name, guid) end)
   HSQ:OnWoW("PLAYER_ENTERING_WORLD", function()
     People:CheckPlace()
     C_Timer.After(3, function() People:ReadGroup() end)
@@ -1139,7 +1372,13 @@ function People:OnEnable()
       local name = unitName(unit)
       if not name or name == me() then return end
       local lines = People:TooltipLines(name)
-      if lines[1] then tooltip:AddLine(lines[1], 0.82, 0.74, 0.55, true) end
+      local black = People:BlackLine(name)
+      if black then tooltip:AddLine(black, 1, 0.38, 0.38, true) end
+      -- (somebody I never played with: the first line would only say the same again)
+      local rec = black and People:Get(name)
+      if lines[1] and not (rec and not met(rec)) then
+        tooltip:AddLine(lines[1], 0.82, 0.74, 0.55, true)
+      end
       if lines[2] then tooltip:AddLine(lines[2], 1, 0.82, 0, true) end
     end)
   end

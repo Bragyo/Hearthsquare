@@ -291,6 +291,8 @@ function CV.MenuOptions(name)
     if canInvite() and not (member and member.mobile) then opts[#opts + 1] = { value = "invite", label = "Invite" } end
   end
   if member then opts[#opts + 1] = { value = "card", label = "Member card" } end
+  -- the lines every player menu ends with: my book, Copy name, my blacklist, Ignore
+  if W.NameMenuExtras then W.NameMenuExtras(name, opts) end
   return opts
 end
 
@@ -305,6 +307,8 @@ function CV.Act(action, name)
     if type(P) == "table" and type(P.InviteUnit) == "function" and type(to) == "string" then pcall(P.InviteUnit, to) end
   elseif action == "card" then
     if HSQ.MemberCard and HSQ.MemberCard.Show then HSQ.MemberCard:Show(name) end
+  elseif W.NameMenuAct then
+    W.NameMenuAct(action, name) -- (the kit's lines: star, note, check, copy, blacklist, ignore)
   end
 end
 
@@ -499,7 +503,7 @@ function CV.New(parent, key, opts)
 
   -- the name menu (the kit's dropdown list, opened at the pointer)
   local menu
-  menu = W.Dropdown(panel, 150, {}, function(action) CV.Act(action, menu.target) end)
+  menu = W.Dropdown(panel, 210, {}, function(action) CV.Act(action, menu.target) end)
   menu:SetHeight(2)
   menu:SetAlpha(0)
   menu:EnableMouse(false)

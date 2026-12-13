@@ -23,6 +23,7 @@ Hub.RECENT = 7 * DAY    -- how far back loot and title news go
 --   size: "big" cards hold a list and stand in the wide left column,
 --         "small" ones are a number or two lines and stand on the right.
 --   section: the building the card's button opens. right: who may see it at all.
+--   open, button: a card with a window of its own: what its button does, and its word.
 Hub.CARDS = {
   { id = "raid", label = "Next raid", size = "big", section = "warroom" },
   { id = "around", label = "Who's around", size = "big", section = "tavern" },
@@ -35,6 +36,8 @@ Hub.CARDS = {
   { id = "prepared", label = "Be Prepared", size = "small", section = "warroom" },
   { id = "games", label = "Games", size = "small", section = "games" },
   { id = "officers", label = "Officer desk", size = "small", section = "officers", right = "officer.view" },
+  { id = "journey", label = "Your journey", size = "small", section = "heroes", button = "Open",
+    open = function() if HSQ.Journey and HSQ.Journey.Show then HSQ.Journey:Show() end end },
 }
 Hub.BY_ID = {}
 for _, card in ipairs(Hub.CARDS) do Hub.BY_ID[card.id] = card end
@@ -43,9 +46,9 @@ for _, card in ipairs(Hub.CARDS) do Hub.BY_ID[card.id] = card end
 Hub.SET_ORDER = { "raider", "crafter", "officer", "everything" }
 Hub.SETS = {
   raider = { key = "raider", label = "Raider",
-    cards = { "raid", "loot", "around", "news", "groups", "prepared", "week", "legends" } },
+    cards = { "raid", "loot", "around", "news", "groups", "prepared", "week", "legends", "journey" } },
   crafter = { key = "crafter", label = "Crafter",
-    cards = { "professions", "around", "news", "groups", "week", "games", "legends" } },
+    cards = { "professions", "around", "news", "groups", "week", "games", "legends", "journey" } },
   officer = { key = "officer", label = "Officer",
     cards = { "raid", "news", "around", "loot", "officers", "week", "prepared" } },
   everything = { key = "everything", label = "Everything", cards = {} },
@@ -243,7 +246,7 @@ SOURCES.around = function(me, now)
   out.lines = rows
   if #rows > 0 then
     local _, tip = flag("tavern", me, now)
-    out.headline = tip or Util.Plural(#rows, L["1 guildmate is online."], L["%d guildmates are online."])
+    out.headline = tip or Util.Plural(M:OnlineCount(), L["1 guild member is online."], L["%d guild members are online."])
   end
   out.more = cap(rows, Hub.MAX_ROWS + 2)
   -- a click opens their card (only the rows that are shown get one: a big guild has hundreds online)
@@ -627,6 +630,27 @@ SOURCES.officers = function()
     end
   end
   if waiting > 0 then out.headline = Util.Plural(waiting, L["1 thing is waiting."], L["%d things are waiting."]) end
+  out.more = cap(out.lines, Hub.MAX_SMALL_ROWS)
+  return out
+end
+
+-- Your journey: the level, the time played and three numbers of the road
+-- (World/Journey.lua). Its rows open the journey window.
+SOURCES.journey = function()
+  local out = { lines = {}, empty = L["Your journey shows here once the game has told your time played."] }
+  local Journey = HSQ.Journey
+  if not (Journey and Journey.Brief) then return out end
+  if HSQ.asleep and HSQ.asleep.Journey then
+    out.empty = L["Your journey is switched off on the Features page."]
+    return out
+  end
+  local brief = Journey:Brief()
+  if type(brief) ~= "table" then return out end
+  local card = Hub.BY_ID.journey
+  out.headline = brief.headline
+  for _, row in ipairs(type(brief.lines) == "table" and brief.lines or {}) do
+    out.lines[#out.lines + 1] = { title = row.title, right = row.right, onClick = card and card.open }
+  end
   out.more = cap(out.lines, Hub.MAX_SMALL_ROWS)
   return out
 end

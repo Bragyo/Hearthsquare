@@ -1,11 +1,13 @@
--- Reads two data files of the ForeverDB.net Companion (Data/Loot.lua and
--- Data/Dungeons.lua) and prints the dungeons that are new in WoW: Forever as
--- plain lines for import.js. The files are data only; each runs in an empty
--- environment, so nothing in them can reach this PC.
---   lua5.1 dump.lua <Loot.lua> <Dungeons.lua>
+-- Reads data files of the ForeverDB.net Companion (Data/Loot.lua, Data/Dungeons.lua
+-- and, when given, Data/Raids.lua) and prints the dungeons and raids that are new in
+-- WoW: Forever as plain lines for import.js. The files are data only; each runs in an
+-- empty environment, so nothing in them can reach this PC.
+--   lua5.1 dump.lua <Loot.lua> <Dungeons.lua> [Raids.lua]
+-- From Raids.lua only four facts are read per raid: its map number, its size, its
+-- level and whether a boss there has loot rows. Never its tips, abilities or lists.
 -- Output, tab separated:
 --   V <built>
---   I <map> <min> <max> <name>
+--   I <map> <min> <max> <name> <kind> <size>   kind = dungeon or raid, size = players (0 = not known)
 --   B <encounter or 0> <kills> <name>      a boss, in the game's order
 --   T                                      the place's other drops
 --   R <item>:<chance> <item>:<chance> ...  the rows of the boss or T line above
@@ -13,8 +15,10 @@
 --                                          and R lines follow as above, but only rows of
 --                                          uncommon quality and better (rare and better
 --                                          for other drops), by the game's quality
+--   W <map> <rows> <name>                  Raids.lua has loot rows not marked as Classic for a new
+--                                          raid that Loot.lua has no rows for (import.js warns)
 -- After every new dungeon, the older ones follow.
-local lootPath, dungeonPath = arg[1], arg[2]
+local lootPath, dungeonPath, raidsPath = arg[1], arg[2], arg[3]
 
 local function load(path)
   local chunk = assert(loadfile(path))
@@ -95,13 +99,41 @@ local function place(inst, keepBoss, keepTrash)
   end
 end
 
+-- the raids' facts from Raids.lua, by map number: size, level, and the loot rows a
+-- boss there has that are not Classic data (only counted, for the warning)
+local raidFacts = {}
+if raidsPath then
+  local cover = load(raidsPath).raidCover
+  for _, r in ipairs(type(cover) == "table" and type(cover.raids) == "table" and cover.raids or {}) do
+    if type(r) == "table" and type(r.dungeon) == "number" then
+      local rows = 0
+      for _, b in ipairs(type(r.bosses) == "table" and r.bosses or {}) do
+        for _, l in ipairs(type(b) == "table" and type(b.loot) == "table" and b.loot or {}) do
+          if type(l) == "table" and l.src ~= "classic" then rows = rows + 1 end
+        end
+      end
+      raidFacts[r.dungeon] = { size = tonumber(r.size) or 0, lv = tonumber(r.lv) or 0, rows = rows }
+    end
+  end
+end
+
 print("V\t" .. clean(db.built or ""))
 for _, inst in ipairs(db.inst) do
   if inst.forever == true and type(inst.id) == "number" and type(inst.name) == "string" then
     local min, max = tostring(inst.lv or ""):match("^(%d+)%-(%d+)$")
     if not min then min = tostring(inst.lv or ""):match("^(%d+)$"); max = min end
-    print(string.format("I\t%d\t%s\t%s\t%s", inst.id, min or "0", max or "0", clean(inst.name)))
+    local d, r = dungeons[inst.id], raidFacts[inst.id]
+    local raid = (type(d) == "table" and d.kind == "raid") or r ~= nil
+    -- a raid nobody has looted yet has no level in Loot.lua or Dungeons.lua: Raids.lua has it
+    if (tonumber(min) or 0) == 0 and r and r.lv > 0 then min, max = tostring(r.lv), tostring(r.lv) end
+    local size = (r and r.size > 0 and r.size) or (type(d) == "table" and tonumber(d.size)) or 0
+    print(string.format("I\t%d\t%s\t%s\t%s\t%s\t%d", inst.id, min or "0", max or "0", clean(inst.name), raid and "raid" or "dungeon", size))
     place(inst)
+    if r and r.rows > 0 then
+      local own = 0
+      for _, b in ipairs(inst.bosses or {}) do own = own + #rows(b.loot) end
+      if own == 0 then print(string.format("W\t%d\t%d\t%s", inst.id, r.rows, clean(inst.name))) end
+    end
   end
 end
 for _, inst in ipairs(db.inst) do

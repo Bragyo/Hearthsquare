@@ -40,8 +40,8 @@ end
 -- The demo guild's Message of the Day, Guild Information and guild log, in
 -- place of the real guild's (like the roster). Kept in the sandbox save, so
 -- editing them works too.
-local DEMO_MOTD = "Molten Core on Friday at 8. Bring fire resistance and a flask."
-local DEMO_INFO = "Welcome to the Sandbox Guild.\n\nRaids: Molten Core on Friday, Onyxia on Tuesday.\n"
+local DEMO_MOTD = "The Barrow Deeps on Friday at 8. Bring a flask and your best gear."
+local DEMO_INFO = "Welcome to the Sandbox Guild.\n\nRaids: The Barrow Deeps on Friday, Hyjal Summit on Tuesday.\n"
   .. "Loot: reserve one item, Warmarks for the rest.\n\nAsk any officer for an invite to the raid team."
 local DEMO_LOG = { -- kind, who (index in the demo roster, 0 = you), whom, rank, days ago
   { "invite", 0, 1, nil, 26 }, { "join", 1, nil, nil, 26 }, { "invite", 0, 2, nil, 21 }, { "join", 2, nil, nil, 21 },
@@ -185,7 +185,7 @@ end
 ---------------------------------------------------------------------------
 local DEMO_TEAM = "tdemo1"
 local DEMO_ITEMS = { 16800, 16805, 17076, 18814, 18821, 16901, 19137, 17063, 18820, 16866 }
-local BOSSES = { { 663, "Lucifron" }, { 664, "Magmadar" }, { 665, "Gehennas" }, { 666, "Garr" } }
+local BOSSES = { { 3491, "Chillhowl" }, { 3484, "Amethrax" }, { 3486, "Elder Tangleclaw" }, { 3490, "Sonya Darkhallow" } }
 
 local DAY, HOUR, MIN = 86400, 3600, 60
 local QUALITY_HEX = { [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [4] = "ffa335ee", [5] = "ffff8000" }
@@ -240,7 +240,7 @@ function Sandbox:Demo()
     local early = {}
     for _, n in ipairs(present) do early[#early + 1] = n end
     for _ = 1, 2 do table.remove(early) end
-    Ledger:Add("raid", { id = id, team = DEMO_TEAM, act = "start", zone = "Molten Core" })
+    Ledger:Add("raid", { id = id, team = DEMO_TEAM, act = "start", zone = "The Barrow Deeps" })
     local first = {}
     local lateSet = {}
     for _, n in ipairs(late) do lateSet[n] = true end
@@ -266,10 +266,10 @@ function Sandbox:Demo()
 
   local now = HSQ.Util.Now()
   local base = date("*t", now + 86400)
-  local e1 = Events:Save({ title = "Molten Core", team = DEMO_TEAM,
+  local e1 = Events:Save({ title = "The Barrow Deeps", team = DEMO_TEAM,
     when = time({ year = base.year, month = base.month, day = base.day, hour = 20, min = 0 }), roles = { tank = 2, heal = 5, dps = 13 } })
   local base2 = date("*t", now + 3 * 86400)
-  Events:Save({ title = "Onyxia's Lair", team = DEMO_TEAM,
+  Events:Save({ title = "Hyjal Summit", team = DEMO_TEAM,
     when = time({ year = base2.year, month = base2.month, day = base2.day, hour = 19, min = 30 }), roles = { tank = 1, heal = 3, dps = 8 } })
   local roles = { "tank", "heal", "dps", "dps", "dps", "heal", "dps" }
   local statuses = { "yes", "yes", "yes", "tentative", "yes", "bench", "no" }
@@ -307,7 +307,7 @@ function Sandbox:DemoGuild(names)
   local Ledger, me = HSQ.Ledger, HSQ.Members.me
   local a, b, c, d = names[1], names[2], names[3], names[4]
   HSQ.News:Save({ title = "Welcome to Hearthsquare!", body = "Our guild now lives in town. Sign up for raids in the War Room and reserve loot in the Loot Office.", pinned = true })
-  HSQ.News:Save({ title = "Molten Core tomorrow", body = "Bring fire resistance and flasks. Reserves lock at the pull." })
+  HSQ.News:Save({ title = "The Barrow Deeps tomorrow", body = "Bring flasks and food. Reserves lock at the pull." })
   -- (said seven hours ago, so that later chat follows in order)
   for i, line in ipairs({ "anyone up for Scholomance?", "need a healer for Strat", "grats on the drop!", "raid invites in 10 minutes", "lol" }) do
     back(7 * HOUR - i * 4 * MIN, HSQ.Chat.Add, HSQ.Chat, "GUILD", line, names[i])
@@ -335,10 +335,10 @@ function Sandbox:DemoGuild(names)
   -- today's plans, wishlists and drops seen in dungeons
   local day = math.floor(HSQ.Util.Now() / 86400)
   Ledger:_AddAs(a, "plan", { name = a, day = day, acts = { { kind = "dungeon", what = "Scholomance", when = "evening" } }, role = "tank" })
-  Ledger:_AddAs(b, "plan", { name = b, day = day, acts = { { kind = "raid", what = "Molten Core", when = "evening" } }, role = "heal" })
-  Ledger:_AddAs(c, "wish", { name = c, list = { { id = 13398, src = "Scholomance" }, { id = 18814, src = "Molten Core" } } })
+  Ledger:_AddAs(b, "plan", { name = b, day = day, acts = { { kind = "raid", what = "The Barrow Deeps", when = "evening" } }, role = "heal" })
+  Ledger:_AddAs(c, "wish", { name = c, list = { { id = 13398, src = "Scholomance" }, { id = 18814, src = "The Barrow Deeps" } } })
   Ledger:_AddAs(a, "drops", { by = a, zone = "Scholomance", items = { 13398, 13955, 14024 } })
-  Ledger:_AddAs(b, "drops", { by = b, zone = "Molten Core", items = { 18814, 16800, 17076 } })
+  Ledger:_AddAs(b, "drops", { by = b, zone = "The Barrow Deeps", items = { 18814, 16800, 17076 } })
   Ledger:_AddAs(a, "wishlib", { id = "ldemo1", by = a, title = "Protection Warrior pre-raid", class = "Warrior", spec = "Protection", items = { 13398, 14024 } })
   -- professions and records shared by guildmates
   HSQ.Professions:Store(a, { Alchemy = { skill = 300, r = { 17636, 17637, 17187 }, o = {}, cd = { [17187] = HSQ.Util.Now() + 3600 } } })
@@ -367,23 +367,24 @@ local JOINERS = { -- name, class, level, joined (days ago), left (days ago), onl
   { "Brynn", "HUNTER", 58, 5, nil, true, "Great with traps in Stratholme" },
 }
 local PAST_RAIDS = { -- days ago, id, zone, bosses { encounter, name }, loot { item, raider, style, price, why }
-  { 27, "rdemo4", "Molten Core", { { 663, "Lucifron" }, { 664, "Magmadar" } },
+  { 27, "rdemo4", "The Barrow Deeps", { { 3491, "Chillhowl" }, { 3484, "Amethrax" } },
     { { 17109, 3, "sr", 0, "Reserved, roll 74" }, { 17069, 13, "wm", 30, "Most Warmarks" } } },
-  { 20, "rdemo5", "Molten Core", { { 663, "Lucifron" }, { 664, "Magmadar" }, { 665, "Gehennas" }, { 666, "Garr" } },
+  { 20, "rdemo5", "The Barrow Deeps", { { 3491, "Chillhowl" }, { 3484, "Amethrax" }, { 3486, "Elder Tangleclaw" }, { 3490, "Sonya Darkhallow" } },
     { { 16805, 20, "sr", 0, "Reserved, roll 91" }, { 17105, 4, "wm", 35, "Most Warmarks" }, { 18832, 7, "sr", 0, "Reserved, only one" } } },
-  { 19, "rdemo6", "Onyxia's Lair", { { 1084, "Onyxia" } },
+  { 19, "rdemo6", "Hyjal Summit", { { 3337, "Bandalar, Summit Guardian" } },
     { { 17078, 8, "wm", 25, "Most Warmarks" }, { 18813, 12, "sr", 0, "Reserved, roll 66" } } },
-  { 13, "rdemo7", "Molten Core", { { 663, "Lucifron" }, { 664, "Magmadar" }, { 665, "Gehennas" }, { 666, "Garr" },
-    { 668, "Baron Geddon" }, { 667, "Shazzrah" } },
+  { 13, "rdemo7", "Hyjal Summit", { { 3337, "Bandalar, Summit Guardian" }, { 3338, "Old Gloomlurker" }, { 3339, "Time-Lost Battalion" },
+    { 3340, "Sylvestris and Stormwraith" }, { 3341, "Priestess of the Eclipse" }, { 3342, "The Restoration of Ala'ro" } },
     { { 17077, 6, "sr", 0, "Reserved, roll 58" }, { 17071, 10, "wm", 40, "Most Warmarks" }, { 16814, 16, "sr", 0, "Reserved, roll 83" } } },
-  { 6, "rdemo8", "Molten Core", { { 663, "Lucifron" }, { 664, "Magmadar" }, { 665, "Gehennas" }, { 666, "Garr" },
-    { 668, "Baron Geddon" }, { 667, "Shazzrah" }, { 669, "Sulfuron Harbinger" }, { 670, "Golemagg the Incinerator" } },
+  { 6, "rdemo8", "Hyjal Summit", { { 3337, "Bandalar, Summit Guardian" }, { 3338, "Old Gloomlurker" }, { 3339, "Time-Lost Battalion" },
+    { 3340, "Sylvestris and Stormwraith" }, { 3341, "Priestess of the Eclipse" }, { 3342, "The Restoration of Ala'ro" },
+    { 3343, "Tracker Stillwind" }, { 3344, "Ancient of Decay" } },
     { { 17103, 8, "wm", 45, "Most Warmarks" }, { 17072, 5, "sr", 0, "Reserved, roll 97" }, { 17065, 1, "wm", 30, "Most Warmarks" },
       { 18842, 9, "sr", 0, "Reserved, roll 41" } } },
 }
 local NEWS = { -- hours ago, heading, body
-  { 19 * 24, "Onyxia is down!", "Our first Onyxia kill, on the second pull of the night. Thank you to everyone who farmed fire resistance gear, "
-    .. "and to the healers who kept the tanks standing through phase three. The head goes up in Stormwind on Thursday at eight, so be at the gates for the buff." },
+  { 19 * 24, "Bandalar is down!", "Our first Bandalar kill, on the second pull of the night. Thank you to everyone who farmed flasks and food, "
+    .. "and to the healers who kept the tanks standing through phase three. We celebrate at the gates of Stormwind on Thursday at eight." },
   { 12 * 24, "New raid times from next week", "After the vote in the Tavern, raids move to Wednesday and Sunday: invites at 19:45, first pull at 20:00.\n\n"
     .. "Please sign up in the War Room as early as you can, so the raid leaders can plan the groups. If you cannot make a night, pick \"Can't come\" "
     .. "rather than leaving it empty. It really helps.\n\nStandby players earn the same Warmarks as everyone inside, and we rotate them in after the "
@@ -399,15 +400,15 @@ local GUILD_CHAT = { -- member, line (oldest first)
   { 20, "ding! not far to 60 now" }, { 4, "grats!" }, { 3, "grats :)" }, { 12, "well done, mount time soon" },
   { 20, "thanks! only 40 gold short for the mount..." },
   { 5, "one more healer for Stratholme live side and we are full" }, { 11, "I can heal, give me two minutes to hearth" },
-  { 5, "perfect, invite coming" }, { 6, "is the Onyxia head still up in Stormwind?" },
-  { 2, "it drops again at eight, be at the gates for the buff" },
+  { 5, "perfect, invite coming" }, { 6, "is the Bandalar party still on in Stormwind?" },
+  { 2, "it starts again at eight, be at the gates" },
   { 14, "can anyone craft Flask of the Titans? I have the mats" },
   { 3, "check Artisan's Row, we have three alchemists with it" }, { 14, "found one, thanks" },
   { 8, "who took the last Arcanite Bar from the bank? no worries, just update the request list please" },
   { 10, "that was me, it is for the Lionheart Helm. the request is marked now" },
   { 13, "selling nothing, just here to say this guild is great" }, { 4, "aww" },
   { 15, "anyone up for Warsong Gulch tonight? we have four" }, { 12, "count me in after the dungeon" }, { 6, "me too" },
-  { 1, "reminder: reserves for Molten Core lock at the first pull tomorrow" },
+  { 1, "reminder: reserves for The Barrow Deeps lock at the first pull tomorrow" },
   { 16, "is it too late to sign up as standby?" }, { 1, "not at all, sign up in the War Room and pick Standby" },
   { 11, "Baron down! no mount, as usual" }, { 5, "run 37 without it. one day" },
   { 18, "does someone have a lockpicker around? I have three junkboxes" }, { 10, "bring them to Ironforge, I am at the bank" },
@@ -437,27 +438,27 @@ local BANK_TABS = { -- name, { item = count }
   { "Herbs and enchanting", { [13468] = 4, [13463] = 120, [13465] = 60, [14344] = 26, [16203] = 18, [16204] = 95, [12811] = 8 } },
 }
 local BANK_REQUESTS = { -- member, hours ago, item, count, note, outcome ("given", "declined" or nil = waiting)
-  { 6, 9 * 24, 13457, 10, "for my first Molten Core", "given" },
+  { 6, 9 * 24, 13457, 10, "for my first Barrow Deeps run", "given" },
   { 10, 6 * 24, 12360, 1, "last bar for the Lionheart Helm", "given" },
   { 13, 4 * 24, 13468, 4, "for my own flasks", "declined" },
   { 7, 26, 13444, 5 }, { 14, 3, 14047, 40, "leveling First Aid" }, { 9, 1, 16204, 10, "to enchant the new tank gloves" },
 }
 local CROWN_AWARDS = { -- days ago, why, { member = Crowns } or a number for the whole cast
   { 26, "Donated raid consumables to the bank", { [1] = 40, [3] = 25, [8] = 30, [12] = 20 } },
-  { 22, "Helped guildmates with the Onyxia attunement", { [4] = 45, [10] = 45, [2] = 30 } },
-  { 19, "First Onyxia kill: thank you all", 15 },
+  { 22, "Helped guildmates with their attunement quests", { [4] = 45, [10] = 45, [2] = 30 } },
+  { 19, "First Bandalar kill: thank you all", 15 },
   { 15, "Ran three Scholomance groups for new members", { [5] = 50, [7] = 35 } },
   { 12, "Won the hide and seek in Stormwind", { [9] = 50 } },
   { 9, "Sorted and restocked the guild bank", { [6] = 40, [0] = 30 } },
   { 7, "Brought two new members to the guild", { [11] = 40 } },
-  { 5, "Crafted fire resistance gear for the raid", { [2] = 60, [13] = 45, [14] = 30 } },
+  { 5, "Crafted gear for the raid", { [2] = 60, [13] = 45, [14] = 30 } },
   { 3, "Raid attendance this week", { [0] = 20, [1] = 20, [2] = 20, [3] = 20, [4] = 20, [5] = 20, [6] = 20, [7] = 20, [8] = 20, [9] = 20,
     [10] = 20, [15] = 20, [16] = 20 } },
   { 1, "Correction: last week's attendance was counted twice", { [16] = -20 } },
 }
 local STORE = { -- name, price, kind, stock, limit per person, description, cosmetic key
   { "Major Mana Potion x5", 15, "goods", 20, 4, "Five potions from the raid supplies tab." },
-  { "Greater Fire Protection Potion x5", 20, "goods", 11, 2, "For Molten Core and Onyxia." },
+  { "Greater Fire Protection Potion x5", 20, "goods", 11, 2, "For The Barrow Deeps and Hyjal Summit." },
   { "Arcanite Bar", 45, "goods", 6, 1, "One bar from the guild bank, for your own crafting." },
   { "Runecloth Bag", 25, "goods", 8, 2 },
   { "50 gold toward your epic mount", 120, "gold", nil, 1, "Paid out by an officer at the bank." },
@@ -477,7 +478,7 @@ local BOUNTIES = { -- name, why, details, days ago, on the guild list, expires a
 }
 local CONTRACTS = { -- member, days ago, what, category, bounty, takers, outcome ("done", "paid", "cancelled" or nil = open)
   { 5, 9, "Help me kill Araj the Summoner", "quest", 10, { 3, 8 }, "paid" },
-  { 7, 6, "Onyxia attunement: the Jail Break escort", "attune", 15, { 1 }, "done" },
+  { 7, 6, "Attunement quest: the Jail Break escort", "attune", 15, { 1 }, "done" },
   { 12, 4, "A lockpicker for three junkboxes", "other", 0, {}, "cancelled" },
   { 16, 2, "Escort for the Tanaris turtle quest", "quest", 0, {} },
   { 10, 1, "Tank for a Dire Maul tribute run", "dungeon", 25, { 2 } },
@@ -487,7 +488,7 @@ local CRAFT_ORDERS = { -- member, days ago, what, reward, crafter, outcome
   { 9, 8, "Robe of the Archmage, all materials ready", 30, 3, "paid" },
   { 11, 5, "Two Flasks of the Titans for Sunday", 20, 1, "done" },
   { 6, 3, "Crusader on my new sword", 15, 7 },
-  { 13, 2, "Onyxia Scale Cloak before the weekend", 10 },
+  { 13, 2, "A new cloak before the weekend", 10 },
   { 15, 6, "A Mooncloth Bag", 12, nil, "cancelled" },
 }
 -- Recipes are the game's own spell numbers, so their names come from the game.
@@ -527,13 +528,13 @@ local COOLDOWNS = { -- member, profession, recipe, ready in (hours; below zero =
   { 3, "Tailoring", 18560, 52 }, { 13, "Tailoring", 18560, 11 }, { 9, "Tailoring", 18560, -5 },
 }
 local DROPS = { -- zone, raid, instance map, boss, items guildmates saw drop there
-  { "Molten Core", true, 409, "Lucifron", { 17077, 17109, 16800, 16805, 18870 } },
-  { "Molten Core", true, 409, "Magmadar", { 17065, 17069, 17073, 18203, 16814 } },
-  { "Molten Core", true, 409, "Garr", { 17105, 17066, 17071, 18832, 16813 } },
-  { "Molten Core", true, 409, "Golemagg the Incinerator", { 17103, 17072, 18842 } },
-  { "Molten Core", true, 409, "Majordomo Executus", { 18803, 18805, 18806, 18808, 18809, 18810, 18811, 18812, 19139, 19140 } },
-  { "Molten Core", true, 409, "Ragnaros", { 17076, 17102, 17104, 17106, 17107, 17063, 18814, 18816, 19137 } },
-  { "Onyxia's Lair", true, 249, "Onyxia", { 17064, 17067, 17068, 17075, 17078, 18205, 18813, 17966 } },
+  { "The Barrow Deeps", true, 3052, "Chillhowl", { 17077, 17109, 16800, 16805, 18870 } },
+  { "The Barrow Deeps", true, 3052, "Amethrax", { 17065, 17069, 17073, 18203, 16814 } },
+  { "The Barrow Deeps", true, 3052, "Sonya Darkhallow", { 17105, 17066, 17071, 18832, 16813 } },
+  { "The Barrow Deeps", true, 3052, "Umbrinoth", { 17103, 17072, 18842 } },
+  { "The Barrow Deeps", true, 3052, "Elder Tangleclaw", { 18803, 18805, 18806, 18808, 18809, 18810, 18811, 18812, 19139, 19140 } },
+  { "Hyjal Summit", true, 2981, "The Wild King", { 17076, 17102, 17104, 17106, 17107, 17063, 18814, 18816, 19137 } },
+  { "Hyjal Summit", true, 2981, "Bandalar, Summit Guardian", { 17064, 17067, 17068, 17075, 17078, 18205, 18813, 17966 } },
   { "Scholomance", false, 289, "Darkmaster Gandling", { 13937, 13953, 13951, 13398 } },
   { "Scholomance", false, 289, "Ras Frostwhisper", { 13952, 14340, 18693 } },
   { "Scholomance", false, 289, "Jandice Barov", { 14541, 22394 } },
@@ -546,7 +547,7 @@ local DROPS = { -- zone, raid, instance map, boss, items guildmates saw drop the
   { "Blackrock Spire", false, 229, "The Beast", { 12731, 12967, 12968 } },
 }
 local MY_WISHES = { -- item, where it drops
-  { 18814, "Molten Core" }, { 17063, "Molten Core" }, { 17102, "Molten Core" }, { 17068, "Onyxia's Lair" }, { 18205, "Onyxia's Lair" },
+  { 18814, "The Barrow Deeps" }, { 17063, "The Barrow Deeps" }, { 17102, "The Barrow Deeps" }, { 17068, "Hyjal Summit" }, { 18205, "Hyjal Summit" },
   { 13340, "Stratholme" }, { 12940, "Blackrock Spire" }, { 13953, "Scholomance" },
 }
 local PLANS = { -- member (0 = you), role, { activity, where, when }...
@@ -567,8 +568,8 @@ local PLANS = { -- member (0 = you), role, { activity, where, when }...
 }
 local LIBRARY = { -- member, name, class, spec, items
   { 4, "Holy Priest before raiding", "Priest", "Holy", { 13346, 18469, 22394, 14340, 13373, 18727 } },
-  { 2, "Fury Warrior: Molten Core and Onyxia", "Warrior", "Fury", { 17076, 17068, 19137, 17063, 18821, 18832, 18205 } },
-  { 6, "Fire resistance for Ragnaros", nil, nil, { 16989, 16988, 19148, 15138, 18811, 17107 } },
+  { 2, "Fury Warrior: Barrow Deeps and Hyjal Summit", "Warrior", "Fury", { 17076, 17068, 19137, 17063, 18821, 18832, 18205 } },
+  { 6, "Flasks for Umbrinoth", nil, nil, { 16989, 16988, 19148, 15138, 18811, 17107 } },
 }
 local FINDER_POSTS = { -- member, minutes ago, what for, needed (tank, healer, damage), note
   { 5, 6, "Blackrock Spire, upper", 1, 1, 2, "Rend run, going now" },
@@ -605,16 +606,16 @@ local PAGES = { -- about me, scene, backdrop, frame, a "Looking for" note
   { "With the guild since our first Deadmines run. Still looking for the other Dal'Rend sword.", "town:darkshire", "duskwood", "gold",
     "Dal'Rend's Tribal Guardian. Any day now." },
   { "Mostly here for the company and the bad jokes in the Tavern. Enchanter, so bring me your shards.", "town:bootybay", "eastern", "guild" },
-  { "Night owl. I am usually online after ten and happy to run anything short.", "place:409", "moltencore", "slim",
+  { "Night owl. I am usually online after ten and happy to run anything short.", "place:36", "deadmines", "slim",
     "Friends for late Stratholme runs." },
   { "Collector of pets, recipes and unfinished quests. I craft at cost for guildmates.", "town:goldshire", "stormwind", "gold" },
-  { "New to raiding and loving it. Thank you all for being patient on my first Molten Core.", "town:lakeshire", "blackrock", "slim" },
-  { "Alchemist with every flask recipe. Bring the herbs and the Black Lotus, I bring the cauldron.", "place:249", "scholomance", "guild",
+  { "New to raiding and loving it. Thank you all for being patient on my first Barrow Deeps run.", "town:lakeshire", "blackrock", "slim" },
+  { "Alchemist with every flask recipe. Bring the herbs and the Black Lotus, I bring the cauldron.", "place:33", "scholomance", "guild",
     "Black Lotus, always." },
 }
 local LOOKING_FOR = "Looking for"
 local PAGE_NOTES = { "Thanks for the Scholomance run!", "Best group leader in the guild. Do not tell the others.",
-  "Your flasks saved the Ragnaros attempt.", "Thank you for the bag, it was exactly what I needed.", "See you in Warsong Gulch tonight?",
+  "Your flasks saved the Umbrinoth attempt.", "Thank you for the bag, it was exactly what I needed.", "See you in Warsong Gulch tonight?",
   "Congratulations on the new helm!" }
 local DISPUTES = { -- member, days ago, item, winner (raider), what went wrong, settled
   { 9, 11, 16800, 6, "I think the roll was read wrong, mine was 91", true },
@@ -806,7 +807,7 @@ local function demoTreasury(x)
   end
   -- your own orders: a flask (waiting for an officer) and a page frame (yours at once)
   for _, it in ipairs(Crowns:StoreItems()) do
-    if it.name == "Flask of the Titans" then back(3 * HOUR, Crowns.Buy, Crowns, it.id, 1, "for Ragnaros") end
+    if it.name == "Flask of the Titans" then back(3 * HOUR, Crowns.Buy, Crowns, it.id, 1, "for Umbrinoth") end
     if it.key == "frame:gold" then back(6 * DAY, Crowns.Buy, Crowns, it.id, 1) end
   end
 end
@@ -844,7 +845,7 @@ local function demoBarracks(x)
     end
   end
   -- one of your own: two guildmates took it and you confirmed it (not grouped any more, so it is flagged)
-  local mine = back(3 * DAY, Contracts.Post, Contracts, "Upper Blackrock Spire for my Onyxia key", "attune", nil, 20)
+  local mine = back(3 * DAY, Contracts.Post, Contracts, "Upper Blackrock Spire for my key", "attune", nil, 20)
   if mine then
     local id = mine.d.id
     for _, t in ipairs({ 4, 6 }) do back(2.8 * DAY, Ledger._AddAs, Ledger, x.who(t), "ctaccept", { id = id, name = x.who(t) }) end
@@ -921,7 +922,7 @@ local function demoGate(self, x)
   local Lists = HSQ.Lists
   if Lists and Lists:Count() == 0 then
     Lists:Create("Pre-raid set", { 13340, 12940, 12939, 13098, 12587, 13142, 11684, 13953 })
-    Lists:Create("Molten Core", { 16866, 16863, 17076, 18832, 18814, 17063, 18252, 18259, 18257 })
+    Lists:Create("The Barrow Deeps", { 16866, 16863, 17076, 18832, 18814, 17063, 18252, 18259, 18257 })
     Lists:SetGot(13340, true)
     Lists:SetGot(12587, true)
     Lists:SetGot(13953, true)
@@ -937,7 +938,7 @@ local function demoGate(self, x)
     local by = x.who(l[1])
     back(i * 6 * DAY, Ledger._AddAs, Ledger, by, "wishlib", { id = "ldemo" .. (i + 1), by = by, title = l[2], class = l[3], spec = l[4], items = l[5] })
   end
-  back(2 * DAY, Finder.Publish, Finder, "My Molten Core and Onyxia wishlist")
+  back(2 * DAY, Finder.Publish, Finder, "My Barrow Deeps and Hyjal Summit wishlist")
   self:DemoPosts()
 end
 

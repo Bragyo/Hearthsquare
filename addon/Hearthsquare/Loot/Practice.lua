@@ -13,7 +13,8 @@
 --
 -- The round answers the same calls the windows make on a real session
 -- (IsOwner, Respond, Award, Undo, Skip, GiveTime, RerollTie, CheckTimers,
--- Unanswered, AddItem, Announce, Vote), all of them on pretend data only.
+-- Unanswered, Others, HandPrice, AddItem, Announce, Vote), all of them on
+-- pretend data only.
 local _, HSQ = ...
 local Practice = HSQ:NewModule("Practice")
 local L, Util, Items, Charter, Decide = HSQ.L, HSQ.Util, HSQ.Items, HSQ.Charter, HSQ.Decide
@@ -615,22 +616,52 @@ function Practice:Respond(i, tier, extra)
   redraw()
 end
 
+-- A Warmarks item for a pretend raider who did not answer: free, or this price
+-- (as in a real session: the item's price, or under sealed bidding the lowest
+-- bid that counts). nil when there is nothing to choose.
+local function handPrice(s, item, name)
+  if item.style ~= "wm" or type(name) ~= "string" or item.responses[name] then return nil end
+  local ctx = context(s, item)
+  local price
+  if bidding(item) then price = ctx.minBid else price = ctx.price end
+  if type(price) ~= "number" or price <= 0 then return nil end
+  return price
+end
+
 -- What a pick by hand pays, as the real session works it out, on pretend numbers.
-local function manualPrice(s, item, name)
+-- charge: a raider who did not answer pays (handPrice) instead of getting it free.
+local function manualPrice(s, item, name, charge)
   if item.style ~= "wm" then return 0 end
   local r = item.responses[name]
-  if not r then return 0 end
+  if not r then return charge == true and handPrice(s, item, name) or 0 end
   local ctx = context(s, item)
   if r.tier == "os" then return ctx.osPrice or 0 end
   if r.tier ~= "ms" then return 0 end
   if bidding(item) then
     -- as in a real session: nobody bids more than they have
-    local bid = math.max(0, tonumber(r.bid) or 0)
-    local st = ctx.standings and ctx.standings[name]
-    if ctx.standings then bid = math.min(bid, math.max(0, (st and st.bal) or 0)) end
-    return math.max(math.floor(bid), ctx.minBid or 0)
+    return math.max(Decide.CountedBid(r.bid, ctx.standings, name), ctx.minBid or 0)
   end
   return ctx.price or 0
+end
+
+-- The pretend raiders who did not answer an item: they can be given it too,
+-- as anybody in a real group can.
+function Practice:Others(item)
+  local s = self.current
+  if not s or not self:IsOwner() or type(item) ~= "table" or item.awarded then return {}, true end
+  local out = {}
+  for _, c in ipairs(s.castList) do
+    if not (item.responses and item.responses[c.name]) then out[#out + 1] = c.name end
+  end
+  table.sort(out)
+  return out, true
+end
+
+function Practice:HandPrice(i, name)
+  local s = self.current
+  local item = s and s.items[i]
+  if not item or item.awarded or not self:IsOwner() then return nil end
+  return handPrice(s, item, name)
 end
 
 -- Every open item is worked out again (a win changes the pretend numbers).
@@ -640,7 +671,8 @@ end
 
 -- Give an item: the raider the rules name, or the one I picked. Nothing is
 -- recorded and nobody is told; only the round's pretend numbers move.
-function Practice:Award(i, name)
+-- charge = true: a raider who did not answer pays for it (see handPrice).
+function Practice:Award(i, name, charge)
   local s = self.current
   local item = s and s.items[i]
   if not item or not self:IsOwner() then return false end
@@ -649,11 +681,19 @@ function Practice:Award(i, name)
   name = name or (item.result and item.result.winner)
   if not name then return false, L["No winner yet."] end
   local suggested = item.result and item.result.winner == name
+  -- a pick by hand: a raider who answered, or one of the pretend raid
+  if not suggested and not item.responses[name] and not s.cast[name] then return false end
   local why = suggested and item.result.reason or L["Loot master's choice"]
   local price
-  if suggested then price = item.result.price or 0 else price = manualPrice(s, item, name) end
+  if suggested then price = item.result.price or 0 else price = manualPrice(s, item, name, charge) end
   local tier = item.responses[name] and item.responses[name].tier
   local plus = tier == nil or tier == "ms"
+  -- sealed bids stay on screen as they counted at this moment
+  if bidding(item) then
+    for who, r in pairs(item.responses) do
+      if r.bid then r.counted = Decide.CountedBid(r.bid, s.standings, who) end
+    end
+  end
   item.awarded = { to = name, why = why, price = price, plus = plus or nil }
   if plus then s.plusOnes[name] = (s.plusOnes[name] or 0) + 1 end
   local st = s.standings[name]
@@ -673,6 +713,7 @@ function Practice:Undo(i)
   local st = s.standings[a.to]
   if st and (a.price or 0) > 0 and type(st.bal) == "number" then st.bal = st.bal + a.price end
   item.awarded = nil
+  for _, r in pairs(item.responses) do r.counted = nil end
   recomputeAll(s)
   redraw()
   return true

@@ -225,6 +225,7 @@ HSQ.MediaData.banners = {
     gamehall = "Banners\\gamehall",
     watchtower = "Banners\\watchtower",
     legends = "Banners\\legends",
+    journey = "Banners\\journey",
 } -- hall banners, 4:1
 HSQ.MediaData.scenes = {
     meeting = "Places\\event-meeting",

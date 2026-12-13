@@ -3,11 +3,14 @@
 --
 --   * men move one square diagonally forward
 --   * a capture (jumping over an enemy piece next to you) is a choice: a player
---     may make another move instead (the user, 2026-12-07). Once a piece jumps
---     it keeps jumping while it can: a multi-jump is one move
---   * rules 1 (Hearthsquare 1.0.4 and older): captures are mandatory. A table
---     with a player on an older build is played by those rules on both sides
---     (state.free is nil), see Checkers.RULES and Games' invite
+--     may make another move instead (the user, 2026-12-07). A piece may stop
+--     after any jump of a chain (the owner, 2026-12-10); a multi-jump is still
+--     one move, and the move sent says where the chain ended
+--   * older rules travel with a table: a table with a player on an older build
+--     is played by the older rules on both sides, see Checkers.RULES and Games'
+--     invite. Rules 1 (Hearthsquare 1.0.4 and older): captures are mandatory
+--     (state.free is nil). Rules 2 (up to 1.0.9): captures are a choice, but a
+--     started chain must be finished (state.stop is nil)
 --   * a man that reaches the far row becomes a king and the turn ends there
 --   * kings move and capture one square in all four diagonals
 --   * a player with no piece or no legal move loses
@@ -20,7 +23,7 @@
 --
 -- A state is { board = { [1..32] = piece }, turn = 1 | 2, quiet, count,
 -- taken = { [1] = n, [2] = n }, last = move, free = true when captures are a
--- choice }. A move is
+-- choice, stop = true when a chain may stop after any jump }. A move is
 -- { from, path = { squares... } } (a multi-jump lists every landing square);
 -- the moves Checkers.Moves returns also carry caps = { captured squares }.
 -- Nothing here changes the state it is given: Apply returns a new one.
@@ -33,7 +36,8 @@ Checkers.label = "Checkers"
 Checkers.icon = "Interface\\Icons\\INV_Misc_Dice_02"
 Checkers.draws = true        -- players may agree on a draw
 Checkers.DRAW_AFTER = 40     -- quiet moves before the game is a draw
-Checkers.RULES = 2           -- the newest rules: 1 captures mandatory, 2 captures a choice
+-- the newest rules: 1 captures mandatory, 2 captures a choice, 3 a chain may stop after any jump
+Checkers.RULES = 3
 Checkers.EMPTY, Checkers.DARK, Checkers.LIGHT, Checkers.DARK_KING, Checkers.LIGHT_KING = 0, 1, 2, 3, 4
 
 local floor = math.floor
@@ -76,21 +80,23 @@ local function directions(piece)
 end
 
 -- free: captures are a choice (rules 2); otherwise they are mandatory.
-function Checkers.Start(free)
+-- stop: a chain may stop after any jump (rules 3; only with free).
+function Checkers.Start(free, stop)
   local board = {}
   for s = 1, 32 do board[s] = (s <= 12 and 1) or (s >= 21 and 2) or 0 end
-  return { board = board, turn = 1, quiet = 0, count = 0, taken = { 0, 0 }, free = free and true or nil }
+  return { board = board, turn = 1, quiet = 0, count = 0, taken = { 0, 0 }, free = free and true or nil,
+    stop = (free and stop) and true or nil }
 end
 
 -- A position of your own (tests and puzzles): pieces = { [square] = piece }.
-function Checkers.Setup(pieces, turn, quiet, free)
+function Checkers.Setup(pieces, turn, quiet, free, stop)
   local board = {}
   for s = 1, 32 do
     local p = pieces and pieces[s]
     board[s] = (p == 1 or p == 2 or p == 3 or p == 4) and p or 0
   end
   return { board = board, turn = turn == 2 and 2 or 1, quiet = quiet or 0, count = 0, taken = { 0, 0 },
-    free = free and true or nil }
+    free = free and true or nil, stop = (free and stop) and true or nil }
 end
 
 local function copyList(t)
@@ -102,7 +108,8 @@ end
 -- Every jump sequence for the piece that started on `origin` and now stands
 -- on (row, col). Captured pieces stay on the board until the move is over (so
 -- they still block) but cannot be jumped twice. Returns true when it found a jump.
-local function jumps(board, piece, origin, row, col, path, caps, taken, out)
+-- stop (rules 3): every landing square of a chain ends a move of its own too.
+local function jumps(board, piece, origin, row, col, path, caps, taken, out, stop)
   local found = false
   local me = owner(piece)
   for _, d in ipairs(directions(piece)) do
@@ -116,8 +123,12 @@ local function jumps(board, piece, origin, row, col, path, caps, taken, out)
         path[#path + 1], caps[#caps + 1] = land, over
         local landRow = row + 2 * d[1]
         local crowned = not isKing(piece) and landRow == (me == 1 and 8 or 1)
-        -- a man that is crowned stops there; anyone else must keep jumping while it can
-        if crowned or not jumps(board, piece, origin, landRow, col + 2 * d[2], path, caps, taken, out) then
+        if stop then out[#out + 1] = { from = origin, path = copyList(path), caps = copyList(caps) } end
+        -- a man that is crowned stops there; anyone else keeps jumping while it can
+        -- (rules 1 and 2: must; rules 3: may, the shorter moves are in the list already)
+        if crowned then
+          if not stop then out[#out + 1] = { from = origin, path = copyList(path), caps = copyList(caps) } end
+        elseif not jumps(board, piece, origin, landRow, col + 2 * d[2], path, caps, taken, out, stop) and not stop then
           out[#out + 1] = { from = origin, path = copyList(path), caps = copyList(caps) }
         end
         path[#path], caps[#caps] = nil, nil
@@ -130,15 +141,17 @@ end
 
 -- All legal moves for `player`, and whether a capture must be made. Captures
 -- come first in the list. Mandatory captures (state.free is nil): only
--- captures when any capture exists.
+-- captures when any capture exists. Rules 3 (state.stop): a chain cut short
+-- after any jump is a move too.
 function Checkers.Moves(state, player)
   local board, free = state.board, state.free
+  local stop = (free and state.stop) and true or nil
   local captures, steps = {}, {}
   for s = 1, 32 do
     local piece = board[s]
     if piece ~= 0 and owner(piece) == player then
       local row, col = rowCol(s)
-      jumps(board, piece, s, row, col, {}, {}, {}, captures)
+      jumps(board, piece, s, row, col, {}, {}, {}, captures, stop)
       if free or #captures == 0 then
         for _, d in ipairs(directions(piece)) do
           local to = square(row + d[1], col + d[2])
@@ -199,7 +212,7 @@ function Checkers.Apply(state, move)
     -- a capture or a man's move starts the count again
     quiet = (#legal.caps > 0 or wasMan) and 0 or ((state.quiet or 0) + 1),
     last = { from = legal.from, path = copyList(legal.path), caps = copyList(legal.caps), by = player },
-    free = state.free,
+    free = state.free, stop = state.stop,
   }
 end
 
@@ -259,14 +272,18 @@ end
 ---------------------------------------------------------------------------
 -- The options a table carries, cleaned: { v = rules }. No v means the newest
 -- rules (my own invite or a game against the computer); an invite from an
--- older build carries none, and Games passes v = 1 for it.
+-- older build carries none, and Games passes v = 1 for it. A build that knows
+-- fewer rules clamps a higher v to its own newest, answers with that, and the
+-- inviter takes the lower of the two (Games' "XA"), so both play the same rules.
+-- A saved table keeps its v, so a game begun under rules 1 or 2 plays on by them.
 function Checkers.Options(opts)
   local v = type(opts) == "table" and tonumber(opts.v) or Checkers.RULES
   return { v = floor(clampInt(v, 1, Checkers.RULES)) }
 end
 
 function Checkers.Open(opts)
-  return Checkers.Start(Checkers.Options(opts).v >= 2)
+  local v = Checkers.Options(opts).v
+  return Checkers.Start(v >= 2, v >= 3)
 end
 
 -- One move by `seat`, given as text. Returns the new state and the text to
@@ -316,7 +333,8 @@ local function narrow(list, keep)
 end
 
 -- The move the computer plays for `seat` (or nil when it has none), in the text
--- form Step takes. A capture when there is one (the longest chain); otherwise a
+-- form Step takes. A capture when there is one (the longest chain: under rules 3
+-- it still finishes its chains, though it may stop); otherwise a
 -- move that crowns; otherwise one that cannot be captured at once; otherwise any.
 -- `random(n)` gives a whole number from 1 to n (math.random by default).
 function Checkers.Choose(state, seat, random)

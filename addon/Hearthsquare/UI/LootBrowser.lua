@@ -35,8 +35,6 @@ LootBrowser.TABS = {
   -- not loot: the place's quests and who in the guild is on them (only when a place is open)
   { key = "quests", label = "Quests" },
 }
-LootBrowser.QUEST_ICON = "Interface\\GossipFrame\\AvailableQuestIcon"
-LootBrowser.QUEST_DONE_ICON = "Interface\\GossipFrame\\ActiveQuestIcon"
 
 -- " (level 17-26)" for a dungeon or raid with known levels
 function LootBrowser.LevelText(inst)
@@ -67,7 +65,7 @@ local function linkFor(id)
   return HSQ.Items.Link(id) -- also asks the game to load the item when it has not
 end
 
--- "Head - Plate" style description of an item
+-- "Head, Plate" style description of an item
 local function kindText(id)
   local f = Atlas.Facts(id)
   local parts = {}
@@ -81,7 +79,7 @@ local function kindText(id)
     if ok then sub = got end
   end
   if type(sub) == "string" and sub ~= "" and sub ~= parts[1] then parts[#parts + 1] = sub end
-  return table.concat(parts, " - ")
+  return table.concat(parts, ", ")
 end
 
 local function bossName(b) return b.name == Atlas.OTHER and L["Other drops"] or (b.label or b.name) end
@@ -90,14 +88,14 @@ local function bossName(b) return b.name == Atlas.OTHER and L["Other drops"] or 
 local function itemCount(n) return n == 1 and L["1 item"] or HSQ.Util.Plural(n, L["1 item"], L["%d items"]) end
 LootBrowser.ItemCount = itemCount
 
--- The line under a place's name: "Dungeon (level 17-26) - 8 bosses, 21 items", or
+-- The line under a place's name: "Dungeon (level 17-26): 8 bosses, 21 items", or
 -- for a new Forever dungeon nobody here has looted in yet, where it is.
 function LootBrowser.PlaceLine(inst)
   local kind = (inst.raid and L["Raid"] or L["Dungeon"]) .. LootBrowser.LevelText(inst)
   if inst.count == 0 and inst.forever then
-    return kind .. " - " .. L["new in Forever"] .. (inst.zone and (" - " .. inst.zone) or "")
+    return kind .. ": " .. L["new in Forever"] .. (inst.zone and (", " .. inst.zone) or "")
   end
-  return kind .. " - " .. HSQ.Util.Plural(#inst.bosses, L["1 boss"], L["%d bosses"]) .. ", " .. itemCount(inst.count)
+  return kind .. ": " .. HSQ.Util.Plural(#inst.bosses, L["1 boss"], L["%d bosses"]) .. ", " .. itemCount(inst.count)
 end
 
 -- The short second line of a place in the left list: "Level 13 to 22, 4 bosses".
@@ -194,10 +192,10 @@ function LootBrowser.WhereText(d, view)
   local chance = d.chance and LootBrowser.ChanceText(d.chance) or ""
   if view == "boss" then return chance end
   if (d.n or 1) > 1 then
-    return string.format(L["%d bosses"], d.n) .. (chance ~= "" and (" - " .. string.format(L["up to %s"], chance)) or "")
+    return string.format(L["%d bosses"], d.n) .. (chance ~= "" and (", " .. string.format(L["up to %s"], chance)) or "")
   end
-  local boss = (d.boss and d.boss ~= Atlas.OTHER) and (d.bossLabel or d.boss) or ""
-  return boss .. ((boss ~= "" and chance ~= "") and " - " or "") .. chance
+  local boss = (d.boss and d.boss ~= Atlas.OTHER and d.boss ~= Atlas.UNLISTED) and (d.bossLabel or d.boss) or ""
+  return boss .. ((boss ~= "" and chance ~= "") and ", " or "") .. chance
 end
 
 -- The same in two parts for an item row: where it drops, and the drop chance
@@ -239,7 +237,8 @@ function LootBrowser.WhereParts(d, view)
   if (d.n or 1) > 1 then
     return string.format(L["%d bosses"], d.n), chance ~= "" and string.format(L["up to %s"], chance) or ""
   end
-  local boss = (d.boss and d.boss ~= Atlas.OTHER) and (d.bossLabel or d.boss) or ""
+  -- ("Other drops" and the "Listed by the game" entry name no boss: their heading says what they are)
+  local boss = (d.boss and d.boss ~= Atlas.OTHER and d.boss ~= Atlas.UNLISTED) and (d.bossLabel or d.boss) or ""
   return boss, chance
 end
 
@@ -417,17 +416,37 @@ function LootBrowser:Build()
     if kind.several ~= several then
       kind.several = several
       kind:SetShown(several)
+      if LootBrowser.FitFilters then LootBrowser:FitFilters(several) end
       search:ClearAllPoints()
       if several then search:SetPoint("LEFT", kind, "RIGHT", 14, 0) else search:SetPoint("LEFT", bar, "LEFT", 4, 0) end
     end
   end
   local hint = W.Text(search, L["Search all loot..."], "GameFontDisableSmall")
   hint:SetPoint("LEFT", 4, 0)
-  search:SetScript("OnTextChanged", function(self)
+  -- the search waits a quarter of a second after the last key; Enter and an empty box search at once
+  local searchToken = 0
+  local function searchNow(self)
+    searchToken = searchToken + 1
     -- spaces around the words are not part of the search
     state.text = (self:GetText() or ""):match("^%s*(.-)%s*$") or ""
-    hint:SetShown((self:GetText() or "") == "" and not self:HasFocus())
     LootBrowser:Refresh()
+  end
+  search:SetScript("OnTextChanged", function(self)
+    hint:SetShown((self:GetText() or "") == "" and not self:HasFocus())
+    local typed = (self:GetText() or ""):match("^%s*(.-)%s*$") or ""
+    if typed == "" or not (C_Timer and C_Timer.After) then
+      searchNow(self)
+      return
+    end
+    searchToken = searchToken + 1
+    local mine = searchToken
+    C_Timer.After(0.25, function()
+      if mine == searchToken then searchNow(self) end
+    end)
+  end)
+  search:SetScript("OnEnterPressed", function(self)
+    searchNow(self)
+    self:ClearFocus()
   end)
   search:SetScript("OnEditFocusGained", function() hint:Hide() end)
   search:SetScript("OnEditFocusLost", function(self) hint:SetShown((self:GetText() or "") == "") end)
@@ -439,6 +458,12 @@ function LootBrowser:Build()
   armor:SetPoint("LEFT", slot, "RIGHT", 6, 0)
   local quality = W.Dropdown(bar, 140, Atlas.QUALITY, function(v) state.quality = v; LootBrowser:Refresh() end)
   quality:SetPoint("LEFT", armor, "RIGHT", 6, 0)
+  -- With the "Show" box left away there is room: these two show their longest choice whole
+  -- ("All armor types", "Uncommon or better") instead of cutting it.
+  function LootBrowser:FitFilters(several)
+    armor:SetWidth(several and 125 or 150)
+    quality:SetWidth(several and 140 or 160)
+  end
   local here = W.Button(bar, L["Where I am"], 100, function()
     local cur = Atlas:Current()
     if cur and Atlas:Instance(cur) then LootBrowser:Select(cur) else HSQ:Print(L["You're not in a dungeon or raid the Loot Atlas knows yet."]) end
@@ -626,11 +651,31 @@ function LootBrowser:Build()
       if d.list then state.list = d.list else state.boss = d.boss end
       LootBrowser:Refresh()
     end)
+    -- a row with a tip (the "Listed by the game" entry) explains itself on hover
+    r:SetScript("OnEnter", function(self)
+      local d = self.data
+      if not (d and d.tip and GameTooltip) then return end
+      GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+      GameTooltip:AddLine(d.label, 1, 0.82, 0)
+      GameTooltip:AddLine(d.tip, 1, 1, 1, true)
+      GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   end, function(r, b)
     r.name:SetText(b.label)
     local none = b.boss ~= nil and b.n == 0
     r.name:ClearAllPoints()
-    if none then
+    if b.note then
+      -- the "Listed by the game" entry: its name over a line saying the boss is not known, its count
+      r.name:SetPoint("TOPLEFT", r, "TOPLEFT", 30, -3)
+      r.name:SetPoint("RIGHT", r, "RIGHT", -44, 0)
+      W.SetWrap(r.name, nil)
+      W.FitText(r.name, MID_W - 78, 9)
+      r.name:SetTextColor(1, 1, 1)
+      r.count:SetText(b.n)
+      r.note:SetText(b.note)
+      r.note:Show()
+    elseif none then
       r.name:SetPoint("TOPLEFT", r, "TOPLEFT", 30, -3)
       r.name:SetPoint("RIGHT", r, "RIGHT", -6, 0)
       W.SetWrap(r.name, nil)
@@ -658,7 +703,7 @@ function LootBrowser:Build()
     else
       r.skull:SetTexture(b.icon or "Interface\\TargetingFrame\\UI-TargetingFrame-Skull")
       r.skull:SetTexCoord(0, 1, 0, 1)
-      r.skull:SetShown(b.boss ~= nil and b.boss ~= Atlas.OTHER and b.boss ~= Atlas.DROPS)
+      r.skull:SetShown(b.boss ~= nil and b.boss ~= Atlas.OTHER and b.boss ~= Atlas.DROPS and b.boss ~= Atlas.UNLISTED)
       r.sel:SetShown(b.boss == state.boss)
     end
   end)
@@ -737,6 +782,8 @@ function LootBrowser:Build()
   tabBar:SetPoint("TOPLEFT", itemsTitle, "BOTTOMLEFT", 0, -6)
   tabBar:SetPoint("RIGHT", right, "RIGHT", -10, 0)
   self.tabBar, self.tabButtons = tabBar, {}
+  -- (the row's width is known only once the window is laid out, and it changes with the window)
+  tabBar:SetScript("OnSizeChanged", function() LootBrowser:PlaceTabs() end)
   for i, t in ipairs(LootBrowser.TABS) do
     local b = W.Button(tabBar, L[t.label], 90, function() LootBrowser:SelectTab(t.key) end, "stone")
     b.key, b.label = t.key, t.label
@@ -761,6 +808,14 @@ function LootBrowser:Build()
     r.crest = r:CreateTexture(nil, "OVERLAY")
     r.crest:SetSize(26, 26)
     r.crest:Hide()
+    -- a quest row: the game's quest mark before its words (no picture frame), its chain step after them
+    r.mark = r:CreateTexture(nil, "ARTWORK", nil, 2)
+    r.mark:SetSize(24, 24)
+    r.mark:SetPoint("CENTER", r, "LEFT", 20, 0)
+    r.mark:Hide()
+    r.step = W.Text(r, "", "GameFontDisableSmall", "RIGHT")
+    r.step:SetWordWrap(false)
+    r.step:Hide()
     r.name = W.Text(r, "", "GameFontNormal")
     r.name:SetPoint("TOPLEFT", r.iconBorder, "TOPRIGHT", 8, -3)
     r.name:SetPoint("RIGHT", r, "RIGHT", -(RIGHT_TEXT_W + CHANCE_W + 14), 0)
@@ -821,7 +876,10 @@ function LootBrowser:Build()
     r:SetScript("OnLeave", function() GameTooltip:Hide() end)
   end, function(r, d)
     local isHead = d.header ~= nil
-    LootBrowser.AnchorRow(r, d.quest ~= nil)
+    if not d.quest then
+      LootBrowser.AnchorRow(r, false)
+      r.mark:Hide(); r.step:Hide()
+    end
     for _, part in ipairs({ r.iconBorder, r.icon, r.name, r.kind, r.where, r.chance, r.tag }) do part:SetShown(not isHead) end
     for _, part in ipairs({ r.head, r.headCount, r.rule }) do part:SetShown(isHead) end
     r:EnableMouse(not isHead)
@@ -831,31 +889,15 @@ function LootBrowser:Build()
       -- a side's heading on the Quests tab: its crest before the words
       local crest = d.side and HSQ.QuestBook.CREST[d.side]
       r.crest:ClearAllPoints()
-      if crest then r.crest:SetAtlas(crest); r.crest:SetPoint("BOTTOMLEFT", 8, 6); r.crest:Show() else r.crest:Hide() end
+      if crest then r.crest:SetAtlas(crest); r.crest:SetSize(26, 26); r.crest:SetPoint("BOTTOMLEFT", 8, 6); r.crest:Show() else r.crest:Hide() end
       r.head:SetPoint("BOTTOMLEFT", crest and 40 or 10, 9)
       r.check:Hide()
       r.sel:Hide()
       return
     end
     if d.quest then
-      -- a quest of this place: its name, its level, then my progress or who in the guild is on it
-      local q = d.quest
-      local mine = q.mine
-      r.icon:SetTexture((mine and mine.complete) and LootBrowser.QUEST_DONE_ICON or LootBrowser.QUEST_ICON)
-      r.iconBorder:SetVertexColor(HSQ.Skin:Role("trimLine"))
-      r.name:SetText(q.title)
-      local hr, hg, hb = HSQ.Theme:Color("heading")
-      if HSQ.Skin then hr, hg, hb = HSQ.Skin:Color(r, "heading") end
-      r.name:SetTextColor(hr, hg, hb)
-      r.kind:SetText(LootBrowser.QuestLine(q))
-      local crest = q.side and HSQ.QuestBook.CREST[q.side]
-      r.crest:ClearAllPoints()
-      if crest then r.crest:SetAtlas(crest); r.crest:SetPoint("RIGHT", -8, 0); r.crest:Show() else r.crest:Hide() end
-      r.where:SetText("")
-      r.chance:SetText("")
-      r.tag:SetText("")
-      r.check:Hide()
-      r.sel:SetShown(LootBrowser.questSel == q.id)
+      -- a quest of this place: its mark, its name, its level, then how it stands for me or who is on it
+      LootBrowser.FillQuestRow(r, d)
       return
     end
     r.crest:Hide()
@@ -983,6 +1025,7 @@ function LootBrowser.TagText(d, view)
   end
   if d.confirmed then return "|cff40ff40" .. L["confirmed on Forever"] .. "|r" end
   if d.source == "client" then return L["listed by the game"] end
+  if d.source == "sighted" then return L["seen by Hearthsquare players"] end
   if d.source == "mine" then return L["seen by you"] end
   if d.source == "guild" then return L["seen by the guild"] end
   return ""
@@ -1012,6 +1055,8 @@ function LootBrowser.ShowTooltip(owner, d)
     local q = d.quest
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:SetText(q.title, 1, 0.82, 0)
+    local standing = LootBrowser.QuestStanding(q, d.state or "open", d.why, d.left)
+    if standing then GameTooltip:AddLine(standing, 1, 1, 1, true) end
     if #q.who == 0 then GameTooltip:AddLine(L["Nobody in the guild is on it right now"], 0.7, 0.7, 0.7, true) end
     for i, w in ipairs(q.who) do
       if i > 12 then GameTooltip:AddLine(string.format(L["and %d more"], #q.who - 12), 0.6, 0.6, 0.6) break end
@@ -1057,7 +1102,9 @@ function LootBrowser:Select(instName, zone)
     if self.kindBox and self.kindBox.SetValue then self.kindBox:SetValue("all") end
   end
   self.selected = nil
-  if self.state.text ~= "" and self.searchBox then
+  -- (words typed a moment ago that the search still waits on count too)
+  local typed = self.searchBox and self.searchBox.GetText and self.searchBox:GetText()
+  if (self.state.text ~= "" or (type(typed) == "string" and typed ~= "")) and self.searchBox then
     -- choosing a place leaves a search (clearing the box refreshes the window)
     self.state.text = ""
     self.searchBox:SetText("")
@@ -1083,24 +1130,59 @@ end
 
 -- Tab labels with their counts; the chosen one is lit.
 function LootBrowser:ShowTabs(counts, hidden)
-  local x = 0
   self.tabBar:SetShown(not hidden)
   local skinned = HSQ.Skin and HSQ.Skin:Enabled()
   for _, b in ipairs(self.tabButtons) do
     local n = counts and counts[b.key]
     local text = L[b.label] .. (n and (" (" .. n .. ")") or "")
+    -- (measured free: a tab that was narrowed before must not measure its cut words)
+    local fs = b.GetFontString and b:GetFontString()
+    if fs and fs.SetWidth then fs:SetWidth(0) end
     b:SetText(text)
-    local w = fitWidth(b, text, 70, 24)
-    b:ClearAllPoints()
-    b:SetPoint("LEFT", self.tabBar, "LEFT", x, 0)
+    b.tabWide = fitWidth(b, text, 70, 24)
     -- the Quests tab belongs to a place: gone in searches, the whole-game list and my lists
-    local offered = not hidden and (b.key ~= "quests" or self.questsOffered == true)
-    b:SetShown(offered)
-    if offered then x = x + w + 4 end
+    b.tabOffered = not hidden and (b.key ~= "quests" or self.questsOffered == true)
+    b:SetShown(b.tabOffered)
     if skinned then b:SetStyle(b.key == self.state.tab and "gold" or "stone")
     elseif b.key == self.state.tab then b:LockHighlight() else b:UnlockHighlight() end
   end
   self.tabCounts = counts
+  self:PlaceTabs()
+end
+
+-- The tabs in a row. Five of them with their counts ("Everything (68)", "Quests (14)")
+-- can need more room than the panel has: then every tab gives up the same share, so the
+-- last one never runs over the window's frame.
+function LootBrowser.TabWidths(wide, room, gap)
+  local total, out = 0, {}
+  for _, w in ipairs(wide) do total = total + w end
+  local space = (type(room) == "number" and room > 100) and (room - gap * math.max(0, #wide - 1)) or nil
+  local scale = (space and total > space and total > 0) and (space / total) or 1
+  for i, w in ipairs(wide) do out[i] = (scale < 1) and math.max(40, math.floor(w * scale)) or w end
+  return out, scale < 1
+end
+
+function LootBrowser:PlaceTabs()
+  if not self.tabBar or not self.tabButtons then return end
+  local shown, wide = {}, {}
+  for _, b in ipairs(self.tabButtons) do
+    if b.tabOffered and b.tabWide then shown[#shown + 1] = b; wide[#wide + 1] = b.tabWide end
+  end
+  local widths, tight = LootBrowser.TabWidths(wide, self.tabBar:GetWidth(), 4)
+  local x = 0
+  for i, b in ipairs(shown) do
+    local w = widths[i]
+    b:SetWidth(w)
+    b:ClearAllPoints()
+    b:SetPoint("LEFT", self.tabBar, "LEFT", x, 0)
+    x = x + w + 4
+    -- a narrowed tab cuts its words at its own edge
+    local fs = b.GetFontString and b:GetFontString()
+    if fs and fs.SetWidth and fs.SetWordWrap then
+      fs:SetWordWrap(false)
+      fs:SetWidth(tight and math.max(10, w - 8) or 0)
+    end
+  end
 end
 
 -- The buttons along the bottom, right to left, for the view that is showing.
@@ -1230,6 +1312,11 @@ function LootBrowser:Refresh()
     for _, b in ipairs(inst.bosses) do
       rows[#rows + 1] = { boss = b.name, label = bossName(b), n = Atlas:Count(inst.name, b.name, filters) }
     end
+    -- last: the items the game lists here under no boss it has (Atlas.UNLISTED)
+    if inst.unlisted then
+      rows[#rows + 1] = { boss = Atlas.UNLISTED, label = bossName(inst.unlisted), n = Atlas:Count(inst.name, Atlas.UNLISTED, filters),
+        note = L["Boss not known yet"], tip = L["The game's item data lists these items here. Which boss drops each is not known yet."] }
+    end
     self.bosses:SetData(rows, true)
   else
     self:ShowPlaceArt(nil)
@@ -1283,36 +1370,137 @@ end
 ---------------------------------------------------------------------------
 -- the Quests tab
 ---------------------------------------------------------------------------
--- An item row and a quest row place their words differently (a quest row has no drop columns).
-function LootBrowser.AnchorRow(r, quest)
-  if r.questLook == quest then return end
-  r.questLook = quest
-  local inset = quest and 40 or (RIGHT_TEXT_W + CHANCE_W + 14)
-  r.name:SetPoint("RIGHT", r, "RIGHT", -inset, 0)
-  r.kind:SetPoint("RIGHT", r, "RIGHT", -inset, 0)
+local QUEST_TEXT_X = 40        -- where a quest row's words start (its mark sits before them)
+local CHAIN_FOLD = 8           -- a chain with more quests before it than this shows only the last ones at first
+local CHAIN_TAIL = 5           -- how many of them it shows then
+local LABEL_W = 82             -- the "Starts at" column of the quest page
+
+-- Put a list mark (QuestBook.MARK: open, ready, on, locked, done) on a texture.
+function LootBrowser.SetMark(tex, state)
+  local m = HSQ.QuestBook.MARK[state] or HSQ.QuestBook.MARK.open
+  if m.atlas then
+    tex:SetAtlas(m.atlas)
+  else
+    tex:SetTexture(m.file)
+    tex:SetTexCoord(0, 1, 0, 1)
+  end
+  if tex.SetDesaturated then tex:SetDesaturated(m.grey == true) end
 end
 
--- The second line of a quest row: "Level 17, from 14", then my progress or who in the guild is on it.
-function LootBrowser.QuestLine(q)
+-- An item row and a quest row place their words differently: a quest row has no picture frame and
+-- no drop columns; its mark sits before the words, its chain step and its crest after them.
+function LootBrowser.AnchorRow(r, quest, inset)
+  local look = quest and ("q" .. (inset or 0)) or "i"
+  if r.rowLook == look then return end
+  r.rowLook = look
+  r.name:ClearAllPoints(); r.kind:ClearAllPoints()
+  if quest then
+    r.name:SetPoint("TOPLEFT", r, "TOPLEFT", QUEST_TEXT_X, -6)
+    r.kind:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", QUEST_TEXT_X, 6)
+  else
+    inset = RIGHT_TEXT_W + CHANCE_W + 14
+    r.name:SetPoint("TOPLEFT", r.iconBorder, "TOPRIGHT", 8, -3)
+    r.kind:SetPoint("BOTTOMLEFT", r.iconBorder, "BOTTOMRIGHT", 8, 3)
+  end
+  r.name:SetPoint("RIGHT", r, "RIGHT", -(inset or 8), 0)
+  r.kind:SetPoint("RIGHT", r, "RIGHT", -(inset or 8), 0)
+end
+
+-- Fill a list row with a quest: its mark, its name, its second line, its chain step and its side's crest.
+function LootBrowser.FillQuestRow(r, d)
+  local q = d.quest
+  r.iconBorder:Hide(); r.icon:Hide()
+  LootBrowser.SetMark(r.mark, d.state)
+  r.mark:Show()
+  r.name:SetText(q.title)
+  local role = d.state == "done" and "muted" or "heading"
+  local hr, hg, hb = HSQ.Theme:Color(role)
+  if HSQ.Skin then hr, hg, hb = HSQ.Skin:Color(r, role) end
+  r.name:SetTextColor(hr, hg, hb)
+  r.kind:SetText(LootBrowser.QuestLine(q, d.state, d.left))
+  local crest = q.side and HSQ.QuestBook.CREST[q.side]
+  local inset = 8
+  r.crest:ClearAllPoints()
+  if crest then
+    r.crest:SetAtlas(crest)
+    r.crest:SetSize(22, 22)
+    r.crest:SetPoint("RIGHT", -8, 0)
+    r.crest:Show()
+    inset = 36
+  else
+    r.crest:Hide()
+  end
+  local step = (d.total or 1) > 1 and string.format(L["Step %d of %d"], d.step or 1, d.total) or ""
+  r.step:SetText(step)
+  r.step:ClearAllPoints()
+  r.step:SetPoint("RIGHT", r, "RIGHT", -inset, 0)
+  r.step:SetShown(step ~= "")
+  if step ~= "" then
+    local sw = r.step:GetStringWidth()
+    inset = inset + ((type(sw) == "number" and sw > 0) and math.ceil(sw) or HSQ.Util.Chars(step) * 6) + 8
+  end
+  LootBrowser.AnchorRow(r, true, inset)
+  r.where:SetText("")
+  r.chance:SetText("")
+  r.tag:SetText("")
+  r.check:Hide()
+  r.sel:SetShown(LootBrowser.questSel == q.id)
+end
+
+-- The rewards a quest always gives, without those that are among its choices. (The
+-- data has an item in both lists for a few quests; the game offers it once, as a choice.)
+function LootBrowser.FixedRewards(choices, fixed)
+  local out = {}
+  if type(fixed) ~= "table" then return out end
+  local offered = {}
+  if type(choices) == "table" then
+    for _, id in ipairs(choices) do offered[id] = true end
+  end
+  for _, id in ipairs(fixed) do
+    if not offered[id] then out[#out + 1] = id end
+  end
+  return out
+end
+
+-- The second line of a quest row: "Level 17, from 14", its class, then how it stands for me
+-- (my progress, done, the quests still to do first) or who in the guild is on it.
+function LootBrowser.QuestLine(q, state, left)
   local QB = HSQ.QuestBook
   local parts = {}
   local lv = q.ref and QB.LevelText(q.ref) or (q.level and string.format(L["Level %d"], q.level)) or ""
   if lv ~= "" then parts[#parts + 1] = lv end
+  local cls = q.ref and QB.ClassText(q.ref)
+  if cls then parts[#parts + 1] = cls end
   local mine = q.mine
   if mine and mine.complete then parts[#parts + 1] = L["Ready to hand in"]
   elseif mine and (mine.total or 0) > 0 then parts[#parts + 1] = string.format(L["You: %d of %d"], mine.done or 0, mine.total)
   elseif mine then parts[#parts + 1] = L["You are on it"]
-  elseif #q.who > 0 then parts[#parts + 1] = HSQ.Quests.WhoText(q, 2) end
+  else
+    if state == "done" then parts[#parts + 1] = L["Done"]
+    elseif (left or 0) > 0 then parts[#parts + 1] = HSQ.Util.Plural(left, L["1 quest first"], L["%d quests first"]) end
+    if #q.who > 0 then parts[#parts + 1] = HSQ.Quests.WhoText(q, 2) end
+  end
   return table.concat(parts, ", ")
 end
 
 -- The rows of the Quests tab: my side first (quests for both sides with it), then the other side,
 -- each under a heading with its crest. The first heading says how many guildmates are on them.
+-- A row knows how its quest stands for me (state, why), its chain step and the quests still to do
+-- first; the quests I have done sink to the bottom of their side.
 function LootBrowser.QuestRows(quests, mySide, carriers, online)
   local QB = HSQ.QuestBook
   local own, other = {}, {}
   for _, q in ipairs(quests) do
-    if q.side and mySide and q.side ~= mySide then other[#other + 1] = q else own[#own + 1] = q end
+    local row = { quest = q, id = -q.id, state = "open", step = 1, total = 1, left = 0 }
+    if q.ref then
+      row.state, row.why = QB:State(q.id, q.mine)
+      row.step, row.total = QB:StepOf(q.id)
+      if row.why == "chain" then row.left = (QB:Left(q.id)) end
+    elseif q.mine then
+      row.state = q.mine.complete and "ready" or "on"
+    end
+    local list = (q.side and mySide and q.side ~= mySide) and other or own
+    list[#list + 1] = row
   end
   local rows = {}
   local summary = (carriers or 0) > 0 and string.format(L["%d on them, %d online"], carriers, online or 0) or nil
@@ -1321,7 +1509,8 @@ function LootBrowser.QuestRows(quests, mySide, carriers, online)
     rows[#rows + 1] = { header = title, side = side, count = #list,
       countText = summary or HSQ.Util.Plural(#list, L["1 quest"], L["%d quests"]) }
     summary = nil
-    for _, q in ipairs(list) do rows[#rows + 1] = { quest = q, id = -q.id } end
+    for _, r in ipairs(list) do if r.state ~= "done" then rows[#rows + 1] = r end end
+    for _, r in ipairs(list) do if r.state == "done" then rows[#rows + 1] = r end end
   end
   if mySide then
     local theirs = mySide == "A" and "H" or "A"
@@ -1348,8 +1537,9 @@ function LootBrowser:QuestLayout(on)
   self.questPane:SetShown(on)
 end
 
--- The page of the chosen quest: crest, name, level, objective, who starts it and where,
--- where it is handed in, the rewards, what else it gives, and who in the guild is on it.
+-- The page of the chosen quest: its name and how it stands for me, the objective with what to
+-- bring or kill, how to get it (who starts it, what it asks of me, where it is handed in), the
+-- chain of quests before and after it, the story, the rewards, and who in the guild is on it.
 function LootBrowser:BuildQuestPane(right, headingColor)
   local pane = CreateFrame("Frame", nil, right)
   pane:SetPoint("TOPLEFT", self.items, "TOPRIGHT", 14, 0)
@@ -1367,7 +1557,7 @@ function LootBrowser:BuildQuestPane(right, headingColor)
   sf:SetPoint("BOTTOMRIGHT", -16, 2)
   local c = sf.child
   pane.scroll, pane.child, pane.headingColor = sf, c, headingColor
-  pane.crests = { c:CreateTexture(nil, "ARTWORK"), c:CreateTexture(nil, "ARTWORK") }
+  pane.crest = c:CreateTexture(nil, "ARTWORK")
   pane.title = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
   pane.title:SetFont(HSQ.Skin:TitleFont(), HSQ.Skin:Size(17), "")
   pane.title:SetTextColor(hr, hg, hb)
@@ -1375,22 +1565,215 @@ function LootBrowser:BuildQuestPane(right, headingColor)
   pane.title:SetWordWrap(true)
   pane.sub = W.Text(c, "", "GameFontHighlightSmall")
   pane.sub:SetJustifyH("LEFT")
-  pane.parts, pane.rewards = {}, {}
+  pane.sub:SetWordWrap(true)
+  pane.pool, pane.rewards = {}, {}
+  -- the page is laid out for its width: again when the window is sized
+  if sf.HookScript then sf:HookScript("OnSizeChanged", function()
+    if pane.row and pane:IsShown() and pane.laidFor ~= sf:GetWidth() then LootBrowser:ShowQuest(pane.row) end
+  end) end
   self.questPane = pane
 end
 
--- A heading and its words on the quest page (made once, reused).
-local function questPart(pane, i)
-  local p = pane.parts[i]
-  if p then return p end
-  local c = pane.child
-  p = { label = c:CreateFontString(nil, "OVERLAY", "GameFontNormal"), value = W.Text(c, "", "GameFontHighlightSmall") }
-  p.label:SetFont(HSQ.Skin:TitleFont(), HSQ.Skin:Size(13), "")
-  p.label:SetTextColor(pane.headingColor())
-  p.label:SetJustifyH("LEFT")
-  p.value:SetJustifyH("LEFT")
-  p.value:SetWordWrap(true)
-  pane.parts[i] = p
+-- The pieces of the quest page, made once and reused: every maker returns something that can be
+-- placed, shown and hidden.
+local MAKE = {}
+
+-- a heading with a rule under it and a small note at its right ("Quest chain" ... "7 steps")
+function MAKE.head(pane)
+  local f = CreateFrame("Frame", nil, pane.child)
+  f:SetHeight(18)
+  f.label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  f.label:SetFont(HSQ.Skin:TitleFont(), HSQ.Skin:Size(13), "")
+  f.label:SetTextColor(pane.headingColor())
+  f.label:SetPoint("BOTTOMLEFT", 0, 4)
+  f.label:SetJustifyH("LEFT")
+  f.note = W.Text(f, "", "GameFontDisableSmall", "RIGHT")
+  f.note:SetPoint("BOTTOMRIGHT", 0, 4)
+  local hr, hg, hb = pane.headingColor()
+  f.rule = f:CreateTexture(nil, "ARTWORK")
+  f.rule:SetHeight(1)
+  f.rule:SetPoint("BOTTOMLEFT", 0, 0)
+  f.rule:SetPoint("BOTTOMRIGHT", 0, 0)
+  f.rule:SetColorTexture(hr, hg, hb, 0.35)
+  HSQ.Util.Crisp(f.rule)
+  return f
+end
+
+-- words that wrap
+function MAKE.text(pane)
+  local t = W.Text(pane.child, "", "GameFontHighlightSmall")
+  t:SetWordWrap(true)
+  return t
+end
+
+-- quieter words that wrap ("Drops from ...", a label)
+function MAKE.quiet(pane)
+  local t = W.Text(pane.child, "", "GameFontDisableSmall")
+  t:SetWordWrap(true)
+  return t
+end
+
+-- a line with a tick or a cross before it (something the quest asks of me)
+function MAKE.check(pane)
+  local f = CreateFrame("Frame", nil, pane.child)
+  f.mark = f:CreateTexture(nil, "ARTWORK")
+  f.mark:SetSize(14, 14)
+  f.mark:SetPoint("TOPLEFT", 0, 0)
+  f.text = W.Text(f, "", "GameFontHighlightSmall")
+  f.text:SetPoint("TOPLEFT", 18, -1)
+  f.text:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+  f.text:SetWordWrap(true)
+  return f
+end
+
+-- how the quest stands for me, as a small tag with a colored edge
+function MAKE.chip(pane)
+  local f = CreateFrame("Frame", nil, pane.child)
+  f:SetHeight(18)
+  f.bg = f:CreateTexture(nil, "BACKGROUND")
+  f.bg:SetAllPoints()
+  f.bg:SetColorTexture(HSQ.Skin:Role("wash"))
+  f.bar = f:CreateTexture(nil, "ARTWORK")
+  f.bar:SetWidth(3)
+  f.bar:SetPoint("TOPLEFT", 0, 0)
+  f.bar:SetPoint("BOTTOMLEFT", 0, 0)
+  f.text = W.Text(f, "", "GameFontHighlightSmall")
+  f.text:SetPoint("LEFT", 9, 0)
+  f.text:SetWordWrap(false)
+  return f
+end
+
+-- something to bring: its picture, its name, how many, and who drops it; hover for the item
+function MAKE.item(pane)
+  local b = CreateFrame("Button", nil, pane.child)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("highlight", 0.10))
+  b.border = b:CreateTexture(nil, "ARTWORK", nil, 1)
+  b.border:SetSize(22, 22)
+  b.border:SetPoint("TOPLEFT", 0, -1)
+  b.border:SetColorTexture(1, 1, 1, 1)
+  b.icon = b:CreateTexture(nil, "ARTWORK", nil, 2)
+  b.icon:SetPoint("TOPLEFT", b.border, "TOPLEFT", 1, -1)
+  b.icon:SetPoint("BOTTOMRIGHT", b.border, "BOTTOMRIGHT", -1, 1)
+  b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  b.count = W.Text(b, "", "GameFontHighlightSmall", "RIGHT")
+  b.count:SetPoint("TOPRIGHT", -2, -5)
+  b.count:SetWordWrap(false)
+  b.name = W.Text(b, "", "GameFontHighlightSmall")
+  b.name:SetPoint("TOPLEFT", 30, -5)
+  b.name:SetPoint("RIGHT", b.count, "LEFT", -6, 0)
+  b.name:SetWordWrap(false)
+  b.from = W.Text(b, "", "GameFontDisableSmall")
+  b.from:SetPoint("TOPLEFT", 30, -20)
+  b.from:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+  b.from:SetWordWrap(false)
+  b:SetScript("OnEnter", function(self)
+    if not self.id then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if not (GameTooltip.SetItemByID and pcall(GameTooltip.SetItemByID, GameTooltip, self.id)) then
+      pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.id)
+    end
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:SetScript("OnClick", function(self)
+    local link = self.id and linkFor(self.id)
+    if link and IsModifiedClick and IsModifiedClick("CHATLINK") then HSQ.Util.InsertLink(link) end
+  end)
+  return b
+end
+
+-- one quest of the chain: its number (a tick once I have done it), its name, where it starts,
+-- and a thin line down to the next one. A step that is a quest of this place opens it.
+function MAKE.step(pane)
+  local b = CreateFrame("Button", nil, pane.child)
+  b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+  b.hl:SetAllPoints(); b.hl:SetColorTexture(HSQ.Skin:Role("highlight", 0.10))
+  b.here = b:CreateTexture(nil, "BACKGROUND")
+  b.here:SetAllPoints(); b.here:SetColorTexture(HSQ.Skin:Role("wash"))
+  b.line = b:CreateTexture(nil, "ARTWORK")
+  b.line:SetWidth(1)
+  b.line:SetPoint("TOP", b, "TOPLEFT", 10, -18)
+  b.line:SetPoint("BOTTOM", b, "BOTTOMLEFT", 10, -2)
+  b.line:SetColorTexture(HSQ.Skin:Role("goldLine"))
+  HSQ.Util.Crisp(b.line)
+  b.num = W.Text(b, "", "GameFontHighlightSmall", "CENTER")
+  b.num:SetPoint("TOPLEFT", 0, -3)
+  b.num:SetWidth(20)
+  b.tick = b:CreateTexture(nil, "ARTWORK")
+  b.tick:SetSize(14, 14)
+  b.tick:SetPoint("TOPLEFT", 3, -2)
+  b.tick:SetTexture(HSQ.QuestBook.TICK)
+  b.name = W.Text(b, "", "GameFontHighlightSmall")
+  b.name:SetPoint("TOPLEFT", 26, -3)
+  b.name:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+  b.name:SetWordWrap(false)
+  b.where = W.Text(b, "", "GameFontDisableSmall")
+  b.where:SetPoint("TOPLEFT", 26, -17)
+  b.where:SetPoint("RIGHT", b, "RIGHT", -2, 0)
+  b.where:SetWordWrap(false)
+  b:SetScript("OnClick", function(self)
+    if self.open then LootBrowser.questSel = self.open; LootBrowser:RefreshItems(true) end
+  end)
+  return b
+end
+
+-- a line to click ("Show the 20 earlier quests")
+function MAKE.link(pane)
+  local b = CreateFrame("Button", nil, pane.child)
+  b:SetHeight(18)
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("highlight", 0.10))
+  b.text = W.Text(b, "", "GameFontNormalSmall")
+  b.text:SetPoint("LEFT", 26, 0)
+  b:SetScript("OnClick", function(self) if self.run then self.run() end end)
+  return b
+end
+
+-- the giver's words, set apart: a wash behind them and a gold edge at their left
+function MAKE.box(pane)
+  local f = CreateFrame("Frame", nil, pane.child)
+  f.bg = f:CreateTexture(nil, "BACKGROUND")
+  f.bg:SetAllPoints()
+  f.bg:SetColorTexture(HSQ.Skin:Role("wash"))
+  f.bar = f:CreateTexture(nil, "ARTWORK")
+  f.bar:SetWidth(2)
+  f.bar:SetPoint("TOPLEFT", 0, 0)
+  f.bar:SetPoint("BOTTOMLEFT", 0, 0)
+  f.bar:SetColorTexture(HSQ.Skin:Role("goldLine"))
+  f.text = W.Text(f, "", "GameFontHighlightSmall")
+  f.text:SetPoint("TOPLEFT", 10, -6)
+  f.text:SetWordWrap(true)
+  return f
+end
+
+-- a small tile for something the quest gives beside items: a number over what it is
+function MAKE.tile(pane)
+  local f = CreateFrame("Frame", nil, pane.child)
+  f:SetHeight(38)
+  f.bg = f:CreateTexture(nil, "BACKGROUND")
+  f.bg:SetAllPoints()
+  f.bg:SetColorTexture(HSQ.Skin:Role("wash"))
+  f.value = W.Text(f, "", "GameFontNormal", "CENTER")
+  f.value:SetPoint("TOPLEFT", 3, -5)
+  f.value:SetPoint("TOPRIGHT", -3, -5)
+  f.value:SetWordWrap(false)
+  f.label = W.Text(f, "", "GameFontDisableSmall", "CENTER")
+  f.label:SetPoint("BOTTOMLEFT", 3, 5)
+  f.label:SetPoint("BOTTOMRIGHT", -3, 5)
+  f.label:SetWordWrap(false)
+  return f
+end
+
+-- The next free piece of a kind on the page.
+local function piece(pane, kind)
+  local pool = pane.pool[kind]
+  if not pool then pool = { n = 0 }; pane.pool[kind] = pool end
+  pool.n = pool.n + 1
+  local p = pool[pool.n]
+  if not p then p = MAKE[kind](pane); pool[pool.n] = p end
+  p:ClearAllPoints()
+  p:Show()
   return p
 end
 
@@ -1432,98 +1815,299 @@ local function rewardButton(pane, i)
   return b
 end
 
+-- How the chosen quest stands for me, in a few words, and whether that is good news:
+-- text, true (good) / false (in the way) / nil (neither).
+function LootBrowser.QuestStanding(row, state, why, left)
+  local e = row.ref or {}
+  local mine = row.mine
+  if state == "ready" then return L["Ready to hand in"], true end
+  if state == "on" then
+    if mine and (mine.total or 0) > 0 then return string.format(L["You: %d of %d"], mine.done or 0, mine.total), nil end
+    return L["You are on it"], nil
+  end
+  if state == "done" then return L["Done"], true end
+  if state == "locked" then
+    if why == "level" and e.m then return string.format(L["From level %d"], e.m), false end
+    if why == "chain" then return HSQ.Util.Plural(left or 1, L["1 quest to do first"], L["%d quests to do first"]), false end
+    return L["Not for this character"], false
+  end
+  if row.ref then return L["You can take it"], true end
+  return nil
+end
+
+-- "0/12" from the game's own objective lines while I carry the quest: the line that names this thing.
+local function progressOf(lines, name)
+  if type(name) ~= "string" or name == "" then return nil end
+  for _, o in ipairs(lines) do
+    if o.total and o.total > 0 and o.text:find(name, 1, true) then return string.format("%d/%d", o.done or 0, o.total) end
+  end
+  return nil
+end
+
 -- Show one quest (a row of HSQ.Quests:ForPlace) on the page, or nothing.
 function LootBrowser:ShowQuest(row)
   local pane = self.questPane
   if not pane then return end
   pane:SetShown(row ~= nil)
+  if pane.row and row and pane.row.id ~= row.id then pane.unfolded = nil end
   pane.row, pane.shown = row, {}
+  for _, pool in pairs(pane.pool) do
+    for i = 1, #pool do pool[i]:Hide() end
+    pool.n = 0
+  end
   if not row then return end
   local QB = HSQ.QuestBook
   local e = row.ref or {}
   local c = pane.child
   local sw = pane.scroll:GetWidth()
+  pane.laidFor = sw
   local w = math.max(160, type(sw) == "number" and sw or 300)
   c:SetWidth(w)
-  -- the crest of its side at the top right; both crests when either side can take it
-  local sides = row.side and { row.side } or (row.ref and { "A", "H" } or {})
-  local size = #sides == 1 and 58 or 42
+  local shown = pane.shown
+  local function height(fs, least)
+    local h = fs:GetStringHeight()
+    return (type(h) == "number" and h > 0) and math.ceil(h) or (least or 12)
+  end
+
+  -- the top: its side's crest (a one-sided quest only), its name, its facts in one line, how it stands for me
   local crestW = 0
-  for i, t in ipairs(pane.crests) do
-    local sd = sides[i]
-    t:ClearAllPoints()
-    if sd then
-      t:SetAtlas(QB.CREST[sd])
-      t:SetSize(size, size)
-      t:SetPoint("TOPRIGHT", c, "TOPRIGHT", -crestW, 0)
-      t:Show()
-      crestW = crestW + size
-    else
-      t:Hide()
-    end
+  if row.side and QB.CREST[row.side] then
+    pane.crest:SetAtlas(QB.CREST[row.side])
+    pane.crest:SetSize(36, 36)
+    pane.crest:ClearAllPoints()
+    pane.crest:SetPoint("TOPRIGHT", c, "TOPRIGHT", 0, 0)
+    pane.crest:Show()
+    crestW = 42
+  else
+    pane.crest:Hide()
   end
   local y = -2
   pane.title:ClearAllPoints()
   pane.title:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
-  pane.title:SetWidth(w - crestW - 8)
+  pane.title:SetWidth(w - crestW)
   pane.title:SetText(row.title or "")
-  y = y - (pane.title:GetStringHeight() or 18) - 4
+  y = y - height(pane.title, 18) - 3
   local sub = {}
   local lv = row.ref and QB.LevelText(e) or (row.level and string.format(L["Level %d"], row.level)) or ""
   if lv ~= "" then sub[#sub + 1] = lv end
   if row.ref then sub[#sub + 1] = QB.SideName(row.side) end
   local cls = QB.ClassText(e)
   if cls then sub[#sub + 1] = cls end
+  if e.rpt then sub[#sub + 1] = L["Repeatable"] end
   pane.sub:ClearAllPoints()
   pane.sub:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
-  pane.sub:SetWidth(w - crestW - 8)
+  pane.sub:SetWidth(w - crestW)
   pane.sub:SetText(table.concat(sub, ", "))
-  y = y - (pane.sub:GetStringHeight() or 12) - 10
-  y = math.min(y, -(size + 8))
-  -- the headings and their words
-  local starts = QB.Person(e.g, e.gz)
-  if not starts and e.si then
-    local itemName = Atlas.NameOf(e.si)
-    starts = string.format(L["An item: %s"], itemName or L["Loading..."])
+  y = y - height(pane.sub) - 6
+  local state, why = "open", nil
+  if row.ref then state, why = QB:State(row.id, row.mine) elseif row.mine then state = row.mine.complete and "ready" or "on" end
+  local left = why == "chain" and (QB:Left(row.id)) or 0
+  local standing, good = LootBrowser.QuestStanding(row, state, why, left)
+  if standing then
+    local chip = piece(pane, "chip")
+    chip:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+    chip.text:SetText(standing)
+    local tw = chip.text:GetStringWidth()
+    chip:SetWidth(math.min(w, ((type(tw) == "number" and tw > 0) and math.ceil(tw) or HSQ.Util.Chars(standing) * 6) + 18))
+    if good == nil then chip.bar:SetColorTexture(HSQ.Skin:Role("goldLine"))
+    else chip.bar:SetColorTexture(HSQ.Skin:Role(good and "good" or "bad", 1)) end
+    shown[#shown + 1] = "Standing=" .. standing
+    y = y - 20
   end
-  local who = (#row.who > 0) and HSQ.Quests.WhoText(row, 6) or L["Nobody in the guild is on it right now"]
-  local parts = {
-    { L["Objective"], QB.Objective(e.o) },
-    { L["Starts at"], starts },
-    { L["Turn in"], QB.Person(e.e, e.ez) },
-  }
-  local n = 0
-  local function put(label, value)
-    if not value or value == "" then return end
-    n = n + 1
-    local p = questPart(pane, n)
-    p.label:ClearAllPoints(); p.value:ClearAllPoints()
-    p.label:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
-    p.label:SetWidth(w)
-    p.label:SetText(label)
-    y = y - (p.label:GetStringHeight() or 14) - 2
-    p.value:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
-    p.value:SetWidth(w)
-    p.value:SetText(value)
-    y = y - (p.value:GetStringHeight() or 12) - 10
-    p.label:Show(); p.value:Show()
-    pane.shown[#pane.shown + 1] = label .. "=" .. value
+  y = math.min(y, -(crestW > 0 and 40 or 0))
+
+  local function head(label, note)
+    y = y - 8
+    local h = piece(pane, "head")
+    h:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+    h:SetWidth(w)
+    h.label:SetText(label)
+    h.note:SetText(note or "")
+    y = y - 23
   end
-  for _, pt in ipairs(parts) do put(pt[1], pt[2]) end
-  -- the rewards: two to a line
+  -- words at x, as wide as the page allows; returns their height
+  local function words(kind, value, x, width)
+    local t = piece(pane, kind)
+    t:SetPoint("TOPLEFT", c, "TOPLEFT", x or 0, y)
+    t:SetWidth(width or (w - (x or 0)))
+    t:SetText(value)
+    return height(t)
+  end
+
+  -- 1. the objective, and what to bring or kill
+  local story, objective
+  if row.mine then story, objective = QB.LogText(row.id) end
+  objective = objective or QB.Objective(e.o)
+  local lines = (row.mine or not (e.o or e.ni or e.nk)) and QB.GameObjectives(row.id) or {}
+  local hasNeeds = (type(e.ni) == "table" and #e.ni > 0) or (type(e.nk) == "table" and #e.nk > 0)
+  if objective or hasNeeds or #lines > 0 then
+    head(L["Objective"])
+    if objective then
+      y = y - words("text", objective) - 6
+      shown[#shown + 1] = "Objective=" .. objective
+    end
+    local ids = {}
+    for _, need in ipairs(type(e.ni) == "table" and e.ni or {}) do
+      local id, count, from = need[1], need[2] or 1, need[3]
+      local b = piece(pane, "item")
+      b:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+      b:SetWidth(w)
+      b.id = id
+      local name, q = Atlas.NameOf(id)
+      b.name:SetText(name or L["Loading..."])
+      b.border:SetVertexColor(LootBrowser.BorderColor(q))
+      b.border:Show()
+      b.icon:SetTexture(Atlas.Facts(id).icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+      b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+      b.count:SetText(progressOf(lines, name) or (count > 1 and string.format(L["%d needed"], count) or ""))
+      b.from:SetText(from and string.format(L["Drops from %s"], from) or "")
+      b:SetHeight(from and 36 or 26)
+      ids[#ids + 1] = id
+      shown[#shown + 1] = "Bring=" .. id .. "x" .. count .. (from and (" from " .. from) or "")
+      y = y - (from and 38 or 28)
+    end
+    if #ids > 0 then HSQ.Items.Prefetch(ids) end
+    for _, need in ipairs(type(e.nk) == "table" and e.nk or {}) do
+      local name, count = need[1], need[2] or 1
+      local b = piece(pane, "item")
+      b:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+      b:SetWidth(w)
+      b.id = nil
+      b.name:SetText(name)
+      b.border:Hide()
+      b.icon:SetTexture("Interface\\TargetingFrame\\UI-TargetingFrame-Skull")
+      b.icon:SetTexCoord(0, 1, 0, 1)
+      b.count:SetText(progressOf(lines, name) or (count > 1 and string.format(L["%d needed"], count) or ""))
+      b.from:SetText("")
+      b:SetHeight(26)
+      shown[#shown + 1] = "Kill=" .. name .. "x" .. count
+      y = y - 28
+    end
+    if not hasNeeds then
+      -- nothing in the data (a new Forever quest): the game's own lines, where it gives them
+      for _, o in ipairs(lines) do
+        local ck = piece(pane, "check")
+        ck:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+        ck:SetWidth(w)
+        ck.mark:SetShown(o.finished)
+        ck.mark:SetTexture(QB.TICK)
+        ck.text:SetText(o.text)
+        local h = height(ck.text)
+        ck:SetHeight(h + 2)
+        shown[#shown + 1] = "Line=" .. o.text
+        y = y - h - 4
+      end
+    end
+  end
+
+  -- 2. how to get it: who starts it, what it asks of me, where it is handed in
+  local starts, startFrom = QB.StartText(e)
+  local needs = row.ref and QB:Needs(row.id) or {}
+  local ends = QB.Person(e.e, e.ez)
+  if starts or #needs > 0 or ends then
+    head(L["How to get it"])
+    local vx = math.min(LABEL_W, math.floor(w * 0.32))
+    local function fact(label, value, quiet)
+      local top = y
+      local lh = words("quiet", label, 0, vx - 6)
+      y = y - words("text", value, vx) - 2
+      if quiet then y = y - words("quiet", quiet, vx) - 2 end
+      y = math.min(y, top - lh - 2) - 3
+    end
+    if starts then
+      fact(L["Starts at"], starts, startFrom and string.format(L["Drops from %s"], startFrom) or nil)
+      shown[#shown + 1] = "Starts at=" .. starts
+    end
+    if #needs > 0 then
+      local top = y
+      local lh = words("quiet", L["You need"], 0, vx - 6)
+      for _, need in ipairs(needs) do
+        local ck = piece(pane, "check")
+        ck:SetPoint("TOPLEFT", c, "TOPLEFT", vx, y)
+        ck:SetWidth(w - vx)
+        ck.mark:SetShown(need.met ~= nil)
+        if need.met ~= nil then ck.mark:SetTexture(need.met and QB.TICK or QB.CROSS) end
+        ck.text:SetText(need.text)
+        local h = height(ck.text)
+        ck:SetHeight(h + 2)
+        shown[#shown + 1] = "Need=" .. need.text .. (need.met == true and " (met)" or need.met == false and " (not met)" or "")
+        y = y - h - 4
+      end
+      y = math.min(y, top - lh - 2) - 3
+    end
+    if ends then
+      fact(L["Turn in"], ends)
+      shown[#shown + 1] = "Turn in=" .. ends
+    end
+  end
+
+  -- 3. the chain: every quest before it in order, this one, and what follows
+  local before = row.ref and QB:Before(row.id) or {}
+  local after = row.ref and QB:After(row.id) or {}
+  if #before > 0 or #after > 0 then
+    local _, total = QB:StepOf(row.id)
+    head(L["Quest chain"], HSQ.Util.Plural(total, L["1 step"], L["%d steps"]))
+    local here = {}
+    for _, r in ipairs(self.items and self.items.data or {}) do if r.quest then here[r.quest.id] = true end end
+    local function step(n, id, ref, kind, last)
+      local b = piece(pane, "step")
+      b:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+      b:SetWidth(w)
+      local done = kind ~= "this" and QB.IsDone(id)
+      b.tick:SetShown(done)
+      b.num:SetText(done and "" or tostring(n))
+      b.name:SetText(QB.Title(id, ref and ref.t))
+      local where = kind == "this" and L["This quest"] or (ref and (QB.StartText(ref))) or ""
+      b.where:SetText(where)
+      b.here:SetShown(kind == "this")
+      b.line:SetShown(not last)
+      b.open = (kind ~= "this" and here[id]) and id or nil
+      b.hl:SetShown(b.open ~= nil)
+      b:EnableMouse(b.open ~= nil)
+      local h = where ~= "" and 32 or 20
+      b:SetHeight(h)
+      shown[#shown + 1] = "Step " .. n .. "=" .. (ref and ref.t or tostring(id)) .. (done and " (done)" or "") .. (kind == "this" and " (this)" or "")
+      y = y - h
+    end
+    local from = 1
+    if #before > CHAIN_FOLD and pane.unfolded ~= row.id then
+      from = #before - CHAIN_TAIL + 1
+      local link = piece(pane, "link")
+      link:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+      link:SetWidth(w)
+      link.text:SetText(string.format(L["Show the %d earlier quests"], from - 1))
+      link.run = function() pane.unfolded = row.id; LootBrowser:ShowQuest(pane.row) end
+      shown[#shown + 1] = "Earlier=" .. (from - 1)
+      y = y - 20
+    end
+    for i = from, #before do step(i, before[i].id, before[i].ref, "before", false) end
+    step(#before + 1, row.id, e, "this", #after == 0)
+    for i, s in ipairs(after) do step(#before + 2, s.id, s.ref, "after", i == #after) end
+    y = y - 2
+  end
+
+  -- 4. the story: the giver's words (the game's own in my language while I carry the quest)
+  story = story or QB.Objective(e.d)
+  if story then
+    head(L["Story"])
+    local box = piece(pane, "box")
+    box:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
+    box:SetWidth(w)
+    box.text:SetWidth(w - 18)
+    box.text:SetText(story)
+    local h = height(box.text) + 12
+    box:SetHeight(h)
+    shown[#shown + 1] = "Story=" .. story
+    y = y - h - 2
+  end
+
+  -- 5. the rewards: items two to a line, then experience, money and reputation as small tiles
   local k = 0
   local ids = {}
-  local function rewards(label, list)
+  local function rewards(label, note, list)
     if type(list) ~= "table" or #list == 0 then return end
-    n = n + 1
-    local p = questPart(pane, n)
-    p.label:ClearAllPoints(); p.value:Hide()
-    p.label:SetPoint("TOPLEFT", c, "TOPLEFT", 0, y)
-    p.label:SetWidth(w)
-    p.label:SetText(label)
-    p.label:Show()
-    pane.shown[#pane.shown + 1] = label .. "=" .. #list
-    y = y - (p.label:GetStringHeight() or 14) - 4
+    head(label, note)
+    shown[#shown + 1] = label .. "=" .. #list
     local half = math.floor((w - 6) / 2)
     for j, id in ipairs(list) do
       k = k + 1
@@ -1544,20 +2128,53 @@ function LootBrowser:ShowQuest(row)
       ids[#ids + 1] = id
       if col == 1 or j == #list then y = y - 38 end
     end
-    y = y - 6
   end
-  if type(e.ch) == "table" and #e.ch > 0 then
-    rewards(L["Choose one reward"], e.ch)
-    rewards(L["You will also receive"], e.r)
-  else
-    rewards(L["Rewards"], e.r)
+  local gains = {}
+  if type(e.xp) == "number" and e.xp > 0 then
+    gains[#gains + 1] = { type(BreakUpLargeNumbers) == "function" and BreakUpLargeNumbers(e.xp) or tostring(e.xp), L["Experience"] }
+  end
+  local money = type(e.c) == "number" and e.c > 0 and LootBrowser.PriceText(e.c) or ""
+  if money ~= "" then gains[#gains + 1] = { money, L["Money"] } end
+  for _, r in ipairs(QB.Reputation(e)) do gains[#gains + 1] = { (r.points > 0 and "+" or "") .. r.points, r.name } end
+  local spell = QB.SpellText(e)
+  local hasChoice = type(e.ch) == "table" and #e.ch > 0
+  local hasFixed = type(e.r) == "table" and #e.r > 0
+  if hasChoice then
+    rewards(L["Rewards"], L["Choose one"], e.ch)
+    rewards(L["You will also receive"], nil, LootBrowser.FixedRewards(e.ch, e.r))
+  elseif hasFixed then
+    rewards(L["Rewards"], nil, e.r)
+  elseif #gains > 0 or spell then
+    head(L["Rewards"])
   end
   for i = k + 1, #pane.rewards do pane.rewards[i]:Hide(); pane.rewards[i].id = nil end
   if #ids > 0 then HSQ.Items.Prefetch(ids) end
-  put(L["Experience and money"], QB.AlsoText(e))
-  put(L["Guildmates on it"], who)
-  for i = n + 1, #pane.parts do pane.parts[i].label:Hide(); pane.parts[i].value:Hide() end
-  c:SetHeight(math.max(10, -y + 6))
+  if spell then
+    local text = string.format(L["You will learn: %s"], spell)
+    y = y - words("text", text) - 6
+    shown[#shown + 1] = text
+  end
+  if #gains > 0 then
+    local per = math.min(3, #gains)
+    local tw = math.floor((w - (per - 1) * 6) / per)
+    for i, g in ipairs(gains) do
+      local col = (i - 1) % 3
+      local t = piece(pane, "tile")
+      t:SetPoint("TOPLEFT", c, "TOPLEFT", col * (tw + 6), y)
+      t:SetWidth(tw)
+      t.value:SetText(g[1])
+      t.label:SetText(g[2])
+      shown[#shown + 1] = g[2] .. "=" .. g[1]
+      if col == 2 or i == #gains then y = y - 44 end
+    end
+  end
+
+  -- 6. who in the guild is on it
+  local who = (#row.who > 0) and HSQ.Quests.WhoText(row, 6) or L["Nobody in the guild is on it right now"]
+  head(L["Guildmates on it"])
+  y = y - words("text", who) - 4
+  shown[#shown + 1] = "Guildmates on it=" .. who
+  c:SetHeight(math.max(10, -y + 8))
 end
 
 -- Fill the facts block under the boss list (nil for no place) and measure it.
@@ -1691,7 +2308,7 @@ function LootBrowser:RefreshItems(keepOffset)
   elseif s.inst == self.LISTS then
     local found, view = self:ListRows(loose)
     rows = LootBrowser.Grouped(split(found), function(r) return r.zone end, function(_, first) return first.place end, true)
-    self.itemsTitle:SetText(view and (view.title .. " - " .. (view.wish and itemCount(view.count)
+    self.itemsTitle:SetText(view and (view.title .. ": " .. (view.wish and itemCount(view.count)
       or string.format(L["%d of %d collected"], view.got, view.count))) or L["My loot lists"])
   elseif s.inst == self.WORLD then
     -- a zone: everything under its rares and vendors, or one of them
@@ -1709,7 +2326,7 @@ function LootBrowser:RefreshItems(keepOffset)
     local _, carriers, online = HSQ.Quests:Counts(s.inst)
     rows = LootBrowser.QuestRows(quests, HSQ.QuestBook.MySide(), carriers, online)
     counts.quests = #quests
-    self.itemsTitle:SetText(Atlas:DisplayName(s.inst) .. " - " .. L["Quests"])
+    self.itemsTitle:SetText(Atlas:DisplayName(s.inst) .. ": " .. L["Quests"])
     HSQ.Quests:AskGuild()
   elseif s.inst then
     counts = Atlas:KindCounts(s.inst, s.boss, loose)
@@ -1725,7 +2342,7 @@ function LootBrowser:RefreshItems(keepOffset)
         return first.bossLabel or first.boss
       end)
     end
-    self.itemsTitle:SetText(s.boss and (bossRow and bossName(bossRow) or s.boss) or (Atlas:DisplayName(s.inst) .. " - " .. L["All bosses"]))
+    self.itemsTitle:SetText(s.boss and (bossRow and bossName(bossRow) or s.boss) or (Atlas:DisplayName(s.inst) .. ": " .. L["All bosses"]))
   else
     rows = {}
     self.itemsTitle:SetText(L["Loot Atlas"])
@@ -1779,6 +2396,15 @@ function LootBrowser:RefreshItems(keepOffset)
     self.items:Refresh()
     self:ShowQuest(chosen)
   end
+  -- a place of Forever nobody has any loot of: its bosses may be known already (a raid's are, from the game's own list)
+  local function unknownLoot(place)
+    if #place.bosses > 0 then
+      return L["Loot not known yet. It fills in as you and your guildmates loot here, and with each data update."]
+    elseif place.raid then
+      return L["This raid is new in WoW: Forever. Its bosses and loot fill in here as you and your guildmates run it."]
+    end
+    return L["This dungeon is new in WoW: Forever. Its bosses and loot fill in here as you and your guildmates run it."]
+  end
   local emptyText, emptySketch
   if #rows > 0 then
     emptyText = ""
@@ -1788,7 +2414,7 @@ function LootBrowser:RefreshItems(keepOffset)
     emptyText = L["Nothing known in this zone yet."]
   elseif brandNew then
     emptySketch = "journal"
-    emptyText = here.forever and L["This dungeon is new in WoW: Forever. Its bosses and loot fill in here as you and your guildmates run it."]
+    emptyText = here.forever and unknownLoot(here)
       or L["Nothing in the Loot Atlas yet. Items appear here as you and your guildmates loot dungeons and raids."]
   elseif self:InQuests() then
     emptyText = HSQ.QuestBook:Has() and L["No quests known here yet. The list fills in as your guildmates pick them up, and with each data update."]
@@ -1798,7 +2424,10 @@ function LootBrowser:RefreshItems(keepOffset)
     local done, total = Atlas:WarmProgress()
     emptyText = string.format(L["The game is still naming the items: %d of %d. A search by name finds more in a moment."], done, total)
   elseif s.text == "" and Atlas:Instance(s.inst) and Atlas:Instance(s.inst).forever and Atlas:Instance(s.inst).count == 0 then
-    emptyText = L["This dungeon is new in WoW: Forever. Its bosses and loot fill in here as you and your guildmates run it."]
+    emptyText = unknownLoot(Atlas:Instance(s.inst))
+  elseif s.text == "" and s.boss and Atlas:Instance(s.inst) and not Atlas:LootKnown(s.inst, s.boss) then
+    -- a boss no source has any loot of, in a place with loot: no filter hides anything here
+    emptyText = L["Loot not known yet. It fills in as you and your guildmates loot here, and with each data update."]
   elseif counts and counts.all > 0 then
     -- there is loot here, just not of this kind
     emptyText = L["Nothing of this kind here. Try another tab."]

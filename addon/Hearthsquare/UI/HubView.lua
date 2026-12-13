@@ -132,9 +132,10 @@ local function buildCard(parent, def, wheel)
   card.body:Hide() -- the parts below sit on the card itself, so it can be measured row by row
   card.title:SetWordWrap(false)
 
-  -- the card's one button: into its building
-  local name = buildingName(def.section) or L["Open"]
+  -- the card's one button: into its building (a card with a window of its own opens that)
+  local name = (def.open and def.button and L[def.button]) or buildingName(def.section) or L["Open"]
   card.button = fitButton(W.Button(card, name, 100, function()
+    if def.open then def.open() return end
     if HSQ.MainWindow then HSQ.MainWindow:Open(def.section) end
   end, "stone"), name)
   card.button:SetPoint("TOPRIGHT", card, "TOPRIGHT", -10, -8)

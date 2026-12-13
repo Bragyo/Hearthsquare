@@ -37,9 +37,21 @@ Privacy.CATEGORIES = {
     short = L["Flowers"], what = L["Your name beside what you supplied to the guild"] },
   { id = "page", label = "Share my social page", help = "Lets others download your social page. Who may see it is set on the page itself.",
     short = L["Social page"], what = L["The page you write about yourself"] },
+  -- own = true: a switch of this computer only, never named in a privacy record (below)
+  { id = "talents", own = true, label = "Share my talents", help = "Lets everybody who may see your character page see the talents of the build you play.",
+    short = L["Talents"], what = L["The talents of the build you play"] },
 }
-local KNOWN = {}
-for _, c in ipairs(Privacy.CATEGORIES) do KNOWN[c.id] = c end
+-- The categories a privacy record may name. Every Hearthsquare re-checks every record,
+-- and a version that does not know a category refuses the record that names it: so a
+-- category added after 1.0.9 (own = true) stays out of the records. It needs no record
+-- either when only its owner's own Hearthsquare ever sends the data (Guild/Talents.lua).
+local KNOWN, EVERY = {}, {}
+local RECORDED = 0
+for _, c in ipairs(Privacy.CATEGORIES) do
+  EVERY[c.id] = c
+  if not c.own then KNOWN[c.id] = c; RECORDED = RECORDED + 1 end
+end
+Privacy.RECORDED = RECORDED
 
 for _, c in ipairs(Privacy.CATEGORIES) do
   Settings:Define({
@@ -54,7 +66,7 @@ Ledger:RegisterKind("privacy", {
   right = "self",
   validate = function(d, author)
     if type(d) ~= "table" or d.name ~= author or type(d.off) ~= "table" then return false end
-    if #d.off > #Privacy.CATEGORIES then return false end
+    if #d.off > RECORDED then return false end
     for _, id in ipairs(d.off) do if not KNOWN[id] then return false end end
     return true
   end,
@@ -91,7 +103,7 @@ end
 -- The categories I keep private, sorted.
 function Privacy:OffList()
   local off = {}
-  for _, c in ipairs(self.CATEGORIES) do if not self:Wants(c.id) then off[#off + 1] = c.id end end
+  for _, c in ipairs(self.CATEGORIES) do if not c.own and not self:Wants(c.id) then off[#off + 1] = c.id end end
   table.sort(off)
   return off
 end
@@ -136,7 +148,7 @@ end
 
 -- The line shown where the data would have been.
 function Privacy:Notice(name, category)
-  local c = KNOWN[category]
+  local c = EVERY[category]
   return string.format(L["%s asked to keep this private: %s."], name, c and c.short or category)
 end
 

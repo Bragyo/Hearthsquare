@@ -169,6 +169,12 @@ function Members:Scan()
   HSQ:Fire("ROSTER_UPDATED", first, diff)
 end
 
+-- How many guild members are online, the player included. The one number
+-- every page shows (title bar, Tavern, Town Square card, painted town).
+function Members:OnlineCount()
+  return self.online or 0
+end
+
 -- Forget the roster: the character changed guild (DB:NoteSwitch). The next
 -- scan starts from nothing, as at login, so nobody is reported as having
 -- joined or left and no rank of the old guild is left to ask.

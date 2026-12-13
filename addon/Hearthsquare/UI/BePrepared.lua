@@ -655,9 +655,18 @@ local TONIGHT, EVERY = "\1tonight", "\1all"
 -- behind the "next raid" entry.
 local function placeOptions(withNone)
   local options = {}
-  local tonight, _, ev = Supplies:Tonight()
+  local Q = HSQ.Quartermaster
+  local tonight, ev, running
+  if Q and Q.Tonight then
+    local where, _, event, _, on = Q:Tonight()
+    tonight, ev, running = where, event, on
+  else
+    local where, _, event = Supplies:Tonight()
+    tonight, ev = where, event
+  end
   if tonight then
-    local words = string.format(L["Next raid: %s"], ev and ev.title or tonight)
+    local shown = ev and ev.title or tonight
+    local words = running and string.format(L["Raid now: %s"], shown) or string.format(L["Next raid: %s"], shown)
     options[#options + 1] = { value = TONIGHT, label = words }
   end
   if withNone then options[#options + 1] = { value = EVERY, label = "My list only" } end
@@ -923,6 +932,15 @@ local function shoppingTab(f)
   end)
   W.Label(f, L["Shopping for"], placeDrop)
   HSQ.Help:Anchor("prep.shop.raid", placeDrop)
+  -- the list as a small window that stays up while shopping (UI/ShoppingWindow.lua)
+  local toWindow = W.Button(f, L["Open as a window"], 150, function()
+    local Window, Shopping = HSQ.ShoppingWindow, HSQ.Shopping
+    if Window and Shopping then Window:Open(Shopping.RAID) end
+  end, "stone")
+  W.WidenToWords(toWindow)
+  W.AttachHelp(toWindow, L["Open as a window"], L["Opens your shopping list as a small window that stays on screen while you shop. Its list \"For the raid\" is what you still miss for the next raid. It ticks what you have, and at a vendor it has Buy buttons."])
+  HSQ.Help:Anchor("prep.shop.window", toWindow)
+  f.toWindow = toWindow
 
   local listCard = W.Card(f, L["Still to get"])
   HSQ.Help:Anchor("prep.shop.list", listCard)
@@ -992,6 +1010,8 @@ local function shoppingTab(f)
     if not w then return end
     placeDrop:ClearAllPoints()
     placeDrop:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -16)
+    toWindow:ClearAllPoints()
+    toWindow:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -16)
     local top = PICK_H + GAP
     local rest = h - top
     local leftW = math.floor((w - GAP) * 0.54)

@@ -409,8 +409,19 @@ local function masterTab(f)
         report(ok, why)
         if ok then HSQ.LootFrames:ShowSession() end
       end
-      -- a loot master whose guild data is behind is told so first
-      if HSQ.DataFlow then HSQ.DataFlow:BeforeLoot(go) else go() end
+      local function begin()
+        -- a loot master whose guild data is behind is told so first
+        if HSQ.DataFlow then HSQ.DataFlow:BeforeLoot(go) else go() end
+      end
+      -- An old reserve sheet still counts: the loot master is told how old it
+      -- is and decides (the user, 2026-12-10). Nothing is closed by itself.
+      -- (Somebody who cannot run loot here is told that instead, by Start.)
+      local old = (not HSQ.DB:GuildKey() or Session:CanRun(team)) and Reserves:OldText()
+      if old then
+        W.Confirm("HSQ_OLD_SHEET", string.format(L["The reserve sheet was opened %s. Its reserves still count in this session. Start the session with this sheet?"], old), begin)
+      else
+        begin()
+      end
     end
   end, "crimson")
   HSQ.Help:Anchor("loot.master.start", startBtn)
@@ -1024,11 +1035,17 @@ end
 ---------------------------------------------------------------------------
 local function warmarksTab(f)
   local team = Teams:Default()
-  local state = { officer = false, season = false, suggest = false }
+  local state = { officer = false, season = false, suggest = false, noWm = false }
   local teamBtn = W.Cycle(f, 170, teamOptions(), function(v) team = v; f:Refresh() end)
   teamBtn:SetPoint("TOPLEFT", 0, -16)
   W.Label(f, L["Team"], teamBtn)
   HSQ.Help:Anchor("loot.warmarks.team", teamBtn)
+  -- a one-line note beside the team picker when the team's charter has no Warmarks rule
+  local noWm = W.Text(f, L["This team's charter does not use Warmarks."], "GameFontDisableSmall")
+  noWm:SetPoint("LEFT", teamBtn, "RIGHT", 12, 0)
+  noWm:SetWordWrap(false)
+  noWm:Hide()
+  f.noWarmarks = noWm
 
   -- standings (the team's system is named at the card's top right)
   local standings = W.Card(f, L["Standings"])
@@ -1127,9 +1144,11 @@ local function warmarksTab(f)
   W.AttachHelp(useBtn, L["Price level"], L["Prices are balanced when, over a raid night, what the raid earns is about what its loot costs. Then winning an item moves you down the line and waiting moves you back up."])
 
   local function layout()
+    noWm:SetShown(state.noWm)
     local w = f:GetWidth()
     if type(w) ~= "number" or w < 10 then return end
     local top = 16 + 24 + SPACE
+    noWm:SetWidth(math.max(40, w - 170 - 12))
     -- the table keeps its width; the officers' column takes what a wide window adds, up to a point
     local toolsW = state.officer and clamp(math.floor(w * 0.43), 260, 320) or 0
     standings:ClearAllPoints()
@@ -1208,6 +1227,7 @@ local function warmarksTab(f)
     state.officer = HSQ.Permissions:Can("points.edit") and true or false
     state.season = cfg.plusPeriod == "season"
     state.suggest = differs and true or false
+    state.noWm = not Charter.UsesWarmarks(Charter:ForTeam(team))
     layout()
 
     local me = HSQ.Members.me
@@ -1405,6 +1425,7 @@ local function historyTab(f)
   local function pick(row)
     for _, other in ipairs(list.data) do other.selected = false end
     row.selected, picked, pickedKey = true, row, row.key
+    dispute:SetEnabledWhy(true)
     list:Refresh()
   end
 
@@ -1434,6 +1455,8 @@ local function historyTab(f)
     end
     countText:SetText(HSQ.Util.Plural(#rows, L["1 item"], L["%d items"]))
     list:SetData(rows)
+    -- (greyed until an award is picked, and it says why)
+    dispute:SetEnabledWhy(picked ~= nil, L["Click an award first."])
   end
 end
 
@@ -1445,9 +1468,10 @@ local BUILDERS = { mine = myTab, how = howTab, master = masterTab, charter = cha
 local function build(body)
   local frames = {}
   local function show(key)
+    -- (first: a tab that asks for a redraw as it comes up must find itself here, see W.TabbedSection)
+    body.tab = key
     for k, fr in pairs(frames) do fr:SetShown(k == key) end
     if frames[key] and frames[key].Refresh then frames[key]:Refresh() end
-    body.tab = key
   end
   local tabs = W.Tabs(body, TABS, show)
   body.tabs = tabs

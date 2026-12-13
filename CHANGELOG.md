@@ -1,5 +1,63 @@
 # Changelog
 
+## 1.1.0 (2026-12-13)
+
+### New
+- **People I've Met:** your own blacklist. Right-click a player and choose Add to blacklist, with a reason if you like. They get a red mark in the book and a red line in their tooltip, and you are warned when they are in your group or invite you. Only you see it: nothing is sent to anyone, and Hearthsquare never declines or removes a player by itself.
+- **Support report:** a button on the About page (and `/hsq support`) makes a short report to copy into a bug report: the version, your settings and the last errors of Hearthsquare. It holds no names and is sent nowhere.
+- **Shopping list:** a small window for the things you want to buy. Open it with `/hsq shop`, a Shift-click on the minimap button, or "Open as a window" on Be Prepared's Shopping tab. Keep up to ten lists of your own: shift-click an item into the box or type its name, pick from the catalog, or press "+ Shopping list" on a recipe or a crafting order in Artisan's Row to add what it takes. "For the raid" fills itself from Be Prepared. Every line counts your bags and your bank and ticks itself. At a vendor who sells something on a list the window opens by itself, with the price and a Buy button on each line and Buy all with the total; nothing is bought without your click. At the auction house a click on a line searches for it, and with Auctionator installed one button searches for the whole list. You can send a list to a guildmate, who is asked first, or write it into chat.
+- **Your journey:** when a character reaches level 60, a window opens with the story of its road in numbers: the time played, the day, place and time of every tenth level, a bar for the time spent on each level, your fights and what killed you, your quests, dungeons and gold, and the five people you spent the most time in a group with. It waits until a fight is over, and in a dungeon a small notice says it is ready. Open it at any level with `/hsq journey`, "My journey" in the Hall of Legends or on your own character page, or the Hub's card. Only you see it. "Share with the guild" asks first, then posts one line in guild chat and lets guildmates with Hearthsquare open your numbers, without your companions. The game's own numbers cover the whole life of the character; days and places are kept from the day Hearthsquare is installed. The switch is "Your journey" on the Features page.
+- **Player statistics:** your character page has a new Statistics tab, and the Hall of Legends a tab "My statistics": your numbers in four groups (the road of your levels, fighting and deaths, adventuring and gold, guild and friends), each with your place in the guild. You choose group by group what guildmates see on your page; the road starts private. Pin up to four numbers and they show as tiles on your Profile tab. People met, runs in a group and games are shown to you alone.
+- **Talents on the character page:** a character page has a new Talents tab. It shows the build the player plays right now, tree by tree: every talent with its points, gold when it is full, green when it is started, grey when it is empty. Point at a talent to read it, Shift-click to link it in chat. The trees stand on the class's painting from the game's own talent window, a picture behind each tree. The Profile tab names the build in one line, for example "Protection (9 / 5 / 22)", and a click on it opens the tab. Your own talents go to everybody who may see your page, and only after you have closed the What's new window of this version, which says so. A new privacy switch, Share my talents, turns it off, and the page of a player who keeps them private says so. Players on an older version show no talents. `/hsq talents` prints what Hearthsquare read from the game.
+- **Loot rolls:** a new window for the game's Need, Greed and Pass rolls in a party or a raid. Every item that drops gets a small card with the item, the time left, the three choices and one line that says how many chose what (in a raid also who leads). Point at a card to see who chose what and the numbers rolled. The winner shows for a moment, then the card leaves. In a fight only a thin strip shows, and the window comes up when the fight ends or when you click the strip. So that no item is lost, it also comes up by itself in a fight when a roll has 15 seconds left, or 30 when more than three items wait; close it and it stays away. Its sound is soft and never plays in a fight. An item of your Wishlist is marked with a star. You roll only with your own click. The switch is "Roll window" in the settings under Loot, and the gear on the window takes you there: switch it off and the game's own roll frames are back at once.
+- **Milestones in big guilds:** in a guild with more than 50 members seen in the last 30 days, only the big moments pop up: level 60, a guild first kill and a recipe nobody else in the guild knows. The others make no notice and no sound and wait in the recent moments box. Your friends' moments always pop up. The new setting "Milestones: how many" under Notifications can show everything or only the big moments in any guild, and recipes have their own switch now. The gear on the recent moments box changes it quickly, and `/hsq moments` opens the box.
+- **Loot Atlas:** Hyjal Summit shows the items the game lists for it. They stand under "Listed by the game" at the end of the raid's boss list until it is known which boss drops what, and no item is put on a boss by a guess.
+
+### Changed
+- **Milestones:** a notice now pops up just above the middle of the screen and stays five seconds (it stayed twelve, at the bottom of the screen). When it has gone by itself, the recent moments box opens at the right with that moment, so you can still read it, whisper or cheer. A notice you click away, or answer with Cheer or Whisper, does not go into the box. The big banner and the small notices take turns.
+- **Loot Atlas:** the Quests tab is cleaner and tells you the whole quest. The list shows the game's own quest marks (you can take it, you are on it, ready to hand in, done, locked) and the quest's step in its chain; quests you have done go to the bottom. The quest's page shows the objective with what to bring or kill and who drops it, how to get the quest (who starts it and where, and what you need, each with a tick or a cross), the whole quest chain in order, the story, every reward with experience, money and reputation, and who in the guild is on it. It needs Hearthsquare Loot Data 1.0.9.
+- **Right-click menu:** the menu on a player's name is longer everywhere in Hearthsquare. Add star, Write a note and Check if online for people in your book, Copy name, Ignore, Invite to the guild if you have the right, and Challenge to a game when their Hearthsquare is online.
+- **Checkers:** a piece may stop after any jump. Click End move, or click the piece where it stands. A game with a player on an older version keeps the older rule, so both sides always agree.
+- **Deathroll:** the winner shows on a red plate inside the number panel, and no roll is covered.
+- **War Room:** each row of Readiness says how old its data is, and data older than 7 days is marked old.
+- **Be Prepared:** "tonight" follows the raid you are recording, even with no event planned or with an event for another place.
+- **Crowns:** six new rules. They start on one day for the whole guild, so every member's Hearthsquare counts the same way (16 December 2026, 00:00 UTC; older Crowns do not change):
+  - The daily and weekly caps for deposit Crowns and a reward's limit per person count a main and its alts as one player.
+  - A bounty nobody takes goes back to you after 30 days. The request stays open.
+  - Officers can decline a finished request or crafting order instead of paying it. Nobody is paid and the bounty goes back.
+  - A bounty can be at most as much again as the guild pays for that kind of help.
+  - One activity pays at most 50 Crowns, and awards by hand give one member at most 100 Crowns a week.
+  - One activity pays the same member up to 5 times a week (it was 3). Every guild moves to 5 on that day, also a guild whose settings still carry the old 3. A number the Guild Master chose stays, and they can change it at any time, back to 3 as well.
+- **Loot session:** giving a Warmarks item to a player who did not answer asks each time: free, or for the price.
+- **Loot session:** Give to a player takes anybody in your group, also a player who did not answer. Pick them from the new list beside Announce.
+- **Loot session:** an item keeps the price it had when it went up, also when a price level is changed in the middle of the session.
+- **Loot pop-up:** with more than five items up, Next items shows the others. Every item keeps its own time to answer.
+- **Loot Office:** starting a session with a reserve sheet older than 12 hours asks first, because its reserves still count.
+- **What's new:** after an update a window shows the new features once, the first time you log in. Each feature has a card with a Show me button that opens it, and a button brings you back. It waits until you are out of a fight or a dungeon. You can switch it off in the window or in the settings; the news stay there under What's new and with `/hsq news`.
+- **Loot Atlas:** the quests that are new in WoW: Forever tell their story now, as the older quests do (with the Loot Data of this version).
+- **Online count:** the title bar, the Tavern, the Town Square card and the painted town show one number now: the guild members online, you included. The card still lists the others under it.
+- **Loot Office:** the Warmarks tab says so in one line when the team's charter does not use Warmarks.
+
+### Fixes
+- **Loot Atlas:** a boss or a raid whose loot nobody has seen yet now says "Loot not known yet" instead of "No items match", and a new raid is no longer called a dungeon.
+- **Loot Atlas:** the search waits a moment after you stop typing, so the list no longer jumps with every letter. Choosing an armor type no longer lists weapons.
+- **Loot session:** the Bid column shows a sealed bid as it counts, never more than the bidder has.
+- **Loot Office:** pressing Escape on the "your guild data is behind" question closes it and starts nothing. It used to start the session.
+- **Hall of Legends:** the Reputation tab could come up as an empty page the first time you opened it. It now shows at once.
+- **Loot Atlas:** the five tabs above the item list ran over the window's edge when their counts were long. They now share the room. The armor and quality boxes show their choice whole.
+- **Be Prepared:** in the "Add to my list" window the small line under each item sat on the item's name. On the Shopping tab the long line of "Everything together" ran into the row below.
+- **Artisan's Row:** a profession with two cooldowns cut its lines off with "...". Its card is now as tall as its lines. The cooldown details said "Ready: Ready now".
+- **Hall of Records:** the census said "1 tanks". It now says "1 tank", and the recruiting message too.
+- **People I've Met:** a long guild name in capitals folded onto a second line.
+- **Hall of Legends:** on the Dungeons tab a lone member's name was cut short with room to spare.
+- **Watchtower:** the word "You" on the map sat on top of the name of a guildmate standing next to you. It is now above your pin.
+- **Loot Office:** "Dispute this award" is greyed until you pick an award, and says why.
+- **Hall of Legends:** on the Dungeons tab the short names above the columns ran into each other. They now keep a gap.
+- **Settings:** a list box could cut its own choice off with "...". The boxes are now as wide as their longest choice.
+- **Town Hall:** on "This week" the cards of one row are the same height, so there is no hole under a short one.
+- **War Room:** Readiness no longer leaves an empty band above its tiles when there is no event to pick.
+- **Loot Atlas:** a quest no longer lists a reward you choose a second time under "You will also receive".
+
 ## 1.0.9 (2026-12-11)
 
 ### Fixes

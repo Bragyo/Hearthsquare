@@ -21,6 +21,9 @@ HSQ.version = getMeta("Version") or "dev"
 -- but never stop the other listeners.
 ---------------------------------------------------------------------------
 local function report(err)
+  -- (kept for the support report, Core/Support.lua; this must never raise)
+  local S = HSQ.Support
+  if S and S.Note then pcall(S.Note, S, err) end
   local handler = geterrorhandler and geterrorhandler()
   if handler then handler(err) else print(err) end
 end

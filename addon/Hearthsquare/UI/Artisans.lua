@@ -535,6 +535,34 @@ local function materialsText(id)
   return table.concat(parts, ", ")
 end
 
+-- "+ Shopping list" in the head of a card (UI/ShoppingWindow.lua). what(),
+-- asked when the click comes, gives the recipe, the item it makes and how
+-- many: what the recipe takes goes on my shopping list, and its window opens.
+local function shopButton(card, what)
+  local b = W.Button(card, L["+ Shopping list"], 120, function()
+    local Window = HSQ.ShoppingWindow
+    if not Window then return end
+    local recipeId, itemId, count = what()
+    local ok, why
+    if recipeId then ok, why = Window:AddRecipe(recipeId, count or 1) end
+    if not ok and itemId then ok, why = Window:AddMaterialsOf(itemId, count or 1) end
+    if not ok and why then HSQ:Print(why) end
+  end, "stone")
+  b:SetPoint("TOPRIGHT", card, "TOPRIGHT", -12, -7)
+  W.WidenToWords(b)
+  W.AttachHelp(b, L["+ Shopping list"], L["Puts what this recipe takes on your shopping list, and opens the list."])
+  -- there with something picked; pressable when what it takes is known
+  function b:Picked(any, recipeId, itemId)
+    local S = HSQ.Shopping
+    local known = any and S ~= nil and ((recipeId and S:RecipeMaterials(recipeId) ~= nil)
+      or (itemId and S:MaterialsOf(itemId) ~= nil)) or false
+    self.known = known and true or false
+    self:SetShown(any and true or false)
+    self:SetEnabledWhy(self.known, L["The materials of this one are not known."])
+  end
+  return b
+end
+
 local function whoTab(f, ctx)
   local profs, all = {}, {}                     -- shared professions with their crafters, and every shared recipe (set by load)
   local pickedProf, pickedCrafter, pickedRecipe -- what was clicked while browsing
@@ -605,6 +633,9 @@ local function whoTab(f, ctx)
   end, "crimson")
   askBtn:SetPoint("BOTTOMLEFT", 0, 0)
   W.AttachHelp(askBtn, L["Ask for it"], L["Turns it into a crafting order."])
+  local shopRecipe = shopButton(recipeCard, function()
+    if recipe then return recipe.id, recipe.item, 1 end
+  end)
 
   -- what the search found: a row for each recipe that matches
   local answerCard = W.Card(f, L["Who crafts it"])
@@ -633,10 +664,14 @@ local function whoTab(f, ctx)
   local makerPage = W.Button(db, L["Social page"], 96, function()
     if maker then HSQ.MemberCard:Show(maker.name) end
   end, "quiet")
+  local shopAnswer = shopButton(detailCard, function()
+    if answer then return answer.id, answer.item, 1 end
+  end)
 
   -- for the tests: the parts by name
   f.parts = { search = search, clear = clear, filter = showBtn, professions = profList, crafters = crafters, recipes = recipes,
-    answers = answers, details = detailCard, pick = pick, makers = makers, order = orderBtn, whisper = askMaker, page = makerPage }
+    answers = answers, details = detailCard, pick = pick, makers = makers, order = orderBtn, whisper = askMaker, page = makerPage,
+    shopRecipe = shopRecipe, shopAnswer = shopAnswer }
 
   local function layout()
     local w, h = size(f)
@@ -828,6 +863,7 @@ local function whoTab(f, ctx)
     askMaker:SetEnabled(maker ~= nil and maker.name ~= me)
     makerPage:SetEnabled(maker ~= nil)
     orderBtn:SetEnabled(not (#list == 1 and list[1].name == me)) -- not for what only I can make
+    shopAnswer:Picked(true, e.id, e.item)
   end
 
   -- the search's answers: a row for each recipe, naming who makes it
@@ -953,6 +989,7 @@ local function whoTab(f, ctx)
     recipes:SetData(rows)
     fitEmpty(recipes)
     askBtn:SetEnabled(recipe ~= nil and crafter ~= nil and crafter.name ~= me)
+    shopRecipe:Picked(recipe ~= nil, recipe and recipe.id, recipe and recipe.item)
   end
 
   -- professions, crafters and recipes: the first of each is picked until another is clicked
@@ -1034,6 +1071,21 @@ local function ordersTab(f, ctx)
   local pay = W.Button(db, L["Pay crafter"], 110, function()
     if selected and selected.status == "done" then Contracts:Pay(selected, true); f:Refresh() end
   end, "crimson")
+  -- an officer who will not pay a finished order closes it instead: nobody is
+  -- paid and the reward goes back to its poster (version 1.1.0)
+  local decline = W.Button(db, L["Decline"], 90, function()
+    local c = selected
+    if not (c and c.status == "done") then return end
+    W.Confirm("HSQ_CRAFTDECLINE", L["Decline this request? Nobody is paid and the bounty goes back to its poster. This cannot be undone."], function()
+      local ok, why = Contracts:Decline(c, true)
+      if not ok then HSQ:Print(L["Couldn't save: "] .. tostring(why or "?")) end
+      f:Refresh()
+    end)
+  end, "stone")
+  -- what the picked order asks for (the recipe it names, the item, how many): its materials onto my shopping list
+  local shopFor = {}
+  local shopOrder = shopButton(details, function() return shopFor.recipe, shopFor.item, shopFor.count end)
+  f.shopOrder = shopOrder
   local cancel = W.Button(db, L["Cancel"], 80, function()
     local c = selected
     if not (c and c.by == HSQ.Members.me) then return end
@@ -1057,6 +1109,23 @@ local function ordersTab(f, ctx)
   rewardBox:SetMaxLetters(5)
   rewardBox:SetPoint("TOPLEFT", whatBox, "BOTTOMLEFT", 0, -24)
   W.Label(fb, L["Crowns offered"], rewardBox)
+  -- From version 1.1.0 on a reward has a ceiling: what the guild pays for a
+  -- crafting order. A larger number typed here becomes the ceiling.
+  rewardBox:HookScript("OnTextChanged", function(self, typed)
+    if not typed then return end
+    local most = Contracts.BountyMax and Contracts.BountyMax(nil, true) or nil
+    local n = tonumber(self:GetText() or "")
+    if most and n and n > most then self:SetText(tostring(most)) end
+  end)
+  W.AttachHelp(rewardBox, function()
+    local body = L["Your own Crowns for the crafter, on top of the guild's reward. They are set aside until the order is done."]
+    local most = Contracts.BountyMax and Contracts.BountyMax(nil, true) or nil
+    if most then
+      body = body .. "\n" .. string.format(L["At most %s here: as much again as the guild pays."], HSQ.Crowns.Text(most))
+        .. "\n" .. string.format(L["If nobody takes the request in %d days, the bounty goes back to you."], math.floor(HSQ.Crowns.BOUNTY_LIFE / 86400))
+    end
+    return L["Crowns offered"], body
+  end)
   tabOrder(whatBox, rewardBox)
   local post = W.Button(fb, L["Post order"], 120, function()
     local what = Util.Trim(whatBox:GetText() or "")
@@ -1113,8 +1182,8 @@ local function ordersTab(f, ctx)
     local index, memo = nil, {}
     local function picture(what)
       local hit = memo[what]
-      if hit then return hit[1], hit[2] end
-      local tex, link
+      if hit then return hit[1], hit[2], hit[3] end
+      local tex, link, recipeId
       link = Items.LinksIn(what)[1]
       if link then
         tex = Items.Describe(link).icon or QUESTION
@@ -1133,12 +1202,13 @@ local function ordersTab(f, ctx)
         end
         if e then
           tex, link = recipeIcon(e.id, e.item, e.prof), e.item and ("item:" .. e.item) or nil
+          recipeId = e.id
         else
           tex = icon("scroll", "INV_Scroll_03")
         end
       end
-      memo[what] = { tex, link }
-      return tex, link
+      memo[what] = { tex, link, recipeId }
+      return tex, link, recipeId
     end
 
     local rows, picked = {}, nil
@@ -1155,11 +1225,13 @@ local function ordersTab(f, ctx)
         if c.accepted[me] then crafting = crafting + 1 end
       elseif c.status == "done" then
         long, short = L["done, unpaid"], L["done, unpaid"]
+      elseif c.status == "declined" then
+        long, short = L["declined"], L["declined"]
       else
         long, short = L["paid"], L["paid"]
       end
-      if c.by == me and c.status ~= "paid" then mine = mine + 1 end
-      local reward = c.reward or 0
+      if c.by == me and c.status ~= "paid" and c.status ~= "declined" then mine = mine + 1 end
+      local reward = c.status == "declined" and 0 or (c.reward or 0)
       local row = {
         order = c, takers = names, status = long,
         setIcon = function(tex)
@@ -1176,7 +1248,7 @@ local function ordersTab(f, ctx)
     end
     -- the ones still to do first, then the finished ones (cancelled orders are not shown)
     for _, c in ipairs(orders) do if c.status == "open" or c.status == "done" then add(c) end end
-    for _, c in ipairs(orders) do if c.status == "paid" then add(c) end end
+    for _, c in ipairs(orders) do if c.status == "paid" or c.status == "declined" then add(c) end end
     picked = picked or rows[1]
     selected = picked and picked.order or nil
     selectedId = selected and selected.id or nil
@@ -1198,19 +1270,25 @@ local function ordersTab(f, ctx)
         L["Post what you need and the Crowns you offer. A crafter takes the order and hands you the item, you confirm with Received, and an officer pays the crafter."])
       who:Hide()
       if who.label then who.label:Hide() end
-      lineUp(db, { { take, 110, false }, { done, 100, false }, { pay, 110, false }, { cancel, 80, false } })
+      lineUp(db, { { take, 110, false }, { done, 100, false }, { pay, 110, false }, { decline, 90, false }, { cancel, 80, false } })
+      shopFor.recipe, shopFor.item, shopFor.count = nil, nil, nil
+      shopOrder:Picked(false)
       return
     end
     local takers = picked.takers
     if not (chosen and c.accepted[chosen]) then chosen = takers[1] end
     local isOpen, isMine = c.status == "open", c.by == me
     local guild = tonumber(HSQ.Crowns:Config().craft) or 0
-    local lines = {
-      fact(L["Posted by"], c.by .. DOT .. W.When(c.t)),
-      fact(L["Reward"], HSQ.Util.Plural(c.reward or 0, L["1 Crown"], L["%d Crowns"])),
-    }
-    if guild > 0 then lines[#lines + 1] = fact(L["Guild reward"], HSQ.Util.Plural(guild, L["1 Crown"], L["%d Crowns"])) end
+    local declined = c.status == "declined" -- nobody is paid for it
+    local lines = { fact(L["Posted by"], c.by .. DOT .. W.When(c.t)) }
+    if not declined then
+      lines[#lines + 1] = fact(L["Reward"], HSQ.Util.Plural(c.reward or 0, L["1 Crown"], L["%d Crowns"]))
+      if guild > 0 then lines[#lines + 1] = fact(L["Guild reward"], HSQ.Util.Plural(guild, L["1 Crown"], L["%d Crowns"])) end
+    end
     lines[#lines + 1] = fact(L["Status"], picked.status)
+    if declined then
+      lines[#lines + 1] = L["An officer declined this request. Nobody was paid and the bounty went back to its poster."]
+    end
     -- several crafters took it: say who made it before confirming (that question
     -- sits under the facts, so there is no hint line then)
     local ask = isOpen and isMine and #takers > 1
@@ -1233,10 +1311,16 @@ local function ordersTab(f, ctx)
       who:SetValue(chosen)
     end
     pick:Set((picture(c.what)), c.what, nil, lines, ask and 78 or 32)
+    -- "20 x Major Mana Potion": the materials for all twenty
+    local _, itemLink, recipeId = picture(c.what)
+    shopFor.recipe, shopFor.item = recipeId, itemLink and Items.IdFromLink(itemLink) or nil
+    shopFor.count = math.max(1, math.min(9999, tonumber(c.what:match("^%s*(%d+)%s*x%s")) or 1))
+    shopOrder:Picked(true, shopFor.recipe, shopFor.item)
     lineUp(db, {
       { take, 110, isOpen and not isMine and not c.accepted[me] },
       { done, 100, isOpen and isMine },
       { pay, 110, c.status == "done" and can },
+      { decline, 90, c.status == "done" and can and HSQ.Crowns.NewRules and HSQ.Crowns.NewRules() or false },
       { cancel, 80, isOpen and isMine },
     })
     done:SetEnabled(#takers > 0)
@@ -1455,7 +1539,8 @@ local function cooldownsTab(f, ctx)
     local lines = {
       fact(L["Crafter"], c.name .. DOT .. onlineWord(c.name)),
       fact(L["Profession"], c.prof),
-      fact(L["Ready"], picked.isReady and picked.when or (picked.when .. DOT .. W.When(c.ready))),
+      -- ("Ready: Yes", not "Ready: Ready now")
+      fact(L["Ready"], picked.isReady and L["Yes"] or (picked.when .. DOT .. W.When(c.ready))),
     }
     pick:Set(recipeIcon(c.id, c.item, c.prof), c.recipe, nil, lines, stacked and 62 or 32)
     local other = c.name ~= HSQ.Members.me
@@ -1469,6 +1554,7 @@ end
 -- guild has yet
 ---------------------------------------------------------------------------
 local PROF_MIN, PROF_MAX = 120, 240
+local PROF_HEAD, PROF_LINE = 88, 13 -- a profession card without its lines of text, and one such line
 
 local function mineTab(f)
   local mine = {}      -- Professions:Mine() (set by Refresh)
@@ -1494,6 +1580,20 @@ local function mineTab(f)
   local scroll = quietScroll(f)
   HSQ.Help:Anchor("artisans.mine.cards", scroll)
   local cards = {}
+  -- How many lines of text a profession's card holds (the same lines Refresh writes).
+  local function profLines(p)
+    local lines = 0
+    if p.recipes then
+      local cds = type(p.cds) == "table" and #p.cds or 0
+      if cds > 0 then lines = 1 + cds end
+      if p.t then lines = lines + 1 end
+    else
+      lines = 2 -- the hint to open the profession's window folds onto a second line
+    end
+    if not sharing then lines = lines + 1 end
+    return lines
+  end
+
   local function profCard(i)
     local c = cards[i]
     if c then return c end
@@ -1555,14 +1655,24 @@ local function mineTab(f)
     profBtn:SetWidth(math.max(120, math.min(240, rightW - 24)))
     fitEmpty(list, rightW - 24)
     place(none, f, 0, top, leftW, rest)
-    -- a card for each profession: they share the height, and scroll when they can't fit
+    -- a card for each profession: they share the height, and scroll when they can't fit.
+    -- A card with more lines than that height holds (a profession with two cooldowns has
+    -- four) is as much taller as its lines need, so none of them ends in "...".
     local n = #mine
     local ch = math.max(PROF_MIN, math.min(PROF_MAX, math.floor((rest - GAP * math.max(0, n - 1)) / math.max(1, n))))
-    local total = n * ch + math.max(0, n - 1) * GAP
+    local heights, total = {}, math.max(0, n - 1) * GAP
+    for i = 1, n do
+      heights[i] = math.max(ch, PROF_HEAD + profLines(mine[i]) * PROF_LINE)
+      total = total + heights[i]
+    end
     local sw = total > rest and (leftW - BAR) or leftW
     place(scroll, f, 0, top, sw, rest)
     scroll.child:SetHeight(math.max(10, total))
-    for i = 1, n do place(profCard(i), scroll.child, 0, (i - 1) * (ch + GAP), sw, ch) end
+    local y = 0
+    for i = 1, n do
+      place(profCard(i), scroll.child, 0, y, sw, heights[i])
+      y = y + heights[i] + GAP
+    end
   end
   f:SetScript("OnSizeChanged", layout)
 

@@ -91,6 +91,9 @@ Features.LIST = {
   { id = "milestones", modules = { "Milestones", "MilestoneWatch" },
     label = "Milestones",
     line = "Notices for big moments of guildmates and friends, and announcing your own." },
+  { id = "journey", modules = { "Journey" },
+    label = "Your journey",
+    line = "Keeps the road of your levels and opens your journey at the top level." },
 }
 
 -- What can never be switched off (Features:Set refuses these ids).

@@ -24,7 +24,7 @@ local GREY = { 0.55, 0.55, 0.55 } -- fixed color: grey for an item that is on th
 local WHITE = { 1, 1, 1 } -- common items: the normal ink (the skin turns white into ink)
 local HEAD = { 1, 0.82, 0 } -- fixed color: the game's gold for a section heading
 local ALL = "\1all"
-local WIDTH, HEIGHT, ROW_H = 420, 520, 32
+local WIDTH, HEIGHT, ROW_H = 420, 520, 40 -- (40: a row has a name and a small line under it; at 32 the line sat on the name)
 
 local function qualityColor(id)
   local Atlas = HSQ.Atlas

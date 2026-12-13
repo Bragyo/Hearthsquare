@@ -1,17 +1,26 @@
-// Imports the dungeons that are new in WoW: Forever (their bosses and the loot
-// players saw there) from the ForeverDB.net Companion into the separate
+// Imports the dungeons and raids that are new in WoW: Forever (their bosses and the
+// loot players saw there) from the ForeverDB.net Companion into the separate
 // "Hearthsquare Loot Data" add-on. Also the older (vanilla) dungeons and raids:
 // the drops players saw there in Forever and the game's own encounter numbers
 // (the loot audit, docs/LOOT-AUDIT.md, found Forever adds new items to most
 // vanilla bosses and numbers its encounters differently).
-//   node tools/import-foreverdb/import.js [version]        (default 0.89.0)
+//   node tools/import-foreverdb/import.js [version]        (default 0.91.0)
 // Input:  tools/data/foreverdb-companion-<version>/companion.zip, the add-on zip
 //         from https://foreverdb.net (downloaded by hand, with the user's yes).
 // Output: addon/Hearthsquare_LootData/ForeverLoot.lua, ForeverDB-NOTICE.txt and ForeverDB-LICENSE.txt
 //
 // The rules (docs/DATA_SOURCES.md):
-// - Only Data/Loot.lua and Data/Dungeons.lua are read, plus LICENSE.txt and
-//   NOTICE.txt. Never a code file.
+// - Only Data/Loot.lua, Data/Dungeons.lua and Data/Raids.lua are read, plus
+//   LICENSE.txt and NOTICE.txt. Never a code file. From Raids.lua only each raid's
+//   map number, size and level (Loot.lua and Dungeons.lua leave them at 0 until
+//   players have been inside), never its tips, abilities or wish lists.
+// - The raids: a place Loot.lua marks as new and Dungeons.lua calls a raid is
+//   written with raid = true. Its bosses are the game's encounter list, as for a
+//   dungeon, so each new read replaces them (the lists still change after a patch).
+//   A boss nobody has looted yet is written with no items; its rows come in by
+//   themselves once ForeverDB's players have seen them drop. If Raids.lua ever has
+//   loot for a new raid that Loot.lua does not, a warning is printed: look before
+//   taking anything from there (docs/DATA_SOURCES.md).
 // - Only facts: place, levels, bosses in the game's order with the game's
 //   encounter numbers, and the loot rows ForeverDB marks "f" (seen in Forever).
 //   For the older places only items of uncommon quality and better (rare and
@@ -26,11 +35,11 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const root = path.join(__dirname, "..", "..");
-const version = process.argv[2] || "0.89.0";
+const version = process.argv[2] || "0.91.0";
 const SRC = path.join(root, "tools", "data", "foreverdb-companion-" + version);
 const OUT = path.join(root, "addon", "Hearthsquare_LootData");
 const lua = path.join(root, "tools", "bin", "lua51", "lua5.1.exe");
-const WANTED = ["ForeverDB/Data/Loot.lua", "ForeverDB/Data/Dungeons.lua", "ForeverDB/LICENSE.txt", "ForeverDB/NOTICE.txt"];
+const WANTED = ["ForeverDB/Data/Loot.lua", "ForeverDB/Data/Dungeons.lua", "ForeverDB/Data/Raids.lua", "ForeverDB/LICENSE.txt", "ForeverDB/NOTICE.txt"];
 
 const zip = path.join(SRC, "companion.zip");
 if (WANTED.some((f) => !fs.existsSync(path.join(SRC, f)))) {
@@ -39,6 +48,7 @@ if (WANTED.some((f) => !fs.existsSync(path.join(SRC, f)))) {
 }
 const lootPath = path.join(SRC, "ForeverDB", "Data", "Loot.lua");
 const dungeonPath = path.join(SRC, "ForeverDB", "Data", "Dungeons.lua");
+const raidsPath = path.join(SRC, "ForeverDB", "Data", "Raids.lua");
 
 // their credit line: the first line of the file the loot comes from, kept as it is
 const credit = fs.readFileSync(lootPath, "utf8").split(/\r?\n/)[0];
@@ -47,14 +57,15 @@ if (!credit.startsWith("-- Data: ForeverDB.net (https://foreverdb.net)")) {
   process.exit(1);
 }
 
-const dump = execFileSync(lua, [path.join(__dirname, "dump.lua"), lootPath, dungeonPath], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const dump = execFileSync(lua, [path.join(__dirname, "dump.lua"), lootPath, dungeonPath, raidsPath], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 let built = "";
-const places = [], older = [];
+const places = [], older = [], warnings = [];
 let place = null, boss = null;
 for (const line of dump.split(/\r?\n/)) {
   const p = line.split("\t");
   if (p[0] === "V") built = p[1] || "";
-  else if (p[0] === "I") { place = { map: +p[1], min: +p[2], max: +p[3], name: p[4], bosses: [] }; places.push(place); boss = null; }
+  else if (p[0] === "I") { place = { map: +p[1], min: +p[2], max: +p[3], name: p[4], raid: p[5] === "raid", size: +p[6] || 0, bosses: [] }; places.push(place); boss = null; }
+  else if (p[0] === "W") warnings.push(p[3] + " (" + p[1] + "): Raids.lua has " + p[2] + " loot rows that are not Classic data, Loot.lua none. Nothing taken; see docs/DATA_SOURCES.md.");
   else if (p[0] === "O") { place = { map: +p[1], name: p[2], bosses: [] }; older.push(place); boss = null; }
   else if (p[0] === "B" && place) { boss = { enc: +p[1], kills: +p[2], name: p[3], items: [] }; place.bosses.push(boss); }
   else if (p[0] === "T" && place) { boss = { trash: true, name: "Other drops", items: [] }; place.bosses.push(boss); }
@@ -72,11 +83,12 @@ const q = (s) => '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '
 const num = (n) => String(Math.round(n * 100) / 100);
 const lines = [
   credit,
-  "-- Hearthsquare Loot Data: the dungeons that are new in WoW: Forever, their bosses and the loot players saw there.",
+  "-- Hearthsquare Loot Data: the dungeons and raids that are new in WoW: Forever, their bosses and the loot players saw there.",
   "-- Generated by Hearthsquare's tools/import-foreverdb/import.js from the ForeverDB.net Companion " + version,
-  "-- (its Data/Loot.lua and Data/Dungeons.lua), GPL v3 with an attribution term: their NOTICE.txt is ForeverDB-NOTICE.txt",
+  "-- (its Data/Loot.lua, Data/Dungeons.lua and Data/Raids.lua), GPL v3 with an attribution term: their NOTICE.txt is ForeverDB-NOTICE.txt",
   "-- in this folder. Only rows ForeverDB marks as seen in Forever are taken. World of Warcraft content is (c) Blizzard Entertainment.",
   "-- items = { itemID, chance%, ... }; chance 0 = seen, chance not measured. kills = looted kills the chances were measured over.",
+  "-- size = players (raids). A boss with no items: nobody has looted it yet; its bosses are the game's encounter list of this build.",
   "-- vanilla = the older dungeons and raids in the same shape: the drops players saw there in Forever (uncommon and better;",
   "-- rare and better for other drops) and enc = the encounter number the Forever client gives each boss. Not new places:",
   "-- the vanilla loot tables are LootData.lua's. Do not edit by hand.",
@@ -84,9 +96,11 @@ const lines = [
   '  source = "ForeverDB.net", url = "https://foreverdb.net", version = ' + q(version) + ", built = " + q(built) + ",",
   "  instances = {",
 ];
-let bossCount = 0, rowCount = 0;
+let bossCount = 0, rowCount = 0, raidCount = 0;
 for (const pl of places) {
-  lines.push("    { map = " + pl.map + ", name = " + q(pl.name) + ", raid = false, min = " + pl.min + ", max = " + pl.max + ", bosses = {");
+  if (pl.raid) raidCount++;
+  lines.push("    { map = " + pl.map + ", name = " + q(pl.name) + ", raid = " + pl.raid + (pl.size > 0 ? ", size = " + pl.size : "") +
+    ", min = " + pl.min + ", max = " + pl.max + ", bosses = {");
   for (const b of pl.bosses) {
     const items = b.items.map(([id, pct]) => id + "," + num(pct)).join(",");
     rowCount += b.items.length;
@@ -119,5 +133,6 @@ fs.writeFileSync(path.join(OUT, "ForeverLoot.lua"), lines.join("\n"));
 fs.copyFileSync(path.join(SRC, "ForeverDB", "NOTICE.txt"), path.join(OUT, "ForeverDB-NOTICE.txt"));
 // their licence text holds the attribution term (GPL v3 section 7(b)) the notice points to
 fs.copyFileSync(path.join(SRC, "ForeverDB", "LICENSE.txt"), path.join(OUT, "ForeverDB-LICENSE.txt"));
-console.log("ForeverDB " + version + ": " + places.length + " dungeons, " + bossCount + " bosses, " + rowCount + " loot rows; " +
+for (const w of warnings) console.log("Warning: " + w);
+console.log("ForeverDB " + version + ": " + (places.length - raidCount) + " dungeons and " + raidCount + " raids, " + bossCount + " bosses, " + rowCount + " loot rows; " +
   older.length + " older places, " + oldBosses + " bosses, " + oldRows + " rows -> addon/Hearthsquare_LootData/ForeverLoot.lua");

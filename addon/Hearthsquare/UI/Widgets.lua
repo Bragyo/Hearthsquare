@@ -256,6 +256,31 @@ function W.SettingSlider(parent, def)
   return holder
 end
 
+-- The width a dropdown needs to show its longest choice whole (text, left pad, arrow),
+-- never less than `least`. Measured in the language in use. Returns `least` when the
+-- text cannot be measured.
+function W.DropdownWidthFor(options, least)
+  least = least or 170
+  if type(options) ~= "table" then return least end
+  if not W.measureFS then
+    local host = _G.UIParent
+    if not (host and host.CreateFontString) then return least end
+    local skinned = HSQ.Skin and HSQ.Skin:Enabled()
+    W.measureFS = host:CreateFontString(nil, "OVERLAY", skinned and "HSQInkBody" or "GameFontHighlight")
+    W.measureFS:Hide()
+  end
+  local measureFS = W.measureFS
+  local widest = 0
+  for _, o in ipairs(options) do
+    if type(o) == "table" and type(o.label) == "string" then
+      measureFS:SetText(L[o.label])
+      local w = measureFS.GetUnboundedStringWidth and measureFS:GetUnboundedStringWidth() or measureFS:GetStringWidth()
+      if type(w) == "number" and w > widest then widest = w end
+    end
+  end
+  return math.max(least, math.ceil(widest) + 8 + 24 + 2)
+end
+
 -- A button that cycles through a setting's choices.
 function W.SettingChoice(parent, def)
   local holder = CreateFrame("Frame", nil, parent)
@@ -264,6 +289,8 @@ function W.SettingChoice(parent, def)
   holder.label:SetPoint("LEFT", 4, 0)
   local b = W.Dropdown(holder, 170, def.choices, function(v) HSQ.Settings:Set(def.key, v) end)
   b:SetPoint("LEFT", holder.label, "RIGHT", 10, 0)
+  holder.drop = b
+  function holder:NeededWidth(least) return W.DropdownWidthFor(def.choices, least) end
   function holder:Refresh() b:SetValue(HSQ.Settings:Get(def.key)) end
   W.AttachHelp(b, L[def.label], L[def.help])
   holder:EnableMouse(true)
@@ -554,6 +581,13 @@ local function buildDropList()
     r.text:SetPoint("RIGHT", r, "RIGHT", -2, 0)
     r.text:SetJustifyH("LEFT")
     r.text:SetWordWrap(false)
+    -- a thin line above an option that starts a new group (option.rule = true)
+    r.rule = r:CreateTexture(nil, "ARTWORK")
+    r.rule:SetHeight(1)
+    r.rule:SetPoint("TOPLEFT", r, "TOPLEFT", 2, 0)
+    r.rule:SetPoint("TOPRIGHT", r, "TOPRIGHT", -2, 0)
+    r.rule:SetColorTexture(HSQ.Skin:Role("highlight", 0.45))
+    r.rule:Hide()
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(HSQ.Skin:Role("highlight", 0.18))
@@ -583,6 +617,7 @@ local function buildDropList()
       if o then
         r.text:SetText(L[o.label])
         r.check:SetShown(o.value == owner.value)
+        r.rule:SetShown(o.rule == true and i > 1)
         r:Show()
       else
         r:Hide()
@@ -658,6 +693,11 @@ function W.NameMenuOptions(name)
   if name ~= me then
     opts[#opts + 1] = { value = "whisper", label = L["Whisper"] }
     if not (member and member.mobile) then opts[#opts + 1] = { value = "invite", label = L["Invite to group"] } end
+    -- to the guild: only with the right to invite, and never a guildmate
+    local O = HSQ.Officer
+    if not member and O and O.CanGuildInvite and O:CanGuildInvite() then
+      opts[#opts + 1] = { value = "guild", label = L["Invite to the guild"] }
+    end
   end
   if HSQ.SocialPage and HSQ.SocialPage.Show then
     opts[#opts + 1] = { value = "page", label = name == me and L["Your page"] or L["See their page"] }
@@ -665,12 +705,64 @@ function W.NameMenuOptions(name)
   if member and HSQ.MemberCard and HSQ.MemberCard.Show then opts[#opts + 1] = { value = "card", label = L["Member card"] } end
   local P = HSQ.People
   if P and P.CanAddFriend and P:CanAddFriend(name) then opts[#opts + 1] = { value = "friend", label = L["Add friend"] } end
+  if name ~= me then
+    -- a game: both sides need Hearthsquare, so a guildmate or friend who is online
+    local G, F = HSQ.Games, HSQ.Features
+    if G and G.Known and G:Known(name) and G:Online(name) and HSQ.GameHall and HSQ.GameHall.Challenge
+      and not (F and F.On and not F:On("games")) then
+      opts[#opts + 1] = { value = "game", label = L["Challenge to a game"] }
+    end
+  end
+  W.NameMenuExtras(name, opts)
   return opts
+end
+
+-- The lines every player menu ends with (added to `opts`; a thin line stands
+-- above each group): my own book (a star, a note, are they online), Copy name,
+-- then my blacklist and the game's Ignore list. The star, the note and the
+-- check are only for people in the book.
+function W.NameMenuExtras(name, opts)
+  local Util, M, P, F = HSQ.Util, HSQ.Members, HSQ.People, HSQ.Features
+  if type(name) ~= "string" or name == "" or Util.IsSecret(name) then return opts end
+  local isMe = name == (M and M.me)
+  local book = P and P.Get and not (F and F.On and not F:On("people"))
+  local from = #opts
+  if book and not isMe then
+    local rec = P:Get(name)
+    if rec then
+      if not rec.black then opts[#opts + 1] = { value = "star", label = rec.star and L["Remove star"] or L["Add star"] } end
+      opts[#opts + 1] = { value = "note", label = L["Write a note"] }
+      if P:CanCheck(name) then opts[#opts + 1] = { value = "check", label = L["Check if online"] } end
+    end
+  end
+  opts[#opts + 1] = { value = "copy", label = L["Copy name"] }
+  if opts[from + 1] and from > 0 then opts[from + 1].rule = true end
+  from = #opts
+  if book and P.CanBlacklist and P:CanBlacklist(name) then
+    opts[#opts + 1] = { value = "blacklist", label = P:Blacklisted(name) and L["Remove from blacklist"] or L["Add to blacklist"] }
+  end
+  if P and P.CanIgnore and P:CanIgnore(name) then
+    opts[#opts + 1] = { value = "ignore", label = P:IsIgnored(name) and L["Stop ignoring"] or L["Ignore"] }
+  end
+  if opts[from + 1] then opts[from + 1].rule = true end
+  return opts
+end
+
+-- Put a piece of text on the clipboard with the game's own call. Where the
+-- client has none, the text goes into the chat box to be copied from there.
+function W.CopyText(text)
+  if type(text) ~= "string" or text == "" or HSQ.Util.IsSecret(text) then return false end
+  if type(_G.CopyToClipboard) == "function" and pcall(_G.CopyToClipboard, text) then
+    HSQ:Print(string.format(L["Copied: %s"], text))
+    return true
+  end
+  HSQ.Util.OpenChat(text)
+  return false
 end
 
 -- Do one of the menu's actions for a full name (never split).
 function W.NameMenuAct(action, name)
-  local Util = HSQ.Util
+  local Util, P = HSQ.Util, HSQ.People
   if type(name) ~= "string" or name == "" or Util.IsSecret(name) then return end
   if action == "whisper" then
     Util.Whisper(name)
@@ -681,7 +773,41 @@ function W.NameMenuAct(action, name)
   elseif action == "card" then
     if HSQ.MemberCard and HSQ.MemberCard.Show then HSQ.MemberCard:Show(name) end
   elseif action == "friend" then
-    if HSQ.People and HSQ.People.AddFriend then HSQ.People:AddFriend(name) end
+    if P and P.AddFriend then P:AddFriend(name) end
+  elseif action == "guild" then
+    W.Confirm("HSQ_NAME_GUILD_INVITE", string.format(L["Invite %s to the guild?"], name), function()
+      if HSQ.Officer and HSQ.Officer.Invite and HSQ.Officer:Invite(name, true) then
+        HSQ:Print(string.format(L["Asked the game to invite %s to the guild."], name))
+      end
+    end)
+  elseif action == "game" then
+    if HSQ.GameHall and HSQ.GameHall.Challenge then HSQ.GameHall:Challenge(name) end
+  elseif action == "copy" then
+    W.CopyText(name)
+  elseif not P then
+    return
+  elseif action == "star" then
+    local rec = P:Get(name)
+    if rec then P:SetStar(name, not rec.star) end
+  elseif action == "note" then
+    if not P:Get(name) then return end
+    W.AskText("HSQ_PEOPLE_NOTE", string.format(L["Your note about %s. Only you see it."], name), P:Note(name) or "",
+      function(text) P:SetNote(name, text) end, P.NOTE_MAX)
+  elseif action == "check" then
+    -- (a who-search is only allowed from a click: this runs inside the menu's click)
+    local asked, why = P:Check(name, true)
+    if not asked and why == "wait" then HSQ:Print(L["One check every five seconds. Try again in a moment."]) end
+  elseif action == "blacklist" then
+    if P:Blacklisted(name) then
+      if P:Unblacklist(name) then HSQ:Print(string.format(L["%s is off your blacklist."], name)) end
+    elseif P:CanBlacklist(name) then
+      W.AskText("HSQ_PEOPLE_BLACKLIST", string.format(L["Add %s to your blacklist? You can write why. Only you see it."], name), "",
+        function(text)
+          if P:Blacklist(name, text) then HSQ:Print(string.format(L["%s is on your blacklist now."], name)) end
+        end, P.WHY_MAX, L["Add"])
+    end
+  elseif action == "ignore" then
+    P:SetIgnored(name, not P:IsIgnored(name))
   end
 end
 
@@ -692,7 +818,7 @@ function W.NameMenu(name)
   if #opts == 0 then return false end
   if not nameMenu then
     -- the kit's dropdown list with an unseen button as its owner
-    nameMenu = W.Dropdown(UIParent, 170, {}, function(action) W.NameMenuAct(action, nameMenu.target) end)
+    nameMenu = W.Dropdown(UIParent, 210, {}, function(action) W.NameMenuAct(action, nameMenu.target) end)
     nameMenu:SetHeight(2)
     nameMenu:SetAlpha(0)
     nameMenu:EnableMouse(false)
@@ -775,6 +901,36 @@ function W.AskCount(text, current, onAccept, max, min)
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
   }
   local dialog = StaticPopup_Show("HSQ_ASK_COUNT")
+  if type(dialog) == "table" then W.ShowDim(dialog) end
+end
+
+-- Ask for one line of text in the game's small pop-up with a box. onAccept(text)
+-- runs with what was typed (it may be empty). accept: the word on the first
+-- button ("Save" when not given).
+function W.AskText(id, text, current, onAccept, maxLetters, accept)
+  local function read(box)
+    local typed = box and box.GetText and box:GetText() or ""
+    onAccept(type(typed) == "string" and typed or "")
+  end
+  StaticPopupDialogs[id] = {
+    text = text, button1 = accept or L["Save"], button2 = L["Cancel"], hasEditBox = true,
+    maxLetters = maxLetters or 80, editBoxWidth = 260,
+    OnShow = function(self)
+      local e = self.editBox or self.EditBox
+      if not e then return end
+      e:SetText(current or "")
+      if e.HighlightText then e:HighlightText() end
+      if e.SetFocus then e:SetFocus() end
+    end,
+    OnAccept = function(self) read(self.editBox or self.EditBox) end,
+    EditBoxOnEnterPressed = function(self)
+      read(self)
+      if _G.StaticPopup_Hide then _G.StaticPopup_Hide(id) end
+    end,
+    EditBoxOnEscapePressed = function() if _G.StaticPopup_Hide then _G.StaticPopup_Hide(id) end end,
+    timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+  }
+  local dialog = StaticPopup_Show(id)
   if type(dialog) == "table" then W.ShowDim(dialog) end
 end
 
@@ -1024,11 +1180,14 @@ end
 function W.TabbedSection(body, tabs, builders, events)
   local frames = {}
   local function show(key)
+    -- (first of all: a tab that reads something as it comes up can ask the whole page to
+    -- redraw before this function ends, and that redraw goes by body.tab. Set last, it
+    -- showed the tab before it again and left the clicked tab's page blank.)
+    body.tab = key
     for k, fr in pairs(frames) do fr:SetShown(k == key) end
     -- a tab whose feature is switched off shows one card instead (UI/FeaturesPage.lua)
     local off = HSQ.FeatureCover and HSQ.FeatureCover:Tab(body, key, frames[key])
     if not off and frames[key] and frames[key].Refresh then frames[key]:Refresh() end
-    body.tab = key
   end
   local bar = W.Tabs(body, tabs, show)
   body.tabs = bar
@@ -1359,12 +1518,17 @@ end
 --   list:SetData({ { icon, setIcon, title, color = {r,g,b}, line, right, link, tooltip = {title, body},
 --                    selected, onClick } })
 --   list.rightWidth: room for the right-hand text (default 100).
+--   list.rightOneLine = true: the right-hand text stays on one line (set before the first SetData).
 --   list.emptyText, list.emptySketch, list.emptyHint: what an empty list shows (W.Empty).
 --   list.wrapLines = true: the grey line may take two lines instead of ending in
 --     "..." (the title, often a name, stays on one line). Best with rows of 44 or more.
 --   list.bar: the kit's scroll bar at the right edge, shown while rows are hidden.
 local function wrapRow(r, on)
   setWrap(r.line, on and 2 or nil)
+  -- (written from the top: a text too long for its two lines keeps the room of all its
+  -- lines, and the game centres the two it draws in that room, a line too low and over
+  -- the row below)
+  if r.line.SetJustifyV then r.line:SetJustifyV(on and "TOP" or "MIDDLE") end
   r.line:ClearAllPoints()
   if on then
     r.line:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -2)
@@ -1416,6 +1580,8 @@ function W.RichList(parent, rowHeight)
         r.right = W.Text(r, "", "GameFontHighlightSmall", "RIGHT")
         r.right:SetPoint("RIGHT", -8, 0)
         r.right:SetWidth(rw)
+        -- (a long text there ends in "..." instead of folding onto a second line over the row below)
+        if self.rightOneLine then r.right:SetWordWrap(false) end
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r:SetScript("OnClick", function(b, button) W.RowClick(b, button, b.data and b.data.onClick) end)
         r:SetScript("OnEnter", function(b)

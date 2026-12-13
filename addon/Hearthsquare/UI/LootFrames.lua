@@ -501,6 +501,17 @@ function LootFrames:BuildSession()
   hint:SetWordWrap(true)
 
   local selected, picked -- the picked item (its number) and the picked player
+  -- Anybody in the group can be given the item (the user, 2026-12-10): a
+  -- player who answered is picked in the list, one who did not is chosen here.
+  -- The names come from the session (Others): only a group the game names in full.
+  local NOBODY = ""
+  local otherDrop = W.Dropdown(db, 220, { { value = NOBODY, label = L["Somebody who did not answer"] } }, function(v)
+    picked = (v ~= NOBODY) and v or nil
+    f:Refresh()
+  end)
+  otherDrop:SetPoint("BOTTOMLEFT", db, "BOTTOMLEFT", ANNOUNCE_W + 10, 0)
+  W.AttachHelp(otherDrop, L["Somebody who did not answer"], L["Anybody in your group can be given the item, also a player who did not answer. On a Warmarks item you choose each time: free, or for a price."])
+  show(otherDrop, false)
   awardBtn:SetScript("OnClick", function()
     if selected then
       local ok, why = from():Award(selected)
@@ -532,12 +543,44 @@ function LootFrames:BuildSession()
     local item = s and i and s.items[i]
     if not item or not name then return end
     local question = string.format(L["Give %s to %s?"], str(Items.Display(item.link)), name)
+    local function n(v) return tostring(math.floor(v * 10 + 0.5) / 10) end
+    -- A Warmarks item for a player who did not answer: the loot master chooses
+    -- each time, free or for the price (the user, 2026-12-10). Three buttons,
+    -- each with its own call: Escape and Cancel give nothing.
+    local hand = src.HandPrice and src:HandPrice(i, name) or nil
+    if hand then
+      local text = question .. " " .. string.format(L["%s did not answer. Free, or for %s Warmarks?"], name, n(hand))
+      local has = src.PickCost and select(2, src:PickCost(i, name, true)) or nil
+      if has and hand > has then
+        text = text .. " " .. string.format(L["%s has %s: the price puts them at %s."], name, n(has), n(has - hand))
+      end
+      local function give(charge)
+        -- what was asked must still be true: they did not answer since, and the price is the same
+        if src:HandPrice(i, name) ~= hand then
+          HSQ:Print(string.format(L["Nothing was given: something changed for %s in the meantime. Look again."], name))
+          return
+        end
+        local ok, why
+        if charge then ok, why = src:Award(i, name, true) else ok, why = src:Award(i, name) end
+        if not ok and why then HSQ:Print(why) end
+      end
+      StaticPopupDialogs["HSQ_AWARD_HAND"] = {
+        text = text, button1 = string.format(L["Price: %d Warmarks"], hand), button2 = L["Free"], button3 = L["Cancel"],
+        selectCallbackByIndex = true,
+        OnButton1 = function() give(true) end,
+        OnButton2 = function() give(false) end,
+        OnButton3 = function() end,
+        timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+      }
+      local dialog = StaticPopup_Show("HSQ_AWARD_HAND")
+      if type(dialog) == "table" then W.ShowDim(dialog) end
+      return
+    end
     -- a pick by hand that costs more Warmarks than the player has: it stands,
     -- and the loot master is told where it leaves them
     local price, has
     if src.PickCost then price, has = src:PickCost(i, name) end
     if price and has and price > has then
-      local function n(v) return tostring(math.floor(v * 10 + 0.5) / 10) end
       question = question .. " " .. string.format(L["It costs %s Warmarks and %s has %s: this puts them at %s."], n(price), name, n(has), n(has - price))
     end
     W.Confirm("HSQ_AWARD_PICK", question, function()
@@ -554,6 +597,7 @@ function LootFrames:BuildSession()
     local main = math.floor((bw - 6) * 0.55)
     awardBtn:SetWidth(main); rerollBtn:SetWidth(main); undoBtn:SetWidth(main)
     giveBtn:SetWidth(bw - 6 - main)
+    otherDrop:SetWidth(math.max(140, math.min(240, bw - ANNOUNCE_W - 10 - 16)))
   end
   f:SetScript("OnSizeChanged", layout)
 
@@ -580,6 +624,22 @@ function LootFrames:BuildSession()
     for name in pairs(item.responses or {}) do if type(name) == "string" then names[name] = true end end
     for name in pairs(place) do names[name] = true end
     local council = HSQ.Permissions:Can("loot.council")
+    -- The Bid column shows a bid as it counts, not as it was typed: never more
+    -- than the bidder has. While the item is open the loot master's numbers
+    -- are capped by the standings the rules use; once it is awarded, each bid
+    -- stands as it counted then (resp.counted; from another loot master the
+    -- bids arrive as they were sent).
+    local capBy
+    if owner and not item.awarded and item.style == "wm" and (item.preset or (item.opts and item.opts.preset)) == "bid" then
+      local src = from()
+      if s.practice then capBy = s.standings elseif src.RuleStandings then capBy = src:RuleStandings() end
+    end
+    local function shownBid(resp, name)
+      if not resp or resp.bid == nil then return "" end
+      if resp.counted ~= nil then return resp.counted end
+      if capBy then return Decide.CountedBid(resp.bid, capBy, name) end
+      return resp.bid
+    end
     local rows, seen = {}, { roll = false, votes = false, eq = false }
     for name in pairs(names) do
       local resp = item.responses and item.responses[name]
@@ -600,7 +660,7 @@ function LootFrames:BuildSession()
       local row = {
         name = name, class = class,
         title = (MC and MC.ClassColor and MC.ClassColor(class) or "|cffffffff") .. name .. "|r",
-        resp = wants, roll = roll, bid = resp and resp.bid or "", wm = st and st.bal or "", votes = votes,
+        resp = wants, roll = roll, bid = shownBid(resp, name), wm = st and st.bal or "", votes = votes,
         eq = resp and resp.eq or "",
         res = streaks[name] and Util.Plural(streaks[name], L["1 raid"], L["%d raids"]) or "",
         rank = place[name], tier = TIER_RANK[resp and resp.tier or ""] or 4, rolled = resp and tonumber(resp.roll) or 0,
@@ -740,6 +800,7 @@ function LootFrames:BuildSession()
       cands.show = { resp = true, roll = true }
       cands:SetData({})
       show(awardBtn, false); show(rerollBtn, false); show(undoBtn, false); show(giveBtn, false)
+      show(otherDrop, false)
       hint:SetText("")
       return
     end
@@ -775,9 +836,16 @@ function LootFrames:BuildSession()
     end
     suggestion:SetText(view.suggestion)
 
+    -- who else can be given the item: the players in my group who did not
+    -- answer, when the game names the whole group (known = false: it does not)
+    local others, known = {}, true
+    if owner and not item.awarded and src.Others then others, known = src:Others(item) end
+    local isOther = false
+    for _, n in ipairs(others) do if n == picked then isOther = true end end
     -- the picked player must still be someone who can be given the item
-    if picked and (item.awarded or not (item.responses and item.responses[picked])) then picked = nil end
+    if picked and (item.awarded or not ((item.responses and item.responses[picked]) or isOther)) then picked, isOther = nil, false end
     view.picked = picked
+    view.others, view.othersKnown = others, known ~= false
     local answers, columns = answerRows(s, item, owner)
     cands.emptyText = L["Waiting for responses..."]
     cands.show = columns
@@ -791,18 +859,31 @@ function LootFrames:BuildSession()
     awardBtn:SetText(r and r.winner and string.format(L["Award to %s"], r.winner) or L["Award as suggested"])
     giveBtn:SetText(picked and string.format(L["Give to %s"], picked) or L["Give to a player"])
     giveBtn:SetEnabledWhy(picked ~= nil, L["Click a player's name first."])
+    -- the players who did not answer, where the hint stands otherwise
+    local choices = { { value = NOBODY, label = L["Somebody who did not answer"] } }
+    for _, n in ipairs(others) do choices[#choices + 1] = { value = n, label = n } end
+    otherDrop:SetOptions(choices)
+    otherDrop:SetValue(isOther and picked or NOBODY)
+    show(otherDrop, open and #others > 0)
     if item.awarded then view.hint = ""
-    elseif owner then view.hint = L["To give it to someone else, click their name first."]
+    elseif owner then
+      if #others > 0 then view.hint = ""
+      elseif known == false then view.hint = L["The game does not name your whole group here: only players who answered can be given the item."]
+      else view.hint = L["To give it to someone else, click their name first."] end
     else view.hint = HSQ.Permissions:Can("loot.council") and L["Click a player to vote for them."] or "" end
     hint:SetText(view.hint)
   end
 
   f.items, f.answers, f.box, f.hint, f.timer = items, cands, box, hint, timerBar
   f.buttons = { add = addBtn, announce = announceBtn, award = awardBtn, reroll = rerollBtn, undo = undoBtn, give = giveBtn,
-    skip = skipBtn, more = moreBtn }
+    skip = skipBtn, more = moreBtn, others = otherDrop }
   self.session = f
   HSQ:On("LOOT_SESSION_CHANGED", function() if f:IsShown() then f:Refresh() end end)
   HSQ:On("ATLAS_NAMES", function() if f:IsShown() then f:Refresh() end end) -- item names arrived
+  -- somebody joined or left my group: the list of who can be given the item follows
+  HSQ:OnWoW("GROUP_ROSTER_UPDATE", Util.Throttle(function()
+    if f:IsShown() and f.view and f.view.owner then f:Refresh() end
+  end, 1))
 end
 
 function LootFrames:ShowSession()
@@ -818,6 +899,7 @@ end
 local POP_W, POP_PAD, POP_TOP, MAX_ROWS = 420, 12, 34, 5
 local ROW_H, ROW_BID_H, ROW_GAP, BTN_H, BTN_GAP = 104, 120, 6, 28, 6
 local ROW_TIMER_H, POP_BAR_H = 22, 12 -- a row grows by this for its countdown bar
+local NEXT_W = 140 -- "Next items" in the title line, when more items are up than fit
 local ROW_INNER = POP_W - 2 * POP_PAD - 20 -- a card's width inside its own margins
 local BID_W = 64
 
@@ -949,6 +1031,26 @@ function LootFrames:BuildPopup()
   band:SetPoint("TOPLEFT", POP_PAD, -POP_TOP)
   band:SetPoint("TOPRIGHT", -POP_PAD, -POP_TOP)
   f.band = band
+  -- More items up than fit (the user, 2026-12-10): the ones that wait are a
+  -- click away. The pop-up shows MAX_ROWS at a time, the oldest first; "Next
+  -- items" goes on to the next ones and from the last back to the first.
+  -- It stands in the title line, where nothing moves when the cards change:
+  -- a second click can never land on an answer button.
+  f.page = 0
+  local nextBtn = W.Button(f, L["Next items"], NEXT_W, function()
+    f.page = (f.page or 0) + 1 -- past the last: Refresh starts again at the first
+    f.wrap = true
+    f:Refresh()
+  end, "stone")
+  nextBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -34, -6)
+  W.AttachHelp(nextBtn, L["Next items"], L["More items are up than fit here. This shows the next ones. Every item keeps its own time to answer."])
+  local pageText = W.Text(f, "", "GameFontHighlightSmall", "RIGHT")
+  pageText:SetPoint("RIGHT", nextBtn, "LEFT", -8, 0)
+  pageText:SetWidth(POP_W - 34 - NEXT_W - 8 - 84)
+  pageText:SetWordWrap(false)
+  show(nextBtn, false)
+  pageText:Hide()
+  f.next = nextBtn
 
   function f:Refresh()
     -- the real session, or the practice round: the answer buttons drawn here
@@ -971,10 +1073,22 @@ function LootFrames:BuildPopup()
     while #list > MAX_ROWS and k <= #list do
       if list[k].awarded or list[k].closed then table.remove(list, k) else k = k + 1 end
     end
-    while #list > MAX_ROWS do table.remove(list) end
+    -- still more than fit: none is dropped. They are shown MAX_ROWS at a time.
+    local total = #list
+    local pages = math.max(1, math.ceil(total / MAX_ROWS))
+    local page = tonumber(self.page) or 0
+    if page >= pages then page = self.wrap and 0 or (pages - 1) end
+    self.page, self.wrap = page, nil
+    local first = page * MAX_ROWS
+    local paged = total > MAX_ROWS
+    self.total, self.pages = total, pages
+    show(nextBtn, paged)
+    self.footText = paged and string.format(L["Items %d to %d of %d"], first + 1, math.min(total, first + MAX_ROWS), total) or nil
+    pageText:SetText(self.footText or "")
+    pageText:SetShown(paged)
     local y = top
     for i, r in ipairs(self.rows) do
-      local item = list[i]
+      local item = list[first + i]
       r.item = item
       if not item then r:Hide() else
         local height = ROW_H

@@ -30,14 +30,24 @@ Notify.READ_TIME = 3       -- a notice on screen this long when a fight starts c
 Notify.SOFT = 18019        -- the game's soft toast sound (SOUNDKIT.UI_BNET_TOAST)
 Notify.SOUND_GAP = 4       -- seconds in which only one notice sound plays
 local held = {}            -- what waits for the end of the fight, oldest first
-local fighting, pumping = false, false
+local fighting = false     -- the fight events: on from PLAYER_REGEN_DISABLED to PLAYER_REGEN_ENABLED
+local locked = false       -- the game's lock was seen on during this fight
+local pumping = false
 local lastSound = -math.huge
 
--- In a fight right now? The game's own answer, and the fight events (the
--- game says "not locked" for a moment while the fight starts).
+-- In a fight right now? The game's own answer, and the fight events.
+-- * A fight starts: the game still says "not locked" in that moment, so the
+--   event counts (and it counts alone on a client whose lock never comes on).
+-- * A fight ends: the game's lock is off before the event's handlers run, so
+--   once the lock was seen on and is off again the fight is over, for every
+--   handler of that event, whichever runs first (found by the shopping list,
+--   2026-12-11).
 function Notify.InCombat()
-  if fighting then return true end
-  return _G.InCombatLockdown ~= nil and _G.InCombatLockdown() and true or false
+  if _G.InCombatLockdown ~= nil and _G.InCombatLockdown() then
+    if fighting then locked = true end
+    return true
+  end
+  return fighting and not locked
 end
 
 -- The sound of a notice: never in a fight, and one sound at most in SOUND_GAP
@@ -197,7 +207,9 @@ end
 -- A fight starts: what is on screen goes away. A notice nobody had the time to
 -- read, or one with a button still to press, comes back after the fight.
 function Notify:OnFight()
-  fighting = true
+  fighting, locked = true, false
+  -- a moment later the game's lock is on: remember that it was seen
+  C_Timer.After(0, function() Notify.InCombat() end)
   local now = GetTime()
   for i = #shown, 1, -1 do
     local f = shown[i]
@@ -211,7 +223,7 @@ end
 
 -- The fight is over: what waited shows now.
 function Notify:AfterFight()
-  fighting = false
+  fighting, locked = false, false
   if pumping or #held == 0 then return end
   pumping = true
   C_Timer.After(Notify.AFTER_FIGHT, pump)
@@ -222,7 +234,7 @@ function Notify:OnEnable()
   HSQ:OnWoW("PLAYER_REGEN_ENABLED", function() Notify:AfterFight() end)
   -- a loading screen can swallow the end of a fight: ask the game again
   HSQ:OnWoW("PLAYER_ENTERING_WORLD", function()
-    fighting = false
+    fighting, locked = false, false
     if not Notify.InCombat() then Notify:AfterFight() end
   end)
 end

@@ -45,7 +45,13 @@ function MinimapButton:Build()
   b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 
   b:SetScript("OnClick", function(_, button)
-    if button == "RightButton" then HSQ.MainWindow:Open("settings") else HSQ.MainWindow:Toggle() end
+    if button == "RightButton" then
+      HSQ.MainWindow:Open("settings")
+    elseif HSQ.ShoppingWindow and type(_G.IsShiftKeyDown) == "function" and _G.IsShiftKeyDown() then
+      HSQ.ShoppingWindow:Toggle() -- (UI/ShoppingWindow.lua)
+    else
+      HSQ.MainWindow:Toggle()
+    end
   end)
   b:SetScript("OnDragStart", function(self)
     self:SetScript("OnUpdate", function()
@@ -63,6 +69,7 @@ function MinimapButton:Build()
     GameTooltip:SetText("Hearthsquare", 1, 0.82, 0)
     GameTooltip:AddLine(L["Left-click: open Hearthsquare"], 1, 1, 1)
     GameTooltip:AddLine(L["Right-click: open settings"], 1, 1, 1)
+    GameTooltip:AddLine(L["Shift-click: open your shopping list"], 1, 1, 1)
     GameTooltip:AddLine(L["Drag: move this button"], 0.7, 0.7, 0.7)
     GameTooltip:Show()
   end)

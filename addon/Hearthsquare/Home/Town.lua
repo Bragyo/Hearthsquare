@@ -172,8 +172,9 @@ end
 Town.FLAG_SOURCES = {
   -- Tavern: who's around
   tavern = function()
-    local n = (HSQ.Members.online or 0) - 1
-    if n > 0 then return string.format(L["%d online"], n), Util.Plural(n, L["1 guildmate is online."], L["%d guildmates are online."]) end
+    local n = HSQ.Members:OnlineCount()
+    -- the number counts me; the flag is only worth showing when somebody else is there
+    if n > 1 then return string.format(L["%d online"], n), Util.Plural(n, L["1 guild member is online."], L["%d guild members are online."]) end
   end,
   -- Town Hall: news I haven't read
   townhall = function()
