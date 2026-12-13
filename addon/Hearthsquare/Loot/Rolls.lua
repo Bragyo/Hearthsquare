@@ -48,8 +48,11 @@ local _, HSQ = ...
 local Rolls = HSQ:NewModule("Rolls")
 local Settings, Util, L = HSQ.Settings, HSQ.Util, HSQ.L
 
+-- Off until the player switches it on (since 1.1.1; 1.1.0 had it on). A player
+-- who set the switch by hand keeps what they set: only a switch never touched
+-- follows this default.
 Settings:Define({
-  key = "rollWindow", category = "loot", default = true,
+  key = "rollWindow", category = "loot", default = false,
   label = "Roll window",
   help = "Shows Hearthsquare's own window for the game's Need, Greed and Pass rolls in a party or a raid, in place of the game's small roll frames. Switch it off and the game's own frames are back at once.",
 })
@@ -219,7 +222,7 @@ local function gameHolds()
 end
 Rolls.GameHolds = gameHolds
 
--- Take the rolls over. Only when the switch is on, the window was built
+-- Take the rolls over. Only when the switch is on (it is off by default), the window was built
 -- without an error and the game's event frame was found for certain.
 function Rolls:Activate()
   if self.active then return true end

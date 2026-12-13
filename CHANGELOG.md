@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 (2026-12-13)
+
+### Changed
+- **Loot rolls:** Hearthsquare's roll window is now off until you switch it on. After this update the game's own Need, Greed and Pass frames are back for everybody who did not set the switch by hand. To use the window, switch on "Roll window" in the settings under Loot, or on its card in the "What's new" window (`/hsq news`).
+
 ## 1.1.0 (2026-12-13)
 
 ### New

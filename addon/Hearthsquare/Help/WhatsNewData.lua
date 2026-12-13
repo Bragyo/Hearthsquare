@@ -31,7 +31,8 @@ HSQ.WhatsNewData = {
       {
         id = "rolls", icon = "Interface\\Icons\\INV_Misc_Dice_01",
         title = L["Loot rolls: a window for Need, Greed and Pass"],
-        text = L["Every item that drops gets a small card with the time left and one line of counts. Point at a card to see who chose what. In a fight only a thin strip shows, and the window comes up by itself when a roll is about to run out. You roll only with your own click. The switch is Roll window in the settings under Loot."],
+        text = L["Every item that drops gets a small card with the time left and one line of counts. Point at a card to see who chose what. In a fight only a thin strip shows, and the window comes up by itself when a roll is about to run out. You roll only with your own click. The window is off until you switch it on, here or in the settings under Loot."],
+        settings = { "rollWindow" },
       },
       {
         -- (this card is the notice the talents wait for: Guild/Talents.lua, Talents:Noticed)
