@@ -26,6 +26,46 @@ end
 
 HSQ.WhatsNewData = {
   {
+    version = "1.1.2", date = "2026-12-23",
+    cards = {
+      {
+        id = "recipebook", icon = "Interface\\Icons\\INV_Misc_Book_11",
+        title = L["Recipe book: who in the guild knows what"],
+        text = L["Artisan's Row has a new tab with every recipe of a profession: how many guildmates know it, who they are, and who still needs it. Recipe lists now travel by themselves, so a recipe a guildmate just learned shows up for everybody."],
+        open = function() page("artisans", "book") end,
+      },
+      {
+        id = "myrecipes", icon = "Interface\\Icons\\INV_Misc_Note_02",
+        title = L["My recipes: mark the ones you want"],
+        text = L["The tab My professions lists every recipe of your profession, with a tick for the ones you know. Mark a recipe as wanted, and guildmates who find its scroll see that you need it. It goes to the guild only when you share your professions."],
+        open = function() page("artisans", "mine") end,
+      },
+      {
+        id = "scrolls", icon = "Interface\\Icons\\INV_Scroll_03",
+        title = L["Recipe scrolls say who needs them"],
+        text = L["Point at a recipe, a pattern or plans: the tooltip says how many guildmates know it and who still needs it. The Recipe book also counts the scrolls in your bags that a guildmate could use."],
+      },
+      {
+        id = "shopping", icon = "Interface\\Icons\\INV_Misc_Bag_10",
+        title = L["Shopping list: change a line with a click"],
+        text = L["Click a line and it shows a minus, a plus and an x: fewer, more, or off the list. Click the number to type it. Texts that could not be read are fixed too."],
+        open = function() HSQ.HandleSlash("shop") end,
+      },
+      {
+        id = "sounds", icon = "Interface\\Icons\\INV_Misc_Bell_01",
+        title = L["One switch for all sounds"],
+        text = L["Switch it off, here or in the settings under General, and Hearthsquare plays no sounds at all. Your other sound switches keep what you set."],
+        settings = { "allSounds" },
+      },
+      {
+        id = "hyjal", icon = "Interface\\Icons\\INV_Box_02",
+        title = L["Loot Atlas: the first loot of Hyjal Summit"],
+        text = L["Many items of the raid now stand under the boss they belong to, and the older dungeons have more drops and better chances. For this you need the free Hearthsquare Loot Data add-on, version 1.1.2 or newer."],
+        open = function() if HSQ.LootBrowser then HSQ.LootBrowser:Open() end end,
+      },
+    },
+  },
+  {
     version = "1.1.0", date = "2026-12-13",
     cards = {
       {
@@ -106,7 +146,7 @@ HSQ.WhatsNewData = {
       {
         id = "support", icon = "Interface\\Icons\\INV_Misc_Note_01",
         title = L["Something broke? A report to copy"],
-        text = L["The Support report puts what a bug report needs into one text, with no names in it. You find it in the settings under About, or with /hsq support."],
+        text = L["The Support report puts what a bug report needs into one text, with no names in it. Copy it and leave it as a comment on Hearthsquare's CurseForge page. You find it in the settings under About, or with /hsq support."],
         open = function() if HSQ.Support and HSQ.Support.Show then HSQ.Support:Show() end end,
       },
     },

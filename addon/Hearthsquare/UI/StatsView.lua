@@ -49,7 +49,7 @@ local function togglePin(key)
   local P = HSQ.PlayerStats
   if not P then return end
   local res, why = P:TogglePin(key)
-  if PlaySound then pcall(PlaySound, res == "off" and 857 or 856) end
+  HSQ.PlaySound(res == "off" and 857 or 856)
   if not res and why == "full" then
     HSQ:Print(L["Four numbers are pinned already. Take one pin away first."])
   end
@@ -108,7 +108,7 @@ local function makeHead(parent)
   cb.label:SetPoint("RIGHT", cb, "LEFT", -2, 1)
   cb:SetScript("OnClick", function(self)
     local on = self:GetChecked() and true or false
-    if PlaySound then pcall(PlaySound, on and 856 or 857) end
+    HSQ.PlaySound(on and 856 or 857)
     if HSQ.PlayerStats and h.group then HSQ.PlayerStats:SetShown(h.group, on) end
   end)
   cb:SetScript("OnEnter", function(self)

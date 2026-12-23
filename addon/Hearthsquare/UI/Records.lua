@@ -117,7 +117,7 @@ local function checkBox(parent, text, onChange)
   cb:SetHitRectInsets(-((type(lw) == "number" and lw or 140) + 4), 0, 0, 0)
   cb:SetScript("OnClick", function(self)
     local on = self:GetChecked() and true or false
-    if PlaySound then pcall(PlaySound, on and 856 or 857) end
+    HSQ.PlaySound(on and 856 or 857)
     onChange(on)
   end)
   return cb
@@ -311,7 +311,7 @@ local function rosterTable(parent, columns, markTexture, rowHeight)
     r.fold.tex = r.fold:CreateTexture(nil, "ARTWORK")
     r.fold.tex:SetAllPoints()
     r.fold:SetScript("OnClick", function()
-      if PlaySound then pcall(PlaySound, 856) end
+      HSQ.PlaySound(856)
       if r.data and t.onFold then t.onFold(r.data) end
     end)
     r.fold:SetScript("OnEnter", function(self)

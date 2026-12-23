@@ -208,7 +208,7 @@ function W.SettingCheck(parent, def)
   cb:SetHitRectInsets(0, -260, 0, 0)
   cb:SetScript("OnClick", function(self)
     HSQ.Settings:Set(def.key, self:GetChecked() and true or false)
-    if PlaySound then pcall(PlaySound, self:GetChecked() and 856 or 857) end
+    HSQ.PlaySound(self:GetChecked() and 856 or 857)
   end)
   function cb:Refresh() self:SetChecked(HSQ.Settings:Get(def.key) and true or false) end
   W.AttachHelp(cb, L[def.label], L[def.help])
@@ -957,6 +957,51 @@ end
 
 -- Edit boxes that accept shift-clicked item links.
 local linkBoxes = {}
+
+-- A shift-click on a stack in the bags (or on a vendor's goods) does two things
+-- in the game: it offers the item's link, and when nobody took the link it
+-- opens the small window that splits the stack. The chat box is spared the
+-- second (the game sees that chat took the link); an add-on's box is not, so
+-- the split window opened on top of every item put into one of these boxes
+-- (the user, 2026-12-14). So when a box here has just taken a link, the split
+-- window that this very click opens is closed again. Nothing else changes:
+-- with no box of ours in focus a shift-click splits a stack as always.
+-- With a controller the split window is part of the game's own controller
+-- handling and is left alone. Closing it writes one field of the clicked bag
+-- button (hasStackSplit) from add-on code; the game reads that field only
+-- when the button hides, to close this same window, so nothing is blocked.
+local linkClick = false -- true from a taken link until that click is over (the next frame)
+local function splitWindow()
+  local S = _G.StackSplitFrame
+  if type(S) ~= "table" or type(S.IsShown) ~= "function" or type(S.Hide) ~= "function" then return nil end
+  local IU = _G.InputUtil
+  if type(IU) == "table" and type(IU.IsGamepadUIEnabled) == "function" then
+    local ok, on = pcall(IU.IsGamepadUIEnabled)
+    if not ok or on then return nil end
+  end
+  return S
+end
+local function linkTaken()
+  local S = splitWindow()
+  if not S or linkClick then return end
+  if not W.splitHooked and type(S.HookScript) == "function" then
+    W.splitHooked = true
+    -- the game opens it right after the link was offered, inside the same click
+    S:HookScript("OnShow", function(self) if linkClick then pcall(self.Hide, self) end end)
+  end
+  -- one that is open already is only moved to the clicked stack, and tells nobody
+  local wasShown, wasOwner = S:IsShown() and true or false, S.owner
+  linkClick = true
+  local function over()
+    linkClick = false
+    -- (a key held down while it was open: the game lets go of that key when the window
+    -- closes, which an add-on must not set off, so it stays)
+    if type(S.down) == "table" and next(S.down) ~= nil then return end
+    if S:IsShown() and (not wasShown or S.owner ~= wasOwner) then pcall(S.Hide, S) end
+  end
+  if _G.C_Timer and _G.C_Timer.After then _G.C_Timer.After(0, over) else over() end
+end
+
 function W.LinkBox(parent, width)
   local e = W.EditBox(parent, width)
   linkBoxes[#linkBoxes + 1] = e
@@ -964,9 +1009,15 @@ function W.LinkBox(parent, width)
     -- shift-clicked links reach ChatFrameUtil.InsertLink on current clients;
     -- older ones use the ChatEdit_InsertLink global. Hook whichever exists.
     local function onLink(text)
+      local took = false
+      if HSQ.Util.IsSecret(text) then return end -- a link the game hides cannot be read
       for _, box in ipairs(linkBoxes) do
-        if box:IsVisible() and box:HasFocus() and type(text) == "string" then box:Insert(text) end
+        if box:IsVisible() and box:HasFocus() and type(text) == "string" then
+          box:Insert(text)
+          took = true
+        end
       end
+      if took then pcall(linkTaken) end
     end
     local CFU = _G.ChatFrameUtil
     if CFU and type(CFU.InsertLink) == "function" then

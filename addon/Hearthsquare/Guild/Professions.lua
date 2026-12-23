@@ -7,11 +7,62 @@ local Professions = HSQ:NewModule("Professions")
 local Util, L, Items = HSQ.Util, HSQ.L, HSQ.Items
 
 local ASK_EVERY = 15 * 60
+-- The ask at login and after a loading screen: a member on 1.1.1 or older answers every
+-- ask with whole lists, so many of these at once would fill that member's send queue.
+Professions.ASK_BY_ITSELF = 4 * 3600
+-- How lists reach the guild by themselves (docs/RECIPES-PLAN.md):
+Professions.TELL_WAIT = 30      -- seconds after my recipes changed before the guild is told (five recipes at a trainer are one message)
+Professions.TELL_MAX = 120      -- ... and never later than this after the first change
+Professions.ANSWER_WAIT = 8     -- seconds asks for my lists are gathered, so many askers get one answer
+Professions.ANSWER_GUILD = 3    -- from this many askers on the answer goes to the guild once, not one whisper each
+Professions.FETCH_EVERY = 10 * 60 -- one member is asked for their lists at most this often
+Professions.FETCH_PACE = 2      -- seconds between two members asked
+Professions.MAX_RECIPES = 1500  -- recipes in one list (a longer one is not a list the game made)
+Professions.MAX_WISHES = 60     -- recipes one member may mark as wanted in one profession
 
 local function call(fn, ...)
   if type(fn) ~= "function" then return nil end
   local ok, a, b, c, d, e, f, g = pcall(fn, ...)
   if ok then return a, b, c, d, e, f, g end
+end
+
+-- Recipe numbers may arrive as numbers or as text, depending on how they travelled.
+local function at(t, id)
+  if type(t) ~= "table" then return nil end
+  local v = t[id]
+  if v == nil then v = t[tostring(id)] end
+  if v == nil and tonumber(id) then v = t[tonumber(id)] end
+  return v
+end
+
+-- Is this number in the list?
+local function inList(list, id)
+  if type(list) ~= "table" then return false end
+  local n = tonumber(id)
+  for _, v in ipairs(list) do
+    if v == id or (n and tonumber(v) == n) then return true end
+  end
+  return false
+end
+
+-- The list without one number (a new list: lists are shared between tables).
+local function without(list, id)
+  local out, n = {}, tonumber(id)
+  for _, v in ipairs(type(list) == "table" and list or {}) do
+    if not (v == id or (n and tonumber(v) == n)) then out[#out + 1] = v end
+  end
+  return out
+end
+
+-- Do two lists hold the same numbers (in any order)?
+local function sameList(a, b)
+  if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+  local seen = {}
+  for _, v in ipairs(a) do seen[tonumber(v) or v] = true end
+  for _, v in ipairs(b) do
+    if not seen[tonumber(v) or v] then return false end
+  end
+  return true
 end
 
 local function mine()
@@ -43,6 +94,7 @@ local function cache()
   if type(c.people) ~= "table" then c.people = {} end
   if type(c.known) ~= "table" then c.known = {} end
   if type(c.names) ~= "table" then c.names = {} end
+  if type(c.need) ~= "table" then c.need = {} end -- [recipe] = the skill its scroll asks for, where one was seen
   local stamp = HSQ.Members and HSQ.Members.version
   if type(c.people) == "table" and rekeyed ~= stamp then
     rekeyed = stamp
@@ -121,10 +173,28 @@ local function made(id)
   return item or nil
 end
 
--- Read the open profession window.
+-- Is the open profession window the player's own list? Not one opened from a link
+-- in chat, the game's guild view of a member, or a crafting window at an NPC: those
+-- show somebody else's recipes (the game's own window makes the same check).
+Professions.FOREIGN = { "IsTradeSkillLinked", "IsTradeSkillGuild", "IsTradeSkillGuildMember", "IsNPCCrafting" }
+function Professions.OwnWindow()
+  local T = C_TradeSkillUI
+  if not T then return false end
+  for _, name in ipairs(Professions.FOREIGN) do
+    local fn = T[name]
+    if type(fn) == "function" then
+      local ok, foreign = pcall(fn)
+      if ok and foreign then return false end
+    end
+  end
+  return true
+end
+
+-- Read the open profession window (only my own: see OwnWindow).
 function Professions:Scan()
   local T = C_TradeSkillUI
   if not (T and T.GetAllRecipeIDs) then return end
+  if not Professions.OwnWindow() then return end
   local profName, skill
   if T.GetBaseProfessionInfo then
     local info = call(T.GetBaseProfessionInfo)
@@ -137,14 +207,16 @@ function Professions:Scan()
   -- the game answers with an empty name while the window is still filling in
   if not Professions.ValidName(profName) then return end
   local ids = call(T.GetAllRecipeIDs) or {}
-  local learned, all, outputs, cds = {}, {}, {}, {}
+  -- rest: the recipes not learned that make no item (an enchant); the others not
+  -- learned are the keys of outputs. Together with learned: the game's full list.
+  local learned, all, outputs, cds, rest = {}, {}, {}, {}, {}
   local c = cache()
   local now = Util.Now()
   local before = mine()[profName]
   local oldCds = type(before) == "table" and type(before.cds) == "table" and before.cds or {}
   for _, id in ipairs(ids) do
     local info = T.GetRecipeInfo and call(T.GetRecipeInfo, id)
-    local known = false
+    local known, makes = false, false
     all[#all + 1] = id
     if type(info) == "table" then
       if c and info.name then c.names[id] = info.name end
@@ -155,13 +227,14 @@ function Professions:Scan()
     end
     if T.GetRecipeOutputItemData then
       local out = call(T.GetRecipeOutputItemData, id)
-      if type(out) == "table" and out.itemID then outputs[id] = out.itemID end
+      if type(out) == "table" and out.itemID then outputs[id] = out.itemID; makes = true end
     end
+    if not known and not makes then rest[#rest + 1] = id end
     if T.GetRecipeCooldown then
       local secs = call(T.GetRecipeCooldown, id)
       local old = oldCds[id]
       if type(secs) == "number" and secs > 0 then
-        cds[id] = now + secs
+        cds[id] = math.floor(now + secs + 0.5)
       elseif known and type(old) == "number" and old <= now then
         -- a cooldown seen earlier that has ended: kept, so the recipe still shows as ready
         cds[id] = old
@@ -171,23 +244,246 @@ function Professions:Scan()
   -- a window that is still filling in can answer with no learned recipe at
   -- all: a list read earlier is never replaced by an empty one
   if #learned == 0 and type(before) == "table" and type(before.recipes) == "table" and #before.recipes > 0 then return end
+  -- what I marked as wanted stays, without what I have learned since
+  local wants = {}
+  for _, id in ipairs(type(before) == "table" and type(before.wants) == "table" and before.wants or {}) do
+    if not inList(learned, id) then wants[#wants + 1] = id end
+  end
+  -- the guild hears of it when the recipes themselves changed (not for a skill point or a cooldown)
+  local changed = type(before) ~= "table" or not sameList(before.recipes, learned) or not sameList(before.unlearned, rest)
   local p = mine()
-  p[profName] = { skill = skill, recipes = learned, outputs = outputs, cds = cds, t = now }
+  p[profName] = { skill = skill, recipes = learned, outputs = outputs, cds = cds, unlearned = rest, wants = wants, t = now }
+  if HSQ.DB.char then HSQ.DB.char.profEmptied = nil end
+  self.myDigest = nil
   if c then
     c.known[profName] = c.known[profName] or {}
     for _, id in ipairs(all) do c.known[profName][id] = true end
     self:Store(HSQ.Members.me, self:Summary())
   end
   HSQ:Fire("PROFESSIONS_UPDATED")
+  if changed then self:TellGuild() end
 end
 
--- What we share: { [profession] = { skill, r = {ids}, o = {id = item}, cd = {id = readyAt} } }
+-- Which of my professions a recipe belongs to: the one whose window listed it,
+-- else what the game says about the recipe. nil when none of mine is known to hold it.
+local function myProfessionOf(id)
+  local c = cache()
+  for prof, p in pairs(mine()) do
+    if type(p) == "table" and type(p.recipes) == "table" then
+      if at(p.outputs, id) ~= nil or inList(p.unlearned, id) or inList(p.recipes, id)
+        or (c and type(c.known[prof]) == "table" and at(c.known[prof], id)) then
+        return prof
+      end
+    end
+  end
+  local T = C_TradeSkillUI
+  local info = T and T.GetProfessionInfoByRecipeID and call(T.GetProfessionInfoByRecipeID, id)
+  if type(info) == "table" then
+    for _, field in ipairs({ "parentProfessionName", "professionName" }) do
+      local name = info[field]
+      local p = type(name) == "string" and not Util.IsSecret(name) and mine()[name]
+      if type(p) == "table" and type(p.recipes) == "table" then return name end
+    end
+  end
+  return nil
+end
+
+-- A recipe learned just now (the game says so, whichever window is open or none): it
+-- joins my saved list at once and the guild is told. True when the list changed. A
+-- recipe of a profession whose window was never opened here waits for that window.
+function Professions:Learned(recipeId)
+  local id = tonumber(recipeId)
+  if not id or Util.IsSecret(recipeId) then return false end
+  local prof = myProfessionOf(id)
+  local p = prof and mine()[prof]
+  if not p or inList(p.recipes, id) then return false end
+  -- new lists, never a changed one: the saved copy for the pages shares these tables
+  local learned = {}
+  for i, v in ipairs(p.recipes) do learned[i] = v end
+  learned[#learned + 1] = id
+  p.recipes = learned
+  p.unlearned = without(p.unlearned, id)
+  p.wants = without(p.wants, id)
+  if at(p.outputs, id) == nil then
+    local item = made(id)
+    if item then
+      p.outputs = type(p.outputs) == "table" and p.outputs or {}
+      p.outputs[id] = item
+    end
+  end
+  self.myDigest = nil
+  local c = cache()
+  if c then
+    c.known[prof] = type(c.known[prof]) == "table" and c.known[prof] or {}
+    c.known[prof][id] = true
+    self:Store(HSQ.Members.me, self:Summary())
+  else
+    HSQ:Fire("PROFESSIONS_UPDATED")
+  end
+  self:TellGuild()
+  return true
+end
+
+-- My saved lists changed by my own hand (a wish, a profession forgotten): my own copy
+-- for the pages follows, and the guild is told.
+local function mineChanged(self)
+  self.myDigest = nil
+  if cache() then self:Store(HSQ.Members.me, self:Summary()) else HSQ:Fire("PROFESSIONS_UPDATED") end
+  self:TellGuild()
+end
+
+-- Did I mark this recipe as wanted?
+function Professions:Wished(recipeId)
+  local id = tonumber(recipeId)
+  if not id then return false end
+  for _, p in pairs(mine()) do
+    if type(p) == "table" and inList(p.wants, id) then return true end
+  end
+  return false
+end
+
+-- Mark a recipe of one of my professions as wanted, or take the mark off. Only a recipe
+-- I have not learned. True when the mark changed; false (and why, when there is a reason
+-- to tell) when not. Guildmates see who wants a recipe first under "Still needs it".
+function Professions:SetWish(recipeId, on)
+  local id = tonumber(recipeId)
+  local prof = id and myProfessionOf(id)
+  local p = prof and mine()[prof]
+  if type(p) ~= "table" then return false end
+  on = on and true or false
+  if on == inList(p.wants, id) then return false end
+  if on then
+    if inList(p.recipes, id) then return false end
+    local had = type(p.wants) == "table" and p.wants or {}
+    if #had >= Professions.MAX_WISHES then
+      return false, string.format(L["You can mark %d recipes of one profession as wanted."], Professions.MAX_WISHES)
+    end
+    local wants = {}
+    for i, v in ipairs(had) do wants[i] = v end
+    wants[#wants + 1] = id
+    p.wants = wants
+  else
+    p.wants = without(p.wants, id)
+  end
+  mineChanged(self)
+  return true
+end
+
+-- Did I drop my last saved profession not long ago? Then the guild still hears "none",
+-- so a copy kept by somebody who was offline that day goes too.
+Professions.EMPTY_SAID = 30 * 86400
+function Professions:JustEmptied()
+  local t = HSQ.DB.char and tonumber(HSQ.DB.char.profEmptied)
+  return t ~= nil and next(mine()) == nil and Util.Now() - t < Professions.EMPTY_SAID
+end
+
+-- Forget one of my saved professions: one I dropped, or a list that was never mine (a
+-- version before 1.2 read a linked profession as my own). The guild is told. Opening
+-- the profession's window reads it again.
+function Professions:ForgetMine(prof)
+  local p, c = mine(), cache()
+  if p[prof] == nil and not (c and c.known[prof] ~= nil) then return false end
+  p[prof] = nil
+  if c then c.known[prof] = nil end
+  if next(p) == nil and HSQ.DB.char then HSQ.DB.char.profEmptied = Util.Now() end
+  mineChanged(self)
+  return true
+end
+
+-- The skill a recipe scroll asks for and the profession it names, read from the scroll's
+-- own tooltip line ("Requires Alchemy (275)": the game's ITEM_MIN_SKILL, in whichever
+-- language the game runs). data: the game's tooltip data. nil when there is no such line.
+local skillPattern
+function Professions.ScrollNeed(data)
+  local fmt = _G.ITEM_MIN_SKILL
+  if type(fmt) ~= "string" or type(data) ~= "table" or type(data.lines) ~= "table" then return nil end
+  if not skillPattern then
+    local p = fmt:gsub("([%(%)%.%+%-%*%?%[%]%^])", "%%%1")
+    p = p:gsub("%%%d+%$s", "(.-)"):gsub("%%s", "(.-)")
+    p = p:gsub("%%%d+%$d", "(%%d+)"):gsub("%%d", "(%%d+)")
+    skillPattern = p
+  end
+  for i = 1, math.min(#data.lines, 20) do
+    local line = data.lines[i]
+    local text = type(line) == "table" and line.leftText or nil
+    if type(text) == "string" and not Util.IsSecret(text) then
+      text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+      local a, b = text:match(skillPattern)
+      if a and b then
+        -- the number is the skill, the other part the profession (their order follows the language)
+        if tonumber(b) then return tonumber(b), a end
+        if tonumber(a) then return tonumber(a), b end
+      end
+    end
+  end
+  return nil
+end
+
+-- The skill a recipe's scroll asks for, kept from the day such a scroll was seen (in a
+-- tooltip, or in my bags): with it the pages can say who can learn a recipe now.
+function Professions:NoteNeed(recipeId, skill)
+  local id, n, c = tonumber(recipeId), tonumber(skill), cache()
+  if not (id and n and c) or n < 1 or n > 2000 then return end
+  if c.need[id] ~= n then c.need[id] = n end
+end
+function Professions:NeedOf(recipeId)
+  local id, c = tonumber(recipeId), cache()
+  return id and c and tonumber(c.need[id]) or nil
+end
+
+-- What we share: { [profession] = { skill, r = {ids}, o = {id = item}, cd = {id = readyAt},
+--   u = {ids}, w = {ids}, t } }
+-- r = learned, o = what each recipe of the window makes (learned or not), u = the recipes
+-- not learned that make no item (r, the keys of o and u are the game's full list), w = the
+-- recipes I marked as wanted, t = when the window was last read. A version that does not
+-- know u, w or t leaves them out.
 function Professions:Summary()
   local out = {}
   for name, p in pairs(mine()) do
-    out[name] = { skill = p.skill, r = p.recipes, o = p.outputs, cd = p.cds }
+    out[name] = { skill = p.skill, r = p.recipes, o = p.outputs, cd = p.cds, u = p.unlearned, w = p.wants, t = p.t }
   end
   return out
+end
+
+-- A short fingerprint of shared lists (a Summary, or the saved copy of a member's):
+-- the same lists give the same text on every computer, so two sides can tell with one
+-- packet whether a copy is current. When a window was read (t) and what recipes make
+-- (o, which follows from the recipes) are not part of it.
+local function joined(list)
+  local ids = {}
+  for _, v in ipairs(type(list) == "table" and list or {}) do ids[#ids + 1] = tonumber(v) or 0 end
+  table.sort(ids)
+  return table.concat(ids, ",")
+end
+function Professions.Digest(profs)
+  if type(profs) ~= "table" then return nil end
+  local names = {}
+  for name, p in pairs(profs) do
+    if Professions.ValidName(name) and type(p) == "table" and type(p.r) == "table" and #p.r <= Professions.MAX_RECIPES then
+      names[#names + 1] = name
+    end
+  end
+  if #names == 0 then return nil end
+  table.sort(names)
+  local out = {}
+  for _, name in ipairs(names) do
+    local p = profs[name]
+    local cds = {}
+    for id, ready in pairs(type(p.cd) == "table" and p.cd or {}) do
+      if tonumber(id) and tonumber(ready) then cds[#cds + 1] = tonumber(id) .. "=" .. math.floor(tonumber(ready) + 0.5) end
+    end
+    table.sort(cds)
+    out[#out + 1] = table.concat({ name, tostring(tonumber(p.skill) or ""), joined(p.r),
+      tostring(type(p.u) == "table" and #p.u or 0), joined(p.w), table.concat(cds, ",") }, "|")
+  end
+  return HSQ.Hash.Short(table.concat(out, "\n")):sub(1, 16)
+end
+
+-- The fingerprint of my own lists, or nil while I share none.
+function Professions:MyDigest()
+  if not HSQ.Privacy:Allows("professions") or not next(mine()) then return nil end
+  if not self.myDigest then self.myDigest = Professions.Digest(self:Summary()) or false end
+  return self.myDigest or nil
 end
 
 function Professions:Forget(name)
@@ -196,32 +492,43 @@ function Professions:Forget(name)
 end
 HSQ.Privacy:OnForget("professions", function(name) Professions:Forget(name) end)
 
+-- Only recipe numbers: a list with anything else in it would break the pages that read it.
+local function numbers(list)
+  local ok = true
+  for _, id in ipairs(list) do if type(id) ~= "number" then ok = false break end end
+  if ok then return list end
+  local out = {}
+  for _, id in ipairs(list) do if type(id) == "number" then out[#out + 1] = id end end
+  return out
+end
+
 function Professions:Store(name, data)
   name = fullName(name)
   local c = cache()
   if not c or type(data) ~= "table" then return end
   -- a member who asked to keep their professions private: no copy is kept
   if name ~= HSQ.Members.me and HSQ.Privacy:Asked(name, "professions") then c.people[name] = nil; return end
-  local clean = {}
+  local clean, now = {}, Util.Now()
   for prof, p in pairs(data) do
-    if Professions.ValidName(prof) and type(p) == "table" and type(p.r) == "table" and #p.r <= 1500 then
-      clean[prof] = { skill = tonumber(p.skill), r = p.r, o = type(p.o) == "table" and p.o or {}, cd = type(p.cd) == "table" and p.cd or {} }
+    if Professions.ValidName(prof) and type(p) == "table" and type(p.r) == "table" and #p.r <= Professions.MAX_RECIPES then
+      local entry = { skill = tonumber(p.skill), r = numbers(p.r), o = type(p.o) == "table" and p.o or {}, cd = type(p.cd) == "table" and p.cd or {} }
+      -- the rest of the game's full list, the wanted recipes, when the window was read
+      -- (a version that sends none of them leaves them out)
+      if type(p.u) == "table" and #p.u <= Professions.MAX_RECIPES then entry.u = numbers(p.u) end
+      if type(p.w) == "table" and #p.w <= Professions.MAX_WISHES then entry.w = numbers(p.w) end
+      local read = tonumber(p.t)
+      if read and read > 0 then entry.t = math.min(read, now) end
+      clean[prof] = entry
     end
   end
-  c.people[name] = { profs = clean, t = Util.Now() }
+  -- t = when this copy arrived, ok = when it was last known to equal the member's own lists
+  -- (a member who has no list left has no entry)
+  c.people[name] = next(clean) ~= nil and { profs = clean, t = now, ok = now } or nil
+  if self.wanted then self.wanted[name] = nil end -- the lists are here: no need to ask for them
   HSQ:Fire("PROFESSIONS_UPDATED")
 end
 
 function Professions:People() local c = cache(); return c and c.people or {} end
-
--- Recipe numbers may arrive as numbers or as text, depending on how they travelled.
-local function at(t, id)
-  if type(t) ~= "table" then return nil end
-  local v = t[id]
-  if v == nil then v = t[tostring(id)] end
-  if v == nil and tonumber(id) then v = t[tonumber(id)] end
-  return v
-end
 
 -- A crafter's recipes in one profession without the ones the game does not
 -- know (a list from another version of the game, or a made-up one). Kept per
@@ -355,23 +662,345 @@ function Professions:CraftersOfRecipe(id)
   return out
 end
 
--- How much of a profession the guild knows: how many of the recipes the game
--- listed for it (seen when its window was opened here) at least one member has
--- learned, and how many the game listed. 0, 0 until that window was opened once.
-function Professions:Coverage(prof)
+---------------------------------------------------------------------------
+-- The guild's recipe book: every recipe the game listed for a profession (on my
+-- own window or on a guildmate's, who passed the list on), and who shared a list
+-- for it. Built when first asked for and kept until professions change.
+--   key[name]     the profession a list with this name belongs to. Two names for one
+--                 profession (clients of two languages) are one: their lists share
+--                 recipes. My own windows come first, so the name is in my language.
+--   all[key]      { [recipe] = true }: the game's full list, learned by somebody or not
+--   of[recipe]    its profession (key)
+--   sharers[key]  the members whose list for it is here, by name; never a private one,
+--                 never somebody who is not in the guild (once the roster is known)
+--   entry[key][member]  that member's list
+--   shared[key]   somebody who may be listed shared it (member of the guild or not)
+--   full[key]     the list is the game's whole list: it came from my own window, or
+--                 from a guildmate whose version passes the whole list on (u). A list
+--                 put together from older versions' answers has the learned recipes
+--                 and the ones that make an item, so nothing is counted against it.
+---------------------------------------------------------------------------
+local exists = {} -- [recipe] = is it in the game (asked once)
+local function inGameOnce(id)
+  local v = exists[id]
+  if v == nil then
+    v = Professions:InGame(id)
+    exists[id] = v
+  end
+  return v
+end
+
+-- Walk the recipe numbers of some lists ({ table, keyed }): fn(id) for each, until it returns true.
+local function eachId(sets, fn)
+  for _, set in ipairs(sets) do
+    local t, keyed = set[1], set[2]
+    if type(t) == "table" then
+      if keyed then
+        for id in pairs(t) do
+          if fn(tonumber(id) or id) then return end
+        end
+      else
+        for _, id in ipairs(t) do
+          if fn(tonumber(id) or id) then return end
+        end
+      end
+    end
+  end
+end
+
+local function book(ix)
+  -- (put together again when somebody joined or left: only members are counted)
+  local stamp = HSQ.Members and HSQ.Members.version
+  if ix.book and ix.book.stamp == stamp then return ix.book end
+  local b = { stamp = stamp, key = {}, all = {}, of = {}, sharers = {}, entry = {}, shared = {}, full = {}, standing = {} }
+  ix.book = b
+  local function take(prof, sets)
+    local key = b.key[prof]
+    if not key then
+      eachId(sets, function(id) key = b.of[id]; return key ~= nil end)
+      key = key or prof
+      b.key[prof] = key
+    end
+    local all = b.all[key]
+    if not all then
+      all = {}
+      b.all[key] = all
+    end
+    eachId(sets, function(id)
+      if type(id) == "number" and b.of[id] == nil and inGameOnce(id) then
+        b.of[id] = key
+        all[id] = true
+      end
+    end)
+    return key
+  end
+  -- my own windows first
   local c = cache()
-  local all = c and c.known[prof]
-  if type(all) ~= "table" then return 0, 0 end
+  local own = {}
+  for prof, ids in pairs(c and c.known or {}) do
+    if Professions.ValidName(prof) and type(ids) == "table" then own[#own + 1] = prof end
+  end
+  table.sort(own)
+  for _, prof in ipairs(own) do b.full[take(prof, { { c.known[prof], true } })] = true end
+  -- then every list a guildmate shared
+  local M = HSQ.Members
+  local roster = M and M.me and M.Has and M:Has(M.me) -- the roster is read: only members count
+  local names = {}
+  for name, person in pairs(ix.people) do
+    if type(person) == "table" and type(person.profs) == "table" and Professions:Listed(name) then names[#names + 1] = name end
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local profs = {}
+    for prof, p in pairs(ix.people[name].profs) do
+      if Professions.ValidName(prof) and type(p) == "table" and type(p.r) == "table" then profs[#profs + 1] = prof end
+    end
+    table.sort(profs)
+    for _, prof in ipairs(profs) do
+      local p = ix.people[name].profs[prof]
+      local key = take(prof, { { p.r, false }, { p.o, true }, { p.u, false } })
+      b.shared[key] = true
+      if type(p.u) == "table" then b.full[key] = true end
+      if not roster or M:Has(name) then
+        local list = b.sharers[key]
+        if not list then
+          list = {}
+          b.sharers[key] = list
+          b.entry[key] = {}
+        end
+        if not b.entry[key][name] then
+          list[#list + 1] = name
+          b.entry[key][name] = p
+        end
+      end
+    end
+  end
+  return b
+end
+
+-- The professions of the recipe book, by name: { { name, sharers = n, recipes = n, full } }
+-- (full = the game's whole list is here, see the book).
+function Professions:Books()
+  local b = book(theIndex())
+  local out = {}
+  for key, ids in pairs(b.all) do
+    out[#out + 1] = { name = key, sharers = #(b.sharers[key] or {}), recipes = Util.Count(ids), full = b.full[key] == true }
+  end
+  table.sort(out, function(x, y) return x.name < y.name end)
+  return out
+end
+
+-- How the guild stands with one recipe, among the members whose list for its profession
+-- is here: { id, prof, know = { names }, need = { names }, total }. The lists are in name
+-- order and shared: read them, don't change them. nil when the recipe is in no list or
+-- nobody shared its profession (then nothing is known, and nothing may be said).
+function Professions:Standing(recipeId)
+  local id = tonumber(recipeId)
+  if not id then return nil end
   local ix = theIndex()
-  local memo = ix.cover[prof]
+  local b = book(ix)
+  local memo = b.standing[id]
+  if memo ~= nil then return memo or nil end
+  local key = b.of[id]
+  local sharers = key and b.sharers[key]
+  if not sharers or #sharers == 0 then
+    b.standing[id] = false
+    return nil
+  end
+  local knows = {}
+  local e = ix.byId[id]
+  for _, name in ipairs(e and e.crafters or {}) do knows[name] = true end
+  local out = { id = id, prof = key, know = {}, need = {}, total = #sharers }
+  for _, name in ipairs(sharers) do
+    local list = knows[name] and out.know or out.need
+    list[#list + 1] = name
+  end
+  b.standing[id] = out
+  return out
+end
+
+-- The members who still need a recipe, in the order a scroll should go: first who marked
+-- it as wanted, then who can learn it now (their skill reaches `skill`, the scroll's need,
+-- when that is known), then the rest; by name within each.
+-- { { name, skill, wants, can } } (can = nil when the scroll's need is not known).
+function Professions:Needers(recipeId, skill)
+  local s = self:Standing(recipeId)
+  local out = {}
+  if not s then return out end
+  local ix = theIndex()
+  local entries = book(ix).entry[s.prof] or {}
+  local need = tonumber(skill) or self:NeedOf(s.id)
+  for _, name in ipairs(s.need) do
+    local p = entries[name]
+    local person = ix.people[name]
+    local has = type(p) == "table" and tonumber(p.skill) or nil
+    local can
+    if need and has then can = has >= need end
+    out[#out + 1] = { name = name, skill = has, wants = type(p) == "table" and inList(p.w, s.id) or false, can = can,
+      t = type(person) == "table" and (person.ok or person.t) or nil }
+  end
+  table.sort(out, function(x, y)
+    if x.wants ~= y.wants then return x.wants end
+    if (x.can == true) ~= (y.can == true) then return x.can == true end
+    return x.name < y.name
+  end)
+  return out
+end
+
+-- The members who know a recipe (of those whose list for its profession is here), by
+-- name: { { name, skill, t } } (t = when their list was last known to be current).
+function Professions:Knowers(recipeId)
+  local s = self:Standing(recipeId)
+  local out = {}
+  if not s then return out end
+  local ix = theIndex()
+  local entries = book(ix).entry[s.prof] or {}
+  for _, name in ipairs(s.know) do
+    local p, person = entries[name], ix.people[name]
+    out[#out + 1] = { name = name, skill = type(p) == "table" and tonumber(p.skill) or nil,
+      t = type(person) == "table" and (person.ok or person.t) or nil }
+  end
+  return out
+end
+
+-- Every recipe of one profession of the recipe book, by name:
+-- { { id, name, lower, item, know, total, wanted } } (know of total members who shared the
+-- profession know it; wanted = how many of the others marked it). Kept until professions
+-- change. The list is shared: read it, don't change it.
+function Professions:BookRecipes(prof)
+  local ix = theIndex()
+  local b = book(ix)
+  local key = b.key[prof] or prof
+  b.rows = b.rows or {}
+  if b.rows[key] then return b.rows[key] end
+  local out = {}
+  b.rows[key] = out
+  local wished = {}
+  for _, p in pairs(b.entry[key] or {}) do
+    for _, raw in ipairs(type(p.w) == "table" and p.w or {}) do
+      local id = tonumber(raw)
+      if id and not inList(p.r, id) then wished[id] = (wished[id] or 0) + 1 end
+    end
+  end
+  for id in pairs(b.all[key] or {}) do
+    local s = self:Standing(id)
+    local e = ix.byId[id]
+    local name = self:RecipeName(id)
+    out[#out + 1] = { id = id, name = name, lower = name:lower(), item = e and e.item or nil,
+      know = s and #s.know or 0, total = s and s.total or 0, wanted = wished[id] or 0 }
+  end
+  table.sort(out, function(x, y)
+    if x.lower ~= y.lower then return x.lower < y.lower end
+    return x.id < y.id
+  end)
+  return out
+end
+
+-- The members who keep their professions private (the pages say how many are not counted).
+function Professions:PrivateCount()
+  local n, M = 0, HSQ.Members
+  for name in pairs(M and M.byName or {}) do
+    if name ~= M.me and HSQ.Privacy:Asked(name, "professions") then n = n + 1 end
+  end
+  return n
+end
+
+-- Every recipe the game listed for one of my professions, by name:
+-- { { id, name, lower, item, known, wants } }. nil for a profession whose window was
+-- never opened here.
+function Professions:MyRecipes(prof)
+  local p = mine()[prof]
+  if type(p) ~= "table" or type(p.recipes) ~= "table" then return nil end
+  local c = cache()
+  local known, out, seen = {}, {}, {}
+  for _, raw in ipairs(p.recipes) do
+    local id = tonumber(raw)
+    if id then known[id] = true end
+  end
+  eachId({ { p.recipes, false }, { p.outputs, true }, { p.unlearned, false }, { c and c.known[prof], true } }, function(id)
+    if type(id) == "number" and not seen[id] then
+      seen[id] = true
+      if inGameOnce(id) then
+        local name = self:RecipeName(id)
+        out[#out + 1] = { id = id, name = name, lower = name:lower(), item = at(p.outputs, id),
+          known = known[id] == true, wants = not known[id] and inList(p.wants, id) or false }
+      end
+    end
+  end)
+  table.sort(out, function(x, y)
+    if x.lower ~= y.lower then return x.lower < y.lower end
+    return x.id < y.id
+  end)
+  return out
+end
+
+-- "Transmute: Arcanite" and "Transmute Arcanite" are one recipe: lower case, no punctuation.
+local function plain(text)
+  text = text:lower():gsub("%p", " "):gsub("%s+", " ")
+  return (text:gsub("^ ", ""):gsub(" $", ""))
+end
+
+-- The recipe a scroll teaches ("Recipe: Elixir of the Mongoose"), found by its name in
+-- the recipe book: text before a colon is the kind of scroll and is left off. Returns the
+-- recipe's number and its profession, or nil. prof (optional): the profession the scroll
+-- names, for two recipes of one name.
+function Professions:RecipeOfScroll(itemName, prof)
+  if type(itemName) ~= "string" or Util.IsSecret(itemName) then return nil end
+  local b = book(theIndex())
+  if not b.scroll then
+    b.scroll = {}
+    for key, ids in pairs(b.all) do
+      for id in pairs(ids) do
+        local name = self:RecipeName(id)
+        if name ~= "Recipe " .. id then
+          local k = plain(name)
+          local hit = b.scroll[k]
+          if not hit then
+            b.scroll[k] = { id = id, prof = key }
+          elseif hit.id ~= id then
+            hit.more = hit.more or {}
+            hit.more[#hit.more + 1] = { id = id, prof = key }
+          end
+        end
+      end
+    end
+  end
+  local bare = itemName:match("^[^:]+:%s*(.+)$") or itemName
+  local hit = b.scroll[plain(bare)]
+  if not hit then return nil end
+  if prof and hit.prof ~= prof and hit.more then
+    for _, other in ipairs(hit.more) do
+      if other.prof == prof then return other.id, other.prof end
+    end
+  end
+  return hit.id, hit.prof
+end
+
+-- Is the recipe book built already? (An item tooltip in a fight does not build it.)
+function Professions:BookReady()
+  local b = index and index.book
+  return b ~= nil and b.scroll ~= nil and b.stamp == (HSQ.Members and HSQ.Members.version)
+end
+
+-- How much of a profession the guild knows: how many of the recipes the game
+-- listed for it (on my own window or a guildmate's) at least one member has
+-- learned, and how many the game listed. 0, 0 while the game's whole list of it is
+-- not here.
+function Professions:Coverage(prof)
+  local ix = theIndex()
+  local b = book(ix)
+  local key = b.key[prof] or prof
+  local all = b.all[key]
+  if type(all) ~= "table" or not b.full[key] then return 0, 0 end
+  local memo = ix.cover[key]
   if not memo then
-    local have, known, total = ix.have[prof] or {}, 0, 0
+    local known, total = 0, 0
     for id in pairs(all) do
       total = total + 1
-      if have[tonumber(id) or id] then known = known + 1 end
+      if ix.byId[id] then known = known + 1 end
     end
     memo = { known, total }
-    ix.cover[prof] = memo
+    ix.cover[key] = memo
   end
   return memo[1], memo[2]
 end
@@ -508,15 +1137,156 @@ function Professions:Mine()
   return out
 end
 
--- Ask online guildmates' addons for their professions (at most every 15 minutes).
+---------------------------------------------------------------------------
+-- How lists travel (docs/RECIPES-PLAN.md, "Fixed")
+--   PQ { v, h }  to the guild: "who has lists?", with the fingerprint of my own. Sent a
+--                while after login and after a loading screen (at most every 15 minutes),
+--                when Artisan's Row opens, and by its Refresh button.
+--   PD { h }     the answer of a member whose version knows fingerprints: one packet.
+--                The asker fetches that member's lists only when its copy differs.
+--   PQ {}        by whisper to one member: "send me your lists" (also what 1.1.0 and
+--                older send to the whole guild).
+--   PA lists     the lists: by whisper to the asker, or once to the guild when several
+--                asked at the same time, and to the guild whenever my recipes changed.
+-- A version before this one answers every PQ with its whole lists and never sends by
+-- itself; it takes in a PA sent to the guild like any other.
+---------------------------------------------------------------------------
+local function sendMine(channel, target)
+  if not HSQ.Privacy:Allows("professions") then return false end
+  -- no list: nothing to say, unless my last one went not long ago (then "none" is the news)
+  if not next(mine()) and not Professions:JustEmptied() then return false end
+  if channel == "GUILD" then return HSQ.Comm:Send("PA", Professions:Summary(), "GUILD", nil, "BULK", "PA:guild") end
+  return HSQ.Comm:Send("PA", Professions:Summary(), "WHISPER", target, "BULK")
+end
+
+-- My recipes changed: the guild gets my lists, once, a short while after the last
+-- change in a row.
+function Professions:TellGuild()
+  local now = GetTime()
+  self.tellAt = now + Professions.TELL_WAIT
+  if self.telling then return end
+  self.telling = now
+  local function go()
+    local t = GetTime()
+    local wait = (Professions.tellAt or 0) - t
+    if wait > 0.05 and t - Professions.telling < Professions.TELL_MAX then C_Timer.After(wait, go); return end
+    Professions.telling = nil
+    sendMine("GUILD")
+  end
+  C_Timer.After(Professions.TELL_WAIT, go)
+end
+
+-- Somebody asked for my lists. Asks of a few seconds are answered together: one
+-- message to the guild when several asked, a whisper each otherwise (and always a
+-- whisper inside a dungeon or raid, where a message to the guild would wait).
+local askers
+function Professions:Answer(sender)
+  if type(sender) ~= "string" then return end
+  if askers then askers[sender] = true; return end
+  askers = { [sender] = true }
+  C_Timer.After(Professions.ANSWER_WAIT + Util.Jitter(0, 3), function()
+    local names = {}
+    for name in pairs(askers) do names[#names + 1] = name end
+    askers = nil
+    local inside = IsInInstance()
+    if #names >= Professions.ANSWER_GUILD and not inside then sendMine("GUILD"); return end
+    for _, name in ipairs(names) do sendMine("WHISPER", name) end
+  end)
+end
+
+-- A member's fingerprint of their own lists arrived. When my copy of them gives the
+-- same one it is current (and says so with the time); when not, their lists are
+-- fetched. True when the copy was current.
+local digests = setmetatable({}, { __mode = "k" }) -- [saved copy of a member] = its fingerprint
+function Professions:Heard(name, h)
+  name = fullName(name)
+  if type(name) ~= "string" or type(h) ~= "string" or #h > 64 or name == HSQ.Members.me then return false end
+  if HSQ.Privacy:Asked(name, "professions") then return false end
+  local c = cache()
+  if not c then return false end
+  local person = c.people[name]
+  -- "" = they share no list any more: my copy goes, nothing is fetched
+  if h == "" then
+    if person ~= nil then c.people[name] = nil; HSQ:Fire("PROFESSIONS_UPDATED") end
+    return true
+  end
+  if type(person) == "table" and type(person.profs) == "table" then
+    local mineOfThem = digests[person]
+    if mineOfThem == nil then
+      mineOfThem = Professions.Digest(person.profs) or false
+      digests[person] = mineOfThem
+    end
+    if mineOfThem == h then person.ok = Util.Now(); return true end
+  end
+  self:Fetch(name)
+  return false
+end
+
+-- Ask one member for their lists: one member after the other, each at most every
+-- ten minutes, only while guild data may come in (Core/DataFlow.lua).
+function Professions:Fetch(name, force)
+  self.wanted, self.wantList, self.fetched = self.wanted or {}, self.wantList or {}, self.fetched or {}
+  if not force and GetTime() - (self.fetched[name] or -math.huge) < Professions.FETCH_EVERY then return end
+  if self.wanted[name] then return end
+  self.wanted[name] = true
+  self.wantList[#self.wantList + 1] = name
+  self:FetchPump()
+end
+
+function Professions:FetchPump()
+  if self.fetching then return end
+  self.fetching = true
+  local function step()
+    local DF = HSQ.DataFlow
+    if DF and not DF:Allowed("heavy") then
+      Professions.fetching = false
+      DF:Defer("PF", function() Professions:FetchPump() end)
+      return
+    end
+    local name = table.remove(Professions.wantList, 1)
+    if not name then Professions.fetching = false; return end
+    if Professions.wanted[name] then
+      Professions.wanted[name] = nil
+      Professions.fetched[name] = GetTime()
+      -- never a whisper to somebody who is offline (the game would say so in chat)
+      local m = HSQ.Members:Get(name)
+      if m and m.online and not HSQ.Privacy:Asked(name, "professions") then
+        HSQ.Comm:Send("PQ", {}, "WHISPER", name, "BULK")
+      end
+    end
+    C_Timer.After(Professions.FETCH_PACE, step)
+  end
+  C_Timer.After(Util.Jitter(1, 4), step)
+end
+
+-- Ask the guild who has lists (at most every 15 minutes). Members on this version
+-- answer with a fingerprint, older ones with their whole lists.
 function Professions:AskGuild(force)
   -- Guild data on Light or Manual: an automatic ask waits until data may come (Core/DataFlow.lua)
   local DF = HSQ.DataFlow
   if not force and DF and not DF:Allowed("heavy") then DF:Defer("PQ", function() Professions:AskGuild(false) end); return end
-  local last = self.lastAsk or 0
+  local last = self.lastAsk or -math.huge -- (GetTime counts from when the computer started)
   if not force and GetTime() - last < ASK_EVERY then return end
   self.lastAsk = GetTime()
-  HSQ.Comm:Send("PQ", {}, "GUILD", nil, "BULK")
+  if force then self.fetched = {} end -- the Refresh button: every copy that differs is fetched now
+  if HSQ.DB.char then HSQ.DB.char.profAsked = Util.Now() end
+  HSQ.Comm:Send("PQ", { v = 2, h = self:MyDigest() or (self:JustEmptied() and HSQ.Privacy:Allows("professions") and "" or nil) },
+    "GUILD", nil, "BULK")
+end
+
+-- The automatic ask: a while after login and after a loading screen, when the last
+-- one is four hours old (kept in saved data, so a reload does not ask again). Changes
+-- made meanwhile arrive by themselves; opening Artisan's Row asks after 15 minutes.
+function Professions:AskSoon()
+  if self.askSoon then return end
+  self.askSoon = true
+  C_Timer.After(Util.Jitter(25, 45), function()
+    Professions.askSoon = nil
+    local last = HSQ.DB.char and tonumber(HSQ.DB.char.profAsked) or 0
+    local since = Util.Now() - last
+    if since >= 0 and since < Professions.ASK_BY_ITSELF then return end
+    Professions:AskGuild(false)
+  end)
 end
 
 -- Who can craft something whose recipe name contains `text`.
@@ -570,14 +1340,17 @@ end
 
 -- Recipes seen in the game's lists that nobody in the guild has learned (for recruiting).
 function Professions:Missing(prof)
-  local c = cache()
-  if not c or not c.known[prof] then return {} end
-  local have = theIndex().have[prof] or {} -- what the members who may be listed have learned
+  local ix = theIndex()
+  local b = book(ix)
+  local key = b.key[prof] or prof
+  local all = b.all[key]
   local out = {}
-  for id in pairs(c.known[prof]) do
-    if not have[tonumber(id) or id] then out[#out + 1] = { id = id, name = self:RecipeName(id) } end
+  if type(all) ~= "table" or not b.full[key] then return out end
+  for id in pairs(all) do
+    -- learned by nobody who may be listed (a recipe is one number in every profession's list)
+    if not ix.byId[id] then out[#out + 1] = { id = id, name = self:RecipeName(id) } end
   end
-  table.sort(out, function(a, b) return a.name < b.name end)
+  table.sort(out, function(x, y) if x.name ~= y.name then return x.name < y.name end return x.id < y.id end)
   return out
 end
 
@@ -585,7 +1358,10 @@ end
 -- who may be listed (never a private one) shared it, so "nobody knows" means
 -- something. Without that, a recipe nobody is known to have is just unknown.
 function Professions:HasData(prof)
-  return theIndex().have[prof] ~= nil
+  local ix = theIndex()
+  if ix.have[prof] ~= nil then return true end
+  local b = book(ix)
+  return b.shared[b.key[prof] or prof] == true
 end
 
 -- Recipes seen in the game's lists that none of the listed members has learned, kept
@@ -608,15 +1384,16 @@ local function unclaimed(ix)
       end
     end
   end
-  local c = cache()
-  for prof, ids in pairs(c and c.known or {}) do
-    local have = ix.have[prof]
-    if have and type(ids) == "table" then
+  -- by name, from the game's full lists (my own windows and the ones guildmates passed
+  -- on): a recipe counts as known when anybody who may be listed has learned it, under
+  -- whichever name their client gives the profession
+  local b = book(ix)
+  for key, ids in pairs(b.all) do
+    if b.shared[key] then
       for id in pairs(ids) do
-        local rid = tonumber(id) or id
-        if not have[rid] then
-          local key = Professions:RecipeName(rid):lower()
-          lost.byName[key] = lost.byName[key] or prof
+        if not ix.byId[id] then
+          local name = Professions:RecipeName(id):lower()
+          lost.byName[name] = lost.byName[name] or key
         end
       end
     end
@@ -717,10 +1494,39 @@ function Professions:OnEnable()
   pcall(Professions.DropNameless, Professions)
   HSQ:OnWoW("TRADE_SKILL_SHOW", function() C_Timer.After(1, function() pcall(Professions.Scan, Professions) end) end)
   HSQ:OnWoW("TRADE_SKILL_LIST_UPDATE", Util.Throttle(function() pcall(Professions.Scan, Professions) end, 5))
-  HSQ.Comm:Register("PQ", function(_, sender)
-    if not HSQ.Privacy:Allows("professions") or not next(mine()) then return end
-    C_Timer.After(Util.Jitter(1, 6), function() HSQ.Comm:Send("PA", Professions:Summary(), "WHISPER", sender, "BULK") end)
+  -- a recipe learned with the window closed (a scroll from the bags) counts at once
+  HSQ:OnWoW("NEW_RECIPE_LEARNED", function(id) pcall(Professions.Learned, Professions, id) end)
+  HSQ:OnWoW("PLAYER_ENTERING_WORLD", function() Professions:AskSoon() end)
+  -- sharing switched back on: every other Hearthsquare threw its copy away when it went
+  -- off, so the guild gets the lists again
+  Professions.wasAllowed = HSQ.Privacy:Allows("professions") and true or false
+  HSQ:On("PRIVACY_CHANGED", function()
+    Professions.myDigest = nil
+    local allowed = HSQ.Privacy:Allows("professions") and true or false
+    if allowed and not Professions.wasAllowed and next(mine()) then Professions:TellGuild() end
+    -- a list still waiting to go out (in a dungeon it waits for the end) stays here
+    if not allowed then HSQ.Comm:Cancel("PA:guild") end
+    Professions.wasAllowed = allowed
+  end)
+  HSQ.Comm:Register("PQ", function(d, sender)
+    -- an asker whose version compares fingerprints says so (v) and names its own (h)
+    local modern = type(d) == "table" and d.v ~= nil
+    if modern then Professions:Heard(sender, d.h) end
+    if not HSQ.Privacy:Allows("professions") then return end
+    if not next(mine()) and not Professions:JustEmptied() then return end
+    if modern then
+      C_Timer.After(Util.Jitter(1, 6), function()
+        local h = Professions:MyDigest() or (Professions:JustEmptied() and "" or nil)
+        if h and HSQ.Privacy:Allows("professions") then HSQ.Comm:Send("PD", { h = h }, "WHISPER", sender, "BULK") end
+      end)
+      return
+    end
+    Professions:Answer(sender)
+  end)
+  HSQ.Comm:Register("PD", function(d, sender)
+    if type(d) == "table" then Professions:Heard(sender, d.h) end
   end)
   HSQ.Comm:Register("PA", function(d, sender) Professions:Store(sender, d) end)
+  Professions:AskSoon()
   HSQ:Ticker(60, function() Professions:CheckMyCooldowns() end)
 end

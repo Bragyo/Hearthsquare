@@ -65,7 +65,7 @@ MainWindow:RegisterSection({
     if town then
       HSQ.TownView:Refresh()
       HSQ.TownView:Intro()
-      if HSQ.Settings:Get("townSound") and PlaySound then pcall(PlaySound, 852) end
+      if HSQ.Settings:Get("townSound") then HSQ.PlaySound(852) end
     elseif hub then
       HSQ.HubView:Refresh()
     end

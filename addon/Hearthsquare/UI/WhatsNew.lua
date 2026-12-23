@@ -267,7 +267,7 @@ local function build(self)
   f.auto:SetHitRectInsets(0, -220, 0, 0)
   f.auto:SetScript("OnClick", function(cb)
     HSQ.Settings:Set("whatsNewAuto", cb:GetChecked() and true or false)
-    if PlaySound then pcall(PlaySound, cb:GetChecked() and 856 or 857) end
+    HSQ.PlaySound(cb:GetChecked() and 856 or 857)
   end)
   if def then W.AttachHelp(f.auto, L[def.label], L[def.help]) end
 

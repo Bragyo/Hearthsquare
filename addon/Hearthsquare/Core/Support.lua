@@ -14,6 +14,8 @@ local Support = HSQ:NewModule("Support")
 local L, Util = HSQ.L, HSQ.Util
 
 Support.MAX_ERRORS = 5     -- errors kept
+-- Where players leave the report (the user, 2026-12-14: a comment there, "for now").
+Support.PAGE = "curseforge.com/wow/addons/hearthsquare"
 Support.MAX_TEXT = 300     -- bytes of one error kept
 local MAX_RAW = 600        -- bytes looked at before names are taken out
 local MAX_VALUE = 24       -- bytes of a setting's value shown
@@ -345,7 +347,7 @@ function Support:Show()
   local d = self.dialog
   if not d then
     d = CreateFrame("Frame", FRAME_NAME, UIParent, "BackdropTemplate")
-    d:SetSize(520, 330)
+    d:SetSize(520, 350)
     d:SetPoint("CENTER", 0, 40)
     d:SetFrameStrata("DIALOG")
     d:EnableMouse(true)
@@ -353,12 +355,12 @@ function Support:Show()
     W.Dim(d, HSQ.MainWindow and HSQ.MainWindow.frame or nil)
     d.title = W.Text(d, L["Support report"], "GameFontNormalLarge", nil, true)
     d.title:SetPoint("TOPLEFT", 22, -18)
-    d.hint = W.Text(d, L["Copy this report with Ctrl+C and paste it into your bug report. It holds no names."], "GameFontHighlightSmall")
+    d.hint = W.Text(d, L["Found a bug? Copy this report with Ctrl+C and leave it as a comment on Hearthsquare's CurseForge page. It holds no names."] .. "\n" .. Support.PAGE, "GameFontHighlightSmall")
     d.hint:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -6)
-    d.hint:SetPoint("RIGHT", d, "RIGHT", -22, 0)
+    d.hint:SetWidth(476) -- its height follows its words, and the report hangs under it
     d.hint:SetWordWrap(true)
     d.scroll = W.Scroll(d)
-    d.scroll:SetPoint("TOPLEFT", 22, -74)
+    d.scroll:SetPoint("TOPLEFT", d.hint, "BOTTOMLEFT", 0, -10)
     d.scroll:SetPoint("BOTTOMRIGHT", -34, 56)
     local box = CreateFrame("EditBox", nil, d.scroll.child)
     box:SetMultiLine(true)
@@ -391,4 +393,4 @@ function Support:Show()
   return d
 end
 
-HSQ:RegisterSlash("support", function() Support:Show() end, L["a report to copy into a bug report"])
+HSQ:RegisterSlash("support", function() Support:Show() end, L["a bug report to copy and leave as a comment on CurseForge"])

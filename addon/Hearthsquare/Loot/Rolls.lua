@@ -42,8 +42,14 @@
 --   Rolls:Choose(id, what)  "need", "greed", "pass" or "transmog": from a click only
 --   Rolls:Activate() / Rolls:Release()  take the rolls over, give them back
 --   Rolls:Sync()          one way to answer for every roll that waits (see above)
+--   Rolls:Watch(on)       only follow the rolls the game's own cards hold (since
+--                         2026-12-14, for the line on those cards, UI/RollLine.lua):
+--                         nothing is taken from the game, nothing can be chosen
+--                         here. Such a roll carries `watched`; the window never
+--                         sees it.
+--   Rolls:Watched()       the followed rolls, oldest first
 -- Events for the window: ROLLS_NEW (roll), ROLLS_CHANGED, ROLLS_TICK,
--- ROLLS_MYROLL (roll), ROLLS_FIGHT (inFight), ROLLS_DOWN.
+-- ROLLS_MYROLL (roll), ROLLS_FIGHT (inFight), ROLLS_DOWN, ROLLS_UNWATCHED.
 local _, HSQ = ...
 local Rolls = HSQ:NewModule("Rolls")
 local Settings, Util, L = HSQ.Settings, HSQ.Util, HSQ.L
@@ -81,6 +87,7 @@ Rolls.CODE = CODE
 Rolls.open, Rolls.order = {}, {}
 Rolls.active = false -- the rolls are Hearthsquare's (the game's frames are silenced)
 Rolls.down = false   -- stood down for this session after an error in the core
+Rolls.watching = false -- the game's own rolls are followed (Rolls:Watch)
 -- Drops of the loot history, as "encounter:key": `loose` ones were taken from a
 -- roll they could not belong to, `spent` ones belonged to a roll that is gone.
 Rolls.loose, Rolls.spent = {}, {}
@@ -146,12 +153,29 @@ local function extra(fn, ...)
   end
 end
 
--- The core: one error stands the feature down.
+-- Does any open roll need a card here? (Not one that is only followed.)
+local function anyOwn()
+  for _, id in ipairs(Rolls.order) do
+    if not Rolls.open[id].watched then return true end
+  end
+  return false
+end
+
+-- The core: one error stands the feature down. While the rolls are only
+-- followed the game's own cards do all the work, so there is nothing to give
+-- back: the following stops, without a word and without the emergency box.
 local function core(fn)
   return function(...)
     if Rolls.down then return end
     local ok, err = pcall(fn, ...)
-    if not ok then Rolls:StandDown(err) end
+    if ok then return end
+    if Rolls.watching and not Rolls.active and not anyOwn() then
+      Rolls.noWatch = true
+      Rolls:Watch(false)
+      report(err)
+    else
+      Rolls:StandDown(err)
+    end
   end
 end
 
@@ -252,11 +276,44 @@ function Rolls:Release()
   if f then pcall(f.RegisterEvent, f, "START_LOOT_ROLL") end
 end
 
+-- Follow the game's own rolls, or stop. The game keeps its cards and every
+-- click on them; this only keeps what is rolled. Where the roll window has
+-- taken the rolls (Rolls.active) it wins: a roll is never in both.
+function Rolls:Watch(on)
+  on = on and not self.noWatch and not self.down and true or false
+  if on == self.watching then return on end
+  self.watching = on
+  if on then
+    if self.entered then self:Sync() end
+    return true
+  end
+  for i = #self.order, 1, -1 do
+    local roll = self.open[self.order[i]]
+    if roll.watched then
+      self.open[roll.id] = nil
+      table.remove(self.order, i)
+    end
+  end
+  if #self.order == 0 then self:StopTicker() end
+  HSQ:Fire("ROLLS_UNWATCHED")
+  return false
+end
+
+function Rolls:Watched()
+  local out = {}
+  for _, id in ipairs(self.order) do
+    local roll = self.open[id]
+    if roll.watched then out[#out + 1] = roll end
+  end
+  return out
+end
+
 -- An error in the core: off for this session, the game's frames are back for
 -- the next rolls, and the window shows a plain box for the rolls that are open.
 function Rolls:StandDown(err)
   if self.down then return end
   self.down = true
+  self:Watch(false)
   self:Release()
   self:StopTicker()
   if err then report(err) end
@@ -343,9 +400,13 @@ local function partyLines()
   return lines
 end
 
+-- (the window's rolls: one that is only followed has the game's own card)
 function Rolls:List()
   local out = {}
-  for _, id in ipairs(self.order) do out[#out + 1] = self.open[id] end
+  for _, id in ipairs(self.order) do
+    local roll = self.open[id]
+    if not roll.watched then out[#out + 1] = roll end
+  end
   return out
 end
 
@@ -364,7 +425,7 @@ function Rolls:Waiting()
   local n, least = 0, nil
   for _, id in ipairs(self.order) do
     local roll = self.open[id]
-    if self:Phase(roll) == "ask" then
+    if not roll.watched and self:Phase(roll) == "ask" then
       n = n + 1
       local left = self:TimeLeft(roll)
       if not least or left < least then least = left end
@@ -382,12 +443,13 @@ function Rolls:StopTicker()
   if self.ticker then self.ticker:Cancel(); self.ticker = nil end
 end
 
--- A new roll. `quiet`: one that was open already (no sound).
-function Rolls:Add(id, rollTime, quiet)
+-- A new roll. `quiet`: one that was open already (no sound). `watched`: the
+-- game's own card holds it, it is only followed here.
+function Rolls:Add(id, rollTime, quiet, watched)
   id = plain(id, "number")
   if not id then return nil end
   if self.open[id] then return self.open[id] end
-  local roll = { id = id }
+  local roll = { id = id, watched = watched and true or nil }
   if not readItem(roll) then
     -- The game does not know the item yet. The card comes up all the same,
     -- with the three choices (the game itself refuses one it does not allow),
@@ -405,6 +467,11 @@ function Rolls:Add(id, rollTime, quiet)
   roll.lines = partyLines()
   roll.counts = count(roll.lines)
   roll.src = "party"
+  if watched then
+    -- who stands where on the line under the card: it never changes while the roll runs
+    roll.seats = {}
+    for i, line in ipairs(roll.lines) do roll.seats[i] = { name = line.name, class = line.class, me = line.me } end
+  end
   self.open[id] = roll
   self.order[#self.order + 1] = id
   self:StartTicker()
@@ -437,21 +504,22 @@ function Rolls:Sync(yieldOnly)
   local held, blind = gameHolds()
   local all = gamepad()
   local changed = false
+  local watch = self.watching and not (self.active and not all)
   for i = #self.order, 1, -1 do
     local roll = self.open[self.order[i]]
-    if not roll.example and (all or held[roll.id]) and self:Phase(roll) == "ask" then
+    if not roll.example and not roll.watched and (all or held[roll.id]) and self:Phase(roll) == "ask" then
       remove(self, roll.id)
       changed = true
     end
   end
-  if not yieldOnly and self.active and not all and not blind then
+  if not yieldOnly and (watch or (self.active and not all and not blind)) then
     local fn = _G.GetActiveLootRollIDs
     local ok, ids = false, nil
     if type(fn) == "function" then ok, ids = pcall(fn) end
     if ok and type(ids) == "table" then
       for _, id in ipairs(ids) do
         id = plain(id, "number")
-        if id and not held[id] and not self.open[id] then self:Add(id, nil, true) end
+        if id and (watch or not held[id]) and not self.open[id] then self:Add(id, nil, true, watch) end
       end
     end
   end
@@ -999,8 +1067,9 @@ end
 function Rolls:OnEnable()
   HSQ:OnWoW("START_LOOT_ROLL", core(function(id, rollTime, handle)
     -- (with the gamepad interface on, the game shows every roll itself)
-    if not Rolls.active or gamepad() then return end
-    local roll = Rolls:Add(id, rollTime)
+    local mine = Rolls.active and not gamepad()
+    if not mine and not Rolls.watching then return end
+    local roll = Rolls:Add(id, rollTime, false, not mine)
     if roll then roll.handle = plain(handle, "number") end
   end))
   -- A loading screen is over. The game has put its own roll frames up again

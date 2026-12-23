@@ -125,10 +125,9 @@ function RollFx.Sound(kind)
   if not RollFx.On() or inCombat() then return false end
   if HSQ.Settings and HSQ.Settings:Get("townSound") == false then return false end
   local s = SOUNDS[kind]
-  if not s or not _G.PlaySound then return false end
+  if not s then return false end
   local kit = type(_G.SOUNDKIT) == "table" and _G.SOUNDKIT[s[1]] or s[2]
-  pcall(_G.PlaySound, kit)
-  return true
+  return HSQ.PlaySound(kit)
 end
 
 local function role(name, alpha)

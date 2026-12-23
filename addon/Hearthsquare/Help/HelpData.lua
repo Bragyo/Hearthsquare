@@ -1131,20 +1131,42 @@ Help:Add("artisans.cooldowns", {
   },
 })
 
+Help:Add("artisans.book", {
+  title = L["Recipe book"],
+  purpose = L["Every recipe of a profession: who in the guild knows it and who still needs it."],
+  can = {
+    L["See how many guildmates know a recipe."],
+    L["See who still needs it, and who marked it as wanted."],
+    L["Find the recipe scrolls you carry that a guildmate needs."],
+  },
+  tips = {
+    L["Only guildmates who shared a profession's list are counted."],
+    L["The same count shows in a recipe scroll's tooltip."],
+  },
+  waits = L["this page fills when you and your guildmates have opened your profession windows."],
+  steps = {
+    { at = "artisans.book.tiles", text = L["The professions and recipes in the book, and the scrolls you carry that somebody needs."] },
+    { at = "artisans.book.search", text = L["Type part of a recipe name."] },
+    { at = "artisans.book.professions", text = L["Pick a profession."] },
+    { at = "artisans.book.recipes", text = L["Its recipes, with how many guildmates know each."] },
+    { at = "artisans.book.who", text = L["Who knows the picked recipe and who still needs it."] },
+  },
+})
+
 Help:Add("artisans.mine", {
   title = L["My professions"],
-  purpose = L["The professions you share with the guild, and what is missing."],
+  purpose = L["Your professions, and every recipe of them: the ones you know and the ones you do not."],
   can = {
-    L["See your professions and recipes."],
-    L["See which cooldowns are ready."],
-    L["Find recipes nobody in the guild has yet."],
+    L["See your professions and which cooldowns are ready."],
+    L["See which recipes you do not know yet."],
+    L["Mark a recipe you want, so guildmates who find it think of you."],
   },
   tips = { L["Open each profession window once so Hearthsquare remembers it."] },
   waits = L["this page fills when you have opened a profession window."],
   steps = {
-    { at = "artisans.mine.tiles", text = L["Your professions, recipes, ready cooldowns and missing recipes."] },
+    { at = "artisans.mine.tiles", text = L["Your professions, the recipes you know, ready cooldowns and the recipes you do not know."] },
     { at = "artisans.mine.cards", text = L["One card for each profession you share."] },
-    { at = "artisans.mine.missing", text = L["Pick a profession to see recipes nobody has yet."] },
+    { at = "artisans.mine.recipes", text = L["Every recipe of the picked profession, with a tick or a cross."] },
   },
 })
 

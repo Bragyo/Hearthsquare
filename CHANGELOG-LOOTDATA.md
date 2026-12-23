@@ -2,6 +2,17 @@
 
 The data add-on carries the same version number as Hearthsquare. A version that is not listed here changed nothing in the data: its store text then says so by itself (`tools/publish.config.json`, "noChange").
 
+## 1.1.2 (2026-12-23)
+
+### Changed
+- **Fresh data, 13 December:** rebuilt from the ForeverDB.net Companion 0.91.0 in its data of 13 December and from EverlookDB as read that day: 86 more drops players saw (12 in the Ruins of Lordaeron, the others in the older dungeons, most of them in Dire Maul, Scarlet Monastery, Blackrock Spire and Shadowfang Keep) and 625 drop chances measured over more kills. A few items moved to the boss players saw them on.
+- **Fresh data, 14 December:** rebuilt again from the ForeverDB.net Companion 0.91.0 in its newest data and from EverlookDB as read that day: 70 more drops players saw (6 in the Ruins of Lordaeron, the others in the older dungeons, most of them in Blackrock Spire, Shadowfang Keep and Wailing Caverns) and 759 drop chances measured over more kills. Six drops moved to the boss players saw them on.
+- **Fresh data, 15 December:** rebuilt again from the ForeverDB.net Companion 0.91.0 in its newest data and from EverlookDB as read that day: 59 more items with the open-world creature that drops them, 5 more vendors, 42 more lines of what vendors sell, and one more rare spawn. The dungeon drops players saw are the same as on 14 December. The game's item data moved one item (19235) from Blackrock Depths to Scholomance.
+- **Fresh data, 16 December:** rebuilt again from the ForeverDB.net Companion 0.91.0 in its newest data and from EverlookDB as read that day: 135 more dungeon and raid drops players saw (33 of them in Blackrock Spire, 12 in the Deadmines, 10 in Scholomance) and 1,044 drop chances measured over more kills. Also 27 more items with the open-world creature that drops them, 3 more vendors and 47 more lines of what vendors sell.
+- **Fresh data, 17 December:** rebuilt again from the ForeverDB.net Companion 0.91.0 in its newest data and from EverlookDB as read that day: 150 more dungeon and raid drops players saw (37 of them in Zul'Farrak, 16 in Shadowfang Keep, 14 in Wailing Caverns) and 1,196 drop chances measured over more kills. Some drops moved to the boss players saw them on. Also 50 more items with the open-world creature that drops them, 3 more vendors, 47 more lines of what vendors sell and 2 more rare spawns.
+- **The first loot from the new raids:** players have seen the first drops in Hyjal Summit (two items each from Bandalar, Summit Guardian, Old Gloomlurker and Ancient of Decay, and one other drop) and in The Barrow Deeps (eight other drops, none from a boss yet). Each of the three bosses was looted once so far, so their chances mean little yet.
+- **Hyjal Summit:** the game's item data names 169 items for the raid now (it was 74), and it names the boss for half of them: Bandalar, Summit Guardian, Old Gloomlurker, Ancient of Decay, Gharalis the Abyssal and Nythus the Dreambound have their items in the Loot Atlas. The items whose boss is not clear yet are under "Listed by the game".
+
 ## 1.1.0 (2026-12-13)
 
 ### New

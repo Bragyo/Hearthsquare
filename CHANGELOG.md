@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.2 (2026-12-23)
+
+### New
+- **Sounds:** one switch silences Hearthsquare: "All Hearthsquare sounds", first in the settings under General. Switched off, the notices, the town, the games, the main window and the tick boxes are all quiet. The other sound switches keep what you set, for when you switch it on again.
+- **Recipe tooltips:** a recipe you can learn from (a recipe, a pattern, plans, a formula) says in its tooltip how many guildmates with that profession know it and who still needs it, for example "Alchemy: 1 of 3 know it" and "Still needs it:" with up to three names. It shows for a profession you do not have too. Only guildmates who shared their recipe list are counted. The switch is "Who knows a recipe, in its tooltip" in the settings under Loot.
+- **Artisan's Row:** a new tab, Recipe book. Pick a profession to see every recipe of it with how many guildmates know it. Pick a recipe to see who knows it and who still needs it, with their skill: the ones who marked it as wanted come first, then the ones who can learn it now. You can show only the recipes nobody knows yet, the ones not everyone knows, the wanted ones, or the ones whose scroll you carry. A list older than a week says how old it is, and the page says how many guildmates keep professions private.
+- **My professions:** "My recipes" lists every recipe the game has for your profession, with a tick for the ones you know and a cross for the ones you do not, and how many in the guild know each. Mark a recipe you do not know as wanted, and guildmates who find it see your name first. Nothing is announced.
+- **Recipe scrolls you carry:** the Recipe book counts the recipe scrolls in your bags that a guildmate still needs, and the ones in your bank as it was when you last stood at it. Whisper opens a message to that guildmate with the question already written. You send it yourself.
+- **My professions:** "Forget" on a profession's card removes Hearthsquare's saved list of a profession you dropped and tells the guild. It asks first, and your recipes in the game are not touched.
+
+### Changed
+- **Support report:** the window (`/hsq support`) now says where the report goes: leave it as a comment on Hearthsquare's CurseForge page. The address is written there too.
+- **Shopping list:** click a line to select it. It gets a gold frame, and a minus, a plus and an x show on the line. Minus and plus change how many you want, a click on the number lets you type it, and the x takes the line off the list. Taking a line off the list asks first now, also from the right-click menu. At the auction house the click still searches for the item.
+
+### Fixes
+- **Shopping list:** the name of a line you still need could start with stray letters, like "|cBlackmouth Oil". It shows in the item's color now.
+- **Shopping list:** beside the "Shop with Auctionator" and "Buy all" buttons the line "Click a line to search for it" was cut off. It takes two lines there now.
+- **Shopping list:** a common item shift-clicked into the box stood there in white on the light box and could not be read. The box shows the item's name in dark letters now.
+- **Shift-clicking an item into one of Hearthsquare's item boxes:** the game's small window that splits a stack opened as well when the item was a stack in your bags. It stays away now when the box took the item. With no Hearthsquare box clicked into, a shift-click splits a stack as always.
+- **Professions:** a recipe could stand as "Nobody in the guild knows this yet" although a guildmate knew it, and a recipe a guildmate had just learned was not seen by the others. Recipe lists only travelled when somebody opened Artisan's Row while the crafter was online, and a new recipe was only noticed when the profession window was opened again. Now a learned recipe counts at once, your lists go to the guild by themselves shortly after they change, and every Hearthsquare asks the guild once after you log in. A guildmate on an older version is only as current as their last answer.
+- **Professions:** a profession opened from a link in chat, the guild's view of a member's profession or a crafting window at an NPC could be read as your own and shared under your name. Only your own profession window is read now.
+- **Artisan's Row:** how much of a profession the guild knows was counted from too few recipes ("2 of 2 recipes"). The count shows only when the game's whole recipe list for that profession is there.
+- **Privacy:** switching "Share my professions" back on sends your lists to the guild at once. Before, they only went out when somebody asked.
+
 ## 1.1.1 (2026-12-13)
 
 ### Changed

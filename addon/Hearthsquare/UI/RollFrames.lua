@@ -707,7 +707,7 @@ end
 function RollFrames:Update(why, quiet)
   if not self.ready or Rolls.down then return end
   local win, strip = self.win, self.strip
-  if #Rolls.order == 0 then
+  if #Rolls:List() == 0 then
     show(win, false); show(strip, false)
     self.dismissed, self.byHand, self.lastCall = false, false, false
     win.tops, win.first = {}, 0
@@ -958,7 +958,8 @@ function RollFrames:OnEnable()
       if not okDraw then Rolls:StandDown(errDraw) end
     end
   end
-  HSQ:On("ROLLS_NEW", draw(function(_, quiet)
+  HSQ:On("ROLLS_NEW", draw(function(roll, quiet)
+    if type(roll) == "table" and roll.watched then return end -- the game's own card holds it (UI/RollLine.lua)
     local was = RollFrames.win.on
     RollFrames:Update("new", quiet)
     -- one more item in a window that is up already

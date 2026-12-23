@@ -18,12 +18,62 @@ Settings:Define({
 Settings:Define({
   key = "unclaimedRecipes", category = "loot", default = true,
   label = "Mark recipes nobody in the guild knows",
-  help = "Says so in an item tooltip and in Artisan's Row when no guildmate is known to have learned a recipe. Only when guildmates have shared that profession.",
+  help = "Says so in an item's tooltip when no guildmate is known to have learned its recipe. Only when guildmates have shared that profession.",
+})
+
+Settings:Define({
+  key = "recipeKnowers", category = "loot", default = true,
+  label = "Who knows a recipe, in its tooltip",
+  help = "On a recipe you can learn from (a pattern, plans, a formula), says how many guildmates with that profession know it and who still needs it. Only guildmates who shared their recipe list are counted.",
 })
 
 local GOLD = "|cffd4af37"
 Tooltip.CRAFTERS_SHOWN = 3 -- crafters named in "Craftable by"; the rest are counted
+Tooltip.NEEDERS_SHOWN = 3 -- members named in "Still needs it"; the rest are counted
 Tooltip.RECIPE_KIND = 9 -- the game's item class for recipes (patterns, plans, formulas)
+
+-- The skill a recipe scroll asks for and the profession it names, read from the
+-- scroll's own tooltip line (Professions.ScrollNeed). nil when it has no such line.
+function Tooltip.SkillNeeded(data)
+  local P = HSQ.Professions
+  if not (P and P.ScrollNeed) then return nil end
+  return P.ScrollNeed(data)
+end
+
+-- The lines for a recipe scroll: "Alchemy: 1 of 3 know it" and, when somebody still
+-- needs it, "Still needs it: A, B" (who marked it as wanted first, then who can learn
+-- it now; at most NEEDERS_SHOWN names, the rest counted). nil when the item is no
+-- recipe scroll, its recipe is in no shared list, or nobody shared that profession:
+-- nothing is known then, and nothing is said. data: the game's tooltip data (optional).
+function Tooltip:RecipeLines(itemId, data)
+  local P = HSQ.Professions
+  if not (P and P.RecipeOfScroll and P.Standing and P.Needers) or not Settings:Get("recipeKnowers") then return nil end
+  local d = Items.Describe(itemId)
+  if d.classID ~= Tooltip.RECIPE_KIND or type(d.name) ~= "string" then return nil end
+  -- the recipe book is not put together for a tooltip in the middle of a fight
+  if P.BookReady and not P:BookReady() then
+    local lock = _G.InCombatLockdown
+    if type(lock) == "function" and lock() then return nil end
+  end
+  local skill, prof = Tooltip.SkillNeeded(data)
+  local id = P:RecipeOfScroll(d.name, prof)
+  local s = id and P:Standing(id)
+  if not s then return nil end
+  -- the skill this scroll asks for is kept: the Recipe book then says who can learn it now
+  if skill and P.NoteNeed then P:NoteNeed(id, skill) end
+  local lines = { string.format(L["%s: %d of %d know it"], s.prof, #s.know, s.total) }
+  if #s.need > 0 then
+    local me, names = HSQ.Members.me, {}
+    local needers = P:Needers(id, skill)
+    for i = 1, math.min(#needers, Tooltip.NEEDERS_SHOWN) do
+      names[i] = needers[i].name == me and L["You"] or needers[i].name
+    end
+    local text = table.concat(names, ", ")
+    if #needers > #names then text = string.format(L["%s and %d more"], text, #needers - #names) end
+    lines[2] = string.format(L["Still needs it: %s"], text)
+  end
+  return lines
+end
 
 -- The title line for a guildmate's tooltip: their first Hall of Legends title, and
 -- how many more they hold. nil for anyone who is not in the guild, who keeps their
@@ -85,8 +135,10 @@ function Tooltip:WorldLine(itemId)
   return text and (text .. Tooltip.WORLD_CREDIT) or nil
 end
 
-function Tooltip:Lines(itemId)
-  local lines = {}
+-- The Hearthsquare lines of an item's tooltip. data: the game's tooltip data (optional).
+-- lines.wrap[i] marks a line that may be long (names): it is folded, never widens the tooltip.
+function Tooltip:Lines(itemId, data)
+  local lines = { wrap = {} }
   if not itemId then return lines end
   local sheet = HSQ.Reserves:Sheet()
   if sheet then
@@ -110,8 +162,18 @@ function Tooltip:Lines(itemId)
   if P and P.CraftersOf then
     local ok, names, online = pcall(P.CraftersOf, P, itemId)
     if ok and (type(names) ~= "table" or #names == 0) then
-      local okU, line = pcall(Tooltip.UnclaimedLine, Tooltip, itemId)
-      if okU and line then lines[#lines + 1] = line end
+      -- a recipe scroll: how many know it and who still needs it; else, for a crafted
+      -- item (or a scroll nothing is known about), the "nobody knows" line
+      local okR, recipe = pcall(Tooltip.RecipeLines, Tooltip, itemId, data)
+      if okR and type(recipe) == "table" and #recipe > 0 then
+        for i, line in ipairs(recipe) do
+          lines[#lines + 1] = line
+          if i > 1 then lines.wrap[#lines] = true end
+        end
+      else
+        local okU, line = pcall(Tooltip.UnclaimedLine, Tooltip, itemId)
+        if okU and line then lines[#lines + 1] = line end
+      end
     end
     if ok and type(names) == "table" and #names > 0 then
       local shown = {}
@@ -167,10 +229,13 @@ function Tooltip:OnEnable()
     if not Settings:Get("lootTooltips") or tooltip ~= GameTooltip then return end
     local id = data and data.id
     if type(id) ~= "number" or HSQ.Util.IsSecret(id) then return end
-    local ok, lines = pcall(Tooltip.Lines, Tooltip, id)
-    if ok and #lines > 0 then
+    local ok, lines = pcall(Tooltip.Lines, Tooltip, id, data)
+    if ok and type(lines) == "table" and #lines > 0 then
       tooltip:AddLine(" ")
-      for _, line in ipairs(lines) do tooltip:AddLine(GOLD .. "Hearthsquare:|r " .. line, 1, 1, 1) end
+      local wrap = type(lines.wrap) == "table" and lines.wrap or {}
+      for i, line in ipairs(lines) do
+        tooltip:AddLine(GOLD .. "Hearthsquare:|r " .. line, 1, 1, 1, wrap[i] == true)
+      end
     end
   end)
 end

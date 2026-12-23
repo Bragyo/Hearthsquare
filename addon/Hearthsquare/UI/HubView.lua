@@ -692,7 +692,7 @@ local function pickerRow(p, i)
   r.check:SetHitRectInsets(0, -200, 0, 0)
   r.check:SetScript("OnClick", function(self)
     local on = self:GetChecked() and true or false
-    if PlaySound then pcall(PlaySound, on and 856 or 857) end
+    HSQ.PlaySound(on and 856 or 857)
     Hub:Toggle(r.id, on)
   end)
   r.name = W.Text(r, "", "GameFontHighlight")

@@ -5,7 +5,7 @@
 -- boss the item data names differently from the game's encounter list is written under the encounter's name.
 -- bosses are in the order of their lowest item number; items = { itemID, ... }. Do not edit by hand.
 HearthsquareEverlookLoot = {
-  source = "EverlookDB", url = "https://everlookdb.com", read = "2026-12-12", built = "2026-12-12",
+  source = "EverlookDB", url = "https://everlookdb.com", read = "2026-12-17", built = "2026-12-17",
   instances = {
     { map = 2994, name = "Alcaz Prison", bosses = {
       { name = "Overseer Wrex", items = { 276732,276733,276734 } },
@@ -39,7 +39,7 @@ HearthsquareEverlookLoot = {
       { name = "Houndmaster Grebmar", items = { 11623,11627,11628,11629 } },
       { name = "High Interrogator Gerstahn", items = { 11624,11625,11626,22240 } },
       { name = "Lord Roccor", items = { 11630,11631,11632,11813,22234,22397 } },
-      { name = "Golem Lord Argelmach", items = { 11669,11819,11822,11823,19235,270120,273113,273127 } },
+      { name = "Golem Lord Argelmach", items = { 11669,11819,11822,11823,270120,273113,273127 } },
       { name = "Emperor Dagran Thaurissan", items = { 11684,11815,11924,11928,11930,11931,11932,11933,11934,14343,22204,22207,272019 } },
       { name = "Hurley Blackbreath", items = { 11735,18043,18044,22275 } },
       { name = "Phalanx", items = { 11744,11745,14344,22212,276879 } },
@@ -113,7 +113,7 @@ HearthsquareEverlookLoot = {
       { name = "Grubbis", items = { 9445,10998,253982,274042,274043 } },
       { name = "Electrocutioner 6000", items = { 9446,9447,9448,11138,277486 } },
       { name = "Crowd Pummeler 9-60", items = { 9449,9450,11827,274049,274068,277487 } },
-      { name = "Viscous Fallout", items = { 9452,9453,9454,253980 } },
+      { name = "Viscous Fallout", items = { 9452,9453,9454 } },
     } },
     { map = 3065, name = "Hall of Thanes", bosses = {
       { name = "Faldrim Anvilmar", items = { 270227,271096,271097 } },
@@ -122,12 +122,17 @@ HearthsquareEverlookLoot = {
       { name = "Durgen Dirgehammer", items = { 270256,270260,270261 } },
     } },
     { map = 2981, name = "Hyjal Summit", bosses = {
-      { name = "Sylvestris Dusksong", items = { 18203,278219,278220,278272,278274,278275,278277,278278,278280,278294,278295,278296,278297,278298,278537,278546,278547 } },
-      { name = "Time-Lost Battalion Controller", items = { 278218,278254,278255,278256,278257,278258,278260,278263,278264,278266,278267,278520,278526,278539,279489 } },
-      { name = "Anara Chillwind", items = { 278221,278299,278300,278301,278302,278303,278304,278305,278306,278307,278308,278309,278310,278311,278500,278524,278538 } },
-      { name = "Elder Minderel", items = { 278222,278312,278313,278314,278315,278316,278317,278319,278320,278322,278480,278541,278542 } },
-      { name = "Basaltus", items = { 278259,278269,278443,278455,278456 } },
-      { name = "Valdrus Blackthorne", items = { 278477,278481,279024,279025,279026,280213,291869 } },
+      { name = "Bandalar, Summit Guardian", items = { 18202,278202,278203,278204,278205,278206,278207,278208,278209,278210,278211,278212,278213,278214,278215,278496,278509,278513,278519 } },
+      { name = "Sylvestris Dusksong", items = { 18203,278219,278220,278272,278273,278274,278275,278277,278278,278280,278294,278295,278296,278297,278298,278537,278546,278547 } },
+      { name = "Ancient of Decay", items = { 272403,278216,278217,278236,278237,278238,278239,278240,278247,278248,278250,278251,278253,278270,278271,278497,278511,279484,279485,279486 } },
+      { name = "Time-Lost Battalion Controller", items = { 278218,278254,278256,278257,278258,278260,278263,278264,278266,278267,278520,278526,278539,279489 } },
+      { name = "Anara Chillwind", items = { 278221,278299,278300,278301,278302,278303,278304,278305,278306,278307,278308,278309,278310,278311,278500,278524,278538,279487 } },
+      { name = "Elder Minderel", items = { 278222,278312,278313,278314,278315,278316,278317,278318,278319,278320,278321,278322,278480,278501,278541,278542,278544 } },
+      { name = "Old Gloomlurker", items = { 278226,278227,278413,278414,278416,278417,278418,278419,278420,278421,278422,278424,278425,278426,278503,278508,278510,278514 } },
+      { name = "Gharalis the Abyssal", items = { 278228,278428,278430,278431,278432,278433,278434,278435,278436,278438,278439,278440,278441,278442,278504,278545,279491,279492,280206 } },
+      { name = "Basaltus", items = { 278259,278269,278443,278454,278455,278456,278457,279488 } },
+      { name = "Nythus the Dreambound", items = { 278394,278395,278405,278429,278461,278464,278473,278475 } },
+      { name = "Valdrus Blackthorne", items = { 278427,278477,278481,279024,279025,279026,279482,280207,280213,291869 } },
     } },
     { map = 3039, name = "Krol'dok Stronghold", bosses = {
       { name = "Slavecrusher Grox", items = { 273101,274995,274996,274997 } },
@@ -169,7 +174,7 @@ HearthsquareEverlookLoot = {
       { name = "Overlord Ramtusk", items = { 6686,6687,274161 } },
       { name = "Agathelos the Raging", items = { 6690,6691,249391,274160 } },
       { name = "Charlga Razorflank", items = { 6692,6693,6694,249399,273103 } },
-      { name = "Roogug", items = { 274149,274152,274155 } },
+      { name = "Roogug", items = { 253980,274149,274152,274155 } },
     } },
     { map = 2999, name = "Ruins of Lordaeron", bosses = {
       { name = "Witherfang", items = { 271201,271202,271203 } },
@@ -192,7 +197,7 @@ HearthsquareEverlookLoot = {
       { name = "Darkmaster Gandling", items = { 13398,13501,13937,13938,13944,13951,13953,13964,14514,16667,16677,16686,16693,16698,16707,16720,16727,16731,19276,22433 } },
       { name = "Rattlegore", items = { 14528,14531,14537,14538,14539,16711,18686,18782 } },
       { name = "Jandice Barov", items = { 14541,14545,14548,16701,18689,18690,22394 } },
-      { name = "Marduk Blackpool", items = { 14576,18692,276069,276071 } },
+      { name = "Marduk Blackpool", items = { 14576,18692,19235,276069,276071 } },
       { name = "Vectus", items = { 14577,18691,273121,273130,276072,276073 } },
       { name = "Lord Alexei Barov", items = { 14611,14612,14614,14615,14616,14620,14621,14622,14623,14624,14626,14629,14631,14632,14633,14636,14637,14638,14640,14641,18680,18681,18682,18683,18684,23200,23201 } },
       { name = "Kormok", items = { 22303,22326,22331,22332,22333 } },
@@ -201,7 +206,7 @@ HearthsquareEverlookLoot = {
     { map = 33, name = "Shadowfang Keep", bosses = {
       { name = "Razorclaw the Butcher", items = { 1292,6226,6633,273096 } },
       { name = "Commander Springvale", items = { 3191,6320,273105,273643 } },
-      { name = "Fenrus the Devourer", items = { 3230,6340,253940,253944,273646 } },
+      { name = "Fenrus the Devourer", items = { 3230,6340,253944,273646 } },
       { name = "Wolf Master Nandos", items = { 3748,6314,273647 } },
       { name = "Rethilgore", items = { 5254,10939,249427,253912,270024,273456,273457 } },
       { name = "Archmage Arugal", items = { 6220,6324,6392 } },
@@ -257,7 +262,7 @@ HearthsquareEverlookLoot = {
     } },
     { map = 34, name = "The Stockade", bosses = {
       { name = "Kam Deepfury", items = { 2280,273807,273808 } },
-      { name = "Targorr the Dread", items = { 273804,273805,273806 } },
+      { name = "Targorr the Dread", items = { 253940,273804,273805,273806 } },
       { name = "Hamhock", items = { 273809,273810,273811 } },
       { name = "Dextren Ward", items = { 273817,273819,273820 } },
       { name = "Bazil Thredd", items = { 273824,273825,273827,273829 } },

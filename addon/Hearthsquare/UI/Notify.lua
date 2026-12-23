@@ -54,13 +54,12 @@ end
 -- seconds, so several notices at once make one sound. kit: the game's sound kit
 -- number, or nil for the soft toast sound. Returns true when it played.
 function Notify:Sound(kit)
-  if not Settings:Get("toastSound") or not _G.PlaySound then return false end
+  if not Settings:Get("toastSound") or not Settings:Get("allSounds") then return false end
   if Notify.InCombat() then return false end
   local now = GetTime()
   if now - lastSound < Notify.SOUND_GAP then return false end
   lastSound = now
-  pcall(_G.PlaySound, type(kit) == "number" and kit or Notify.SOFT)
-  return true
+  return HSQ.PlaySound(type(kit) == "number" and kit or Notify.SOFT)
 end
 
 local function relayout()
@@ -70,7 +69,13 @@ local function relayout()
     f:SetPoint("TOP", UIParent, "TOP", 0, y)
     y = y - (f.tall or HEIGHT) - 6
   end
+  Notify.below = #shown > 0 and -y or 0
+  HSQ:Fire("NOTIFY_LAYOUT")
 end
+
+-- How far down from the top of the screen the notices reach right now (0: none
+-- is up). For what else stands there; NOTIFY_LAYOUT tells when it changes.
+function Notify:Below() return self.below or 0 end
 
 local function release(f)
   for i, x in ipairs(shown) do if x == f then table.remove(shown, i) break end end

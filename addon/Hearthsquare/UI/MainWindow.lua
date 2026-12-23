@@ -196,7 +196,7 @@ function MainWindow:BuildSkinned()
   self.pages = {}
 
   f:SetScript("OnShow", function() MainWindow:OnShown() end)
-  f:SetScript("OnHide", function() MainWindow.open = false; if PlaySound then pcall(PlaySound, 851) end end)
+  f:SetScript("OnHide", function() MainWindow.open = false; HSQ.PlaySound(851) end)
   f:Hide()
   self:RebuildNav()
   self:ApplyTheme()
@@ -328,7 +328,7 @@ function MainWindow:Build()
   self.pages = {}
 
   f:SetScript("OnShow", function() MainWindow:OnShown() end)
-  f:SetScript("OnHide", function() MainWindow.open = false; if PlaySound then pcall(PlaySound, 851) end end)
+  f:SetScript("OnHide", function() MainWindow.open = false; HSQ.PlaySound(851) end)
   f:Hide()
 
   self:RebuildNav()
@@ -596,7 +596,7 @@ function MainWindow:Show()
   local start = debugprofilestop and debugprofilestop()
   self.frame:Show()
   self:OnShown()
-  if PlaySound then pcall(PlaySound, 850) end
+  HSQ.PlaySound(850)
   if not self.current then
     self:Open(HSQ.DB.char.lastSection or sectionOrder[1])
   elseif sections[self.current] and sections[self.current].onShow

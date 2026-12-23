@@ -116,6 +116,22 @@ Settings:DefineCategory("notifications", L["Notifications"], 30)
 Settings:DefineCategory("privacy", L["Privacy"], 40)
 Settings:DefineCategory("advanced", L["Advanced"], 90)
 
+-- First in the list on purpose: the one switch a player looks for.
+Settings:Define({
+  key = "allSounds", category = "general", default = true,
+  label = "All Hearthsquare sounds",
+  help = "Off: Hearthsquare plays no sounds at all. The game's own question boxes keep theirs. On: the other sound switches decide, one by one.",
+})
+
+-- Every sound of Hearthsquare goes through here and nowhere else, so that the
+-- switch above silences all of it (tests/mute_spec.lua reads the files for a
+-- sound played past it). True when the game was asked to play it.
+function HSQ.PlaySound(kit)
+  if not kit or Settings:Get("allSounds") == false or type(_G.PlaySound) ~= "function" then return false end
+  pcall(_G.PlaySound, kit)
+  return true
+end
+
 Settings:Define({
   key = "charProfile", category = "general", scope = "char", default = false,
   label = "Settings for this character only",

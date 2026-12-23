@@ -239,7 +239,7 @@ GameHall.Later, GameHall.Toast = later, toast
 
 local function turnSound()
   if inCombat() or HSQ.Settings:Get("townSound") == false then return end
-  if _G.PlaySound then pcall(_G.PlaySound, TURN_SOUND) end
+  HSQ.PlaySound(TURN_SOUND)
 end
 
 ---------------------------------------------------------------------------
@@ -1028,7 +1028,7 @@ function GameHall.WindowShell(name, title, helpKey, placeKey)
   fx:SetHitRectInsets(-((type(lw) == "number" and lw or 100) + 4), 0, 0, 0)
   fx:SetScript("OnClick", function(self)
     local on = self:GetChecked() and true or false
-    if PlaySound then pcall(PlaySound, on and 856 or 857) end
+    HSQ.PlaySound(on and 856 or 857)
     HSQ.RollFx.Set(on)
   end)
   fx:SetChecked(HSQ.RollFx.On())

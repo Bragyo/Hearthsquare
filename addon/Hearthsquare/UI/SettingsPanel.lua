@@ -583,7 +583,7 @@ local function rightsBuild(body)
     saved[rank][right.id] = P:RankHas(rank, right.id)
     box:SetChecked(saved[rank][right.id])
     box:SetScript("OnClick", function(self)
-      if PlaySound then pcall(PlaySound, self:GetChecked() and 856 or 857) end
+      HSQ.PlaySound(self:GetChecked() and 856 or 857)
       summary()
     end)
     W.AttachHelp(box, L[right.label], L[right.help])

@@ -89,9 +89,14 @@ end
 ---------------------------------------------------------------------------
 -- One line
 ---------------------------------------------------------------------------
-local function qualityHex(quality)
+-- The code that starts a name in the item's quality color, or nil. Made from
+-- the color's numbers: the game's own ".hex" already starts with "|c" (so
+-- "|c" in front of it showed as "|cBlackmouth Oil"), and not every client has it.
+local function qualityCode(quality)
   local c = quality and _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[quality]
-  if type(c) == "table" and type(c.hex) == "string" then return c.hex end
+  if type(c) ~= "table" or type(c.r) ~= "number" or type(c.g) ~= "number" or type(c.b) ~= "number" then return nil end
+  local function byte(v) return math.floor(math.max(0, math.min(1, v)) * 255 + 0.5) end
+  return string.format("|cff%02x%02x%02x", byte(c.r), byte(c.g), byte(c.b))
 end
 
 -- The small second line of a row.
@@ -132,6 +137,9 @@ local function tooltip(r)
   end
   if Shopping:Place() == "auction" then
     GameTooltip:AddLine(L["Click: search the auction house for it"], role("chromeGold"))
+  end
+  if Window.key and not Shopping:IsRaid(Window.key) then
+    GameTooltip:AddLine(L["Click: select this line to change or remove it"], role("chromeMuted"))
   end
   GameTooltip:AddLine(L["Shift-click: link it, like the item in your bags"], role("chromeMuted"))
   GameTooltip:AddLine(L["Right-click: change this line"], role("chromeMuted"))
@@ -178,6 +186,25 @@ local function makeRow(parent)
   r.div:SetHeight(1)
   r.div:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 4, 0)
   r.div:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -4, 0)
+  -- the selected line (Window.selected): a soft light and a gold frame
+  r.sel = {}
+  local light = r:CreateTexture(nil, "BORDER")
+  light:SetAllPoints()
+  light:SetColorTexture(role("highlight", 0.22))
+  r.sel[1] = light
+  local function edge(from, to, upright)
+    local t = r:CreateTexture(nil, "OVERLAY")
+    t:SetColorTexture(role("chromeGold", 0.85))
+    t:SetPoint(from, r, from, 0, 0)
+    t:SetPoint(to, r, to, 0, 0)
+    if upright then t:SetWidth(2) else t:SetHeight(2) end
+    r.sel[#r.sel + 1] = t
+  end
+  edge("TOPLEFT", "TOPRIGHT")
+  edge("BOTTOMLEFT", "BOTTOMRIGHT")
+  edge("TOPLEFT", "BOTTOMLEFT", true)
+  edge("TOPRIGHT", "BOTTOMRIGHT", true)
+  for _, t in ipairs(r.sel) do t:Hide() end
   r:SetScript("OnEnter", tooltip)
   r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
   r:SetScript("OnClick", function(self, button) Window:RowClick(self, button) end)
@@ -209,8 +236,12 @@ local function fillRow(r, row, view, last)
     r.buyOn = why == nil
     r.buy:SetEnabledWhy(r.buyOn, why)
   end
+  -- the selected line: its frame (its buttons are put on it by placeControls)
+  r.picked = Window.selected ~= nil and Window.selected == row.id
+  for _, t in ipairs(r.sel) do t:SetShown(r.picked) end
   r.countText = string.format("%d/%d", row.have + row.bank, row.need)
   r.count:SetText(r.countText)
+  r.count:Show()
   r.count:ClearAllPoints()
   if r.canBuy then
     r.count:SetPoint("RIGHT", r.buy, "LEFT", -6, 0)
@@ -220,8 +251,9 @@ local function fillRow(r, row, view, last)
   r.count:SetAlpha(row.done and 0.55 or 1)
   -- the name in its quality color; a finished line is grey
   r.nameText = row.name
-  local hex = not row.done and qualityHex(row.quality) or nil
-  r.name:SetText(hex and ("|c" .. hex .. row.name .. "|r") or row.name)
+  local code = not row.done and qualityCode(row.quality) or nil
+  r.nameShown = code and (code .. row.name .. "|r") or row.name
+  r.name:SetText(r.nameShown)
   r.name:SetAlpha(row.done and 0.55 or 1)
   r.subText = subText(row, view)
   r.sub:SetText(r.subText)
@@ -237,6 +269,87 @@ local function fillRow(r, row, view, last)
   r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
   r.div:SetShown(not last)
   r:Show()
+end
+
+---------------------------------------------------------------------------
+-- The selected line (the user, 2026-12-14). A click on a line of one of my
+-- own lists selects it: it gets a gold frame and, on the line itself, minus
+-- and plus (how many I want), the count (a click on it lets me type the
+-- number) and an x that takes the line off the list after a question.
+-- One set of buttons serves the whole window; it sits on the selected line.
+---------------------------------------------------------------------------
+local function makeControls(f)
+  local c = CreateFrame("Frame", nil, f)
+  c:Hide()
+  c.minus = W.Button(c, "-", 20, function() Window:Step(-1) end, "stone")
+  c.plus = W.Button(c, "+", 20, function() Window:Step(1) end, "stone")
+  c.remove = W.Button(c, "x", 20, function() Window:AskRemove() end, "crimson")
+  c.minus:SetHeight(20)
+  c.plus:SetHeight(20)
+  c.remove:SetHeight(20)
+  W.AttachHelp(c.remove, L["Take off the list"], L["Removes this line from the list. It asks first."])
+  -- the count is a text of the line; this lies over it and takes the click
+  c.hit = CreateFrame("Button", nil, c)
+  c.hit:SetScript("OnClick", function() Window:TypeCount() end)
+  W.AttachHelp(c.hit, L["How many"], L["Click the number to type how many you want."])
+  c.box = W.EditBox(c, 44)
+  if c.box.SetNumeric then c.box:SetNumeric(true) end
+  if c.box.SetMaxLetters then c.box:SetMaxLetters(4) end
+  if c.box.SetJustifyH then c.box:SetJustifyH("CENTER") end
+  c.box:SetScript("OnEnterPressed", function(self) Window:CountTyped(self:GetText()) end)
+  c.box:SetScript("OnEscapePressed", function() Window:StopTyping() end)
+  c.box:HookScript("OnEditFocusLost", function() Window:StopTyping() end)
+  c.box:Hide()
+  return c
+end
+
+-- Put the buttons on the selected line r (nil: no line is selected).
+local function placeControls(f, r)
+  local c = f.ctl
+  if not r then
+    c.on, c.row = false, nil
+    c:Hide()
+    return
+  end
+  local need = r.row.need
+  local typing = Window.typing == r.id
+  c:SetParent(r)
+  c:ClearAllPoints()
+  c:SetAllPoints(r)
+  if c.SetFrameLevel and r.GetFrameLevel then c:SetFrameLevel(r:GetFrameLevel() + 2) end
+  -- from the right: x, plus, the count (or the box to type it), minus
+  c.remove:ClearAllPoints()
+  if r.canBuy then
+    c.remove:SetPoint("RIGHT", r.buy, "LEFT", -4, 0)
+  else
+    c.remove:SetPoint("RIGHT", r, "RIGHT", -4, 0)
+  end
+  c.plus:ClearAllPoints()
+  c.plus:SetPoint("RIGHT", c.remove, "LEFT", -4, 0)
+  c.box:ClearAllPoints()
+  c.box:SetPoint("RIGHT", c.plus, "LEFT", -4, 0)
+  c.box:SetShown(typing)
+  r.count:ClearAllPoints()
+  r.count:SetPoint("RIGHT", c.plus, "LEFT", -5, 0)
+  r.count:SetShown(not typing)
+  c.hit:ClearAllPoints()
+  c.hit:SetPoint("TOPLEFT", r.count, "TOPLEFT", -3, 6)
+  c.hit:SetPoint("BOTTOMRIGHT", r.count, "BOTTOMRIGHT", 3, -6)
+  c.hit:SetShown(not typing)
+  c.minus:ClearAllPoints()
+  if typing then
+    c.minus:SetPoint("RIGHT", c.box, "LEFT", -4, 0)
+  else
+    c.minus:SetPoint("RIGHT", r.count, "LEFT", -5, 0)
+  end
+  -- the name and the small line end at the minus
+  r.name:SetPoint("RIGHT", c.minus, "LEFT", -6, 0)
+  if r.subText ~= "" then r.sub:SetPoint("RIGHT", c.minus, "LEFT", -6, 0) end
+  c.minusOn, c.plusOn = need > 1, need < Shopping.MAX_COUNT
+  c.minus:SetEnabledWhy(c.minusOn, L["One is the least. The x takes the line off the list."])
+  c.plus:SetEnabledWhy(c.plusOn, string.format(L["Type how many: a number from 1 to %d."], Shopping.MAX_COUNT))
+  c.on, c.row = true, r
+  c:Show()
 end
 
 ---------------------------------------------------------------------------
@@ -341,7 +454,7 @@ function Window:RowMenu(r)
         if not ok then Window:Note(why) end
       end, Shopping.MAX_COUNT)
     end)
-    add(L["Take off the list"], function() Shopping:Remove(key, id) end)
+    add(L["Take off the list"], function() Window:AskRemove(id) end)
     add(L["Move to another list"], function()
       listMenu(key, function(to)
         local ok, why = Shopping:Move(key, id, to)
@@ -441,10 +554,86 @@ function Window:RowClick(r, button)
     if not Shopping:ShiftClick(r.id) then self:Note(L["The game is still loading this item. Try again in a moment."]) end
     return
   end
-  if Shopping:Place() == "auction" then
-    local ok, why = Shopping:Search(r.id)
+  -- A plain click selects the line; a click on the selected line lets go of
+  -- it. At the auction house the click also searches (as before), and there a
+  -- second click searches again and the line stays selected.
+  local id = r.id
+  local auction = Shopping:Place() == "auction"
+  if self.selected == id and not auction then self:SelectLine(nil) else self:SelectLine(id) end
+  if auction then
+    local ok, why = Shopping:Search(id)
     if not ok then self:Note(why) end
   end
+end
+
+-- Select a line of one of my own lists (nil: none). "For the raid" follows
+-- Be Prepared and has nothing to change here, so no line is selected on it.
+function Window:SelectLine(id)
+  if id and not (self.key and not Shopping:IsRaid(self.key)) then id = nil end
+  if self.selected == id then return end
+  self.selected, self.selectedOn, self.typing = id, id and self.key or nil, nil
+  self:Refresh()
+end
+
+-- The row of the selected line while its buttons are on it, or nil.
+function Window:SelectedRow()
+  local c = self.frame and self.frame.ctl
+  if c and c.on and c.row and c.row.row and c.row.id == self.selected then return c.row end
+  return nil
+end
+
+-- Minus and plus on the selected line: one fewer, one more. One is the least;
+-- only the x takes a line off the list.
+function Window:Step(by)
+  local r = self:SelectedRow()
+  if not (r and self.key) then return end
+  local n = math.max(1, math.min(Shopping.MAX_COUNT, r.row.need + by))
+  if n == r.row.need then return end
+  self.typing = nil
+  local ok, why = Shopping:SetCount(self.key, r.id, n)
+  if not ok then self:Note(why) end
+end
+
+-- A click on the count of the selected line: a small box to type the number into.
+function Window:TypeCount()
+  local r = self:SelectedRow()
+  if not r then return end
+  self.typing = r.id
+  self:Refresh()
+  r = self:SelectedRow()
+  if not r then self.typing = nil return end
+  local box = self.frame.ctl.box
+  box:SetText(tostring(r.row.need))
+  box:SetFocus()
+  if box.HighlightText then box:HighlightText() end
+end
+
+-- Enter in that box: the number typed is how many I want.
+function Window:CountTyped(text)
+  local id, key = self.typing, self.key
+  if not (id and key) then return end
+  self.typing = nil
+  local n = tonumber(text)
+  local ok, why = Shopping:SetCount(key, id, n and math.floor(n) or 0)
+  if not ok then self:Note(why) end
+  self:Refresh()
+end
+
+-- Escape, or a click somewhere else: the number stays as it was.
+function Window:StopTyping()
+  if not self.typing then return end
+  self.typing = nil
+  self:Refresh()
+end
+
+-- The x of the selected line, and "Take off the list" in the right-click menu.
+-- It asks first (the user, 2026-12-14: somebody may click it by accident).
+function Window:AskRemove(id)
+  local key = self.key
+  id = id or self.selected
+  if not (key and id) or Shopping:IsRaid(key) then return end
+  local ask = string.format(L["Take %s off the list \"%s\"?"], Shopping.Name(id), Shopping:Title(key) or "")
+  W.Confirm("HSQ_SHOP_REMOVE", popupText(ask), function() Shopping:Remove(key, id) end)
 end
 
 -- The Buy button of a line (the player's own click). A line that costs as
@@ -491,19 +680,48 @@ function Window:ShopButton()
   end
 end
 
+-- The add box changed. A shift-clicked item arrives as the game's colored
+-- link, and the link of a common item is white: on the light box it could not
+-- be read. So the box shows the item's plain name in its own ink, whatever the
+-- item's quality, and the window remembers which item the name stands for.
+function Window:BoxChanged(box)
+  local f = self.frame
+  local text = box:GetText() or ""
+  local id = tonumber(text:match("|Hitem:(%d+)"))
+  if id then
+    local name = text:match("|h%[(.-)%]|h")
+    if not name or name == "" then name = Shopping.Name(id) end
+    self.boxItem = { id = id, text = name }
+    box:SetText(name) -- (the game comes back here once more, with the plain name)
+    if box.SetCursorPosition then box:SetCursorPosition(#name) end
+    text = name
+  elseif self.boxItem and text ~= self.boxItem.text then
+    self.boxItem = nil -- typed over: the words in the box count again
+  end
+  if f and f.boxHint then f.boxHint:SetShown(text == "") end
+end
+
 -- The Add button: the item in the box, and how many of it I want in the end
 -- (the small box). An item that is on the list already gets that count; it is
 -- not added on top.
 function Window:AddTyped()
   local f, key = self.frame, self.key
   if not (f and key) then return end
-  local id, why = Shopping.FindItem(f.box:GetText())
+  local text = f.box:GetText()
+  local picked = self.boxItem
+  local id, why
+  if picked and picked.text == text then
+    id = picked.id -- a shift-clicked item: the item itself, not a search for its name
+  else
+    id, why = Shopping.FindItem(text)
+  end
   if not id then self:Note(why) return end
   local count = math.floor(tonumber(f.qty:GetText()) or 0)
   if count < 1 then count = 1 end
   count = math.min(count, Shopping.MAX_COUNT)
   local ok, was = Shopping:Want(key, id, count)
   if not ok then self:Note(was) return end
+  self.boxItem = nil
   f.box:SetText("")
   f.box:ClearFocus()
   self:Note(was and string.format(L["%s was on the list already. Its count is %d now."], Shopping.Name(id), count) or nil)
@@ -577,6 +795,7 @@ local function build()
 
   f.scroll = W.Scroll(f)
   f.rows = {}
+  f.ctl = makeControls(f)
   f.empty = W.Text(f, "", "GameFontDisable")
   f.empty:SetJustifyH("CENTER")
   f.empty:SetWidth(Window.WIDTH - 4 * PAD)
@@ -585,7 +804,9 @@ local function build()
   f.shop = W.Button(f, "", 150, function() Window:ShopButton() end, "crimson")
   f.shopHint = W.Text(f, "", "GameFontDisableSmall")
   f.shopHint:SetJustifyH("LEFT")
-  f.shopHint:SetWordWrap(false)
+  f.shopHint:SetJustifyV("MIDDLE")
+  f.shopHint:SetWordWrap(true)
+  f.shopHint:SetMaxLines(2)
 
   -- an own list: the box that takes an item, how many, Add; then Catalog and Clear done
   f.box = W.LinkBox(f, 190)
@@ -593,7 +814,7 @@ local function build()
   W.AttachHelp(f.box, L["Add an item"], L["Click here, then shift-click an item in your bags, in chat, at a vendor or in the Loot Atlas. Or type its name or its number. Then press Add."])
   f.boxHint = W.Text(f.box, L["Shift-click an item or type a name"], "GameFontDisableSmall")
   f.boxHint:SetPoint("LEFT", f.box, "LEFT", 8, 0)
-  f.box:HookScript("OnTextChanged", function(self) f.boxHint:SetShown((self:GetText() or "") == "") end)
+  f.box:HookScript("OnTextChanged", function(self) Window:BoxChanged(self) end)
   f.qty = W.EditBox(f, 44)
   if f.qty.SetNumeric then f.qty:SetNumeric(true) end
   if f.qty.SetMaxLetters then f.qty:SetMaxLetters(4) end
@@ -645,11 +866,15 @@ local function arrange(f, view, shown)
   if where ~= nil and (shop or f.hintText) then
     f.shop:ClearAllPoints()
     f.shop:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -y)
+    -- beside the button there is room for half the words only (it ended in
+    -- "..."; the user's screenshot of 2026-12-14): there it takes two lines,
+    -- as high as the button
     f.shopHint:ClearAllPoints()
-    f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y - 6)
     if shop then
-      f.shopHint:SetPoint("RIGHT", f.shop, "LEFT", -6, 0)
+      f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y + 2)
+      f.shopHint:SetPoint("BOTTOMRIGHT", f.shop, "BOTTOMLEFT", -6, -2)
     else
+      f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y - 6)
       f.shopHint:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
     end
     y = y + LINE_H
@@ -743,9 +968,21 @@ local function fill(f, view)
   end
   f.tally:SetText(f.tallyText)
 
+  -- the selected line: only on the list it was selected on, and while it is there
+  if Window.selected then
+    local there = false
+    if not view.raid and Window.selectedOn == view.key then
+      for _, row in ipairs(view.rows) do
+        if row.id == Window.selected then there = true end
+      end
+    end
+    if not there then Window.selected, Window.selectedOn, Window.typing = nil, nil, nil end
+  end
+
   local child = f.scroll.child
   child:SetWidth(ROW_W)
   child:SetHeight(math.max(1, #view.rows) * Window.ROW_H)
+  local picked
   for i, row in ipairs(view.rows) do
     local r = f.rows[i]
     if not r then
@@ -756,11 +993,13 @@ local function fill(f, view)
     r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(i - 1) * Window.ROW_H)
     r:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -(i - 1) * Window.ROW_H)
     fillRow(r, row, view, i == #view.rows)
+    if r.picked then picked = r end
   end
   for i = #view.rows + 1, #f.rows do
     f.rows[i]:Hide()
-    f.rows[i].id, f.rows[i].row = nil, nil
+    f.rows[i].id, f.rows[i].row, f.rows[i].picked = nil, nil, false
   end
+  placeControls(f, picked)
   f.count = #view.rows
   if #view.rows == 0 then
     f.emptyText = view.raid and L["Nothing to get: you have everything for the raid."]
@@ -838,6 +1077,8 @@ function Window:Close(byItself)
     self.dismissed = Shopping:Place() ~= nil
   end
   dropQuestions()
+  self.selected, self.selectedOn, self.typing = nil, nil, nil
+  if type(_G.StaticPopup_Hide) == "function" then pcall(_G.StaticPopup_Hide, "HSQ_SHOP_REMOVE") end
   if self.frame then self.frame:Hide() end
   if GameTooltip then GameTooltip:Hide() end
 end

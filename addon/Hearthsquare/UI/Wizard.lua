@@ -413,7 +413,7 @@ local function buildSharePage(f, p)
     r.icon:SetPoint("LEFT", 6, 0)
     local function flip()
       f.share[c.id] = not f.share[c.id]
-      if PlaySound then pcall(PlaySound, f.share[c.id] and 856 or 857) end
+      HSQ.PlaySound(f.share[c.id] and 856 or 857)
       paint()
     end
     r.toggle = W.Button(r, "", toggleW, flip, "crimson")
@@ -493,7 +493,7 @@ local function buildAboutPage(f, p)
     local text = L[Events.ROLE_LABEL[role]]
     local b = W.Button(rb, text, widthFor(text, 92), function()
       f.role = role
-      if PlaySound then pcall(PlaySound, 856) end
+      HSQ.PlaySound(856)
       p:Refresh()
     end, "stone")
     b:SetPoint("TOPLEFT", x, -16)
@@ -549,7 +549,7 @@ local function buildAboutPage(f, p)
     r.main = W.Button(r, "", mainW, function()
       if not r.charName then return end
       f.mainPick, f.mainTouched = r.charName, true
-      if PlaySound then pcall(PlaySound, 856) end
+      HSQ.PlaySound(856)
       p:Refresh()
     end, "stone")
     r.main:SetPoint("RIGHT", -(notMineW + 8), 0)
