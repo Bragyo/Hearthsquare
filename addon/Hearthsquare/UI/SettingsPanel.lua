@@ -51,6 +51,7 @@ end
 -- The light stripe on every second row of a list.
 local function stripe(frame)
   if not (HSQ.Skin and HSQ.Skin:Enabled()) then return end
+  if W.Hall() then W.Hall():RowLine(frame) return end
   local z = frame:CreateTexture(nil, "BACKGROUND")
   z:SetAllPoints()
   z:SetColorTexture(HSQ.Skin:Role("zebra"))
@@ -412,6 +413,7 @@ end
 -- dark box looked switched off); without the look, the game's own box.
 local function rightsBox(parent)
   if not (HSQ.Skin and HSQ.Skin:Enabled()) then return CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate") end
+  if W.Hall() then return W.CheckBox(parent) end
   local box = CreateFrame("CheckButton", nil, parent)
   local edge = box:CreateTexture(nil, "BACKGROUND")
   edge:SetAllPoints()

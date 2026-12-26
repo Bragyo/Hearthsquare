@@ -47,9 +47,10 @@ const DUNGEONS = {
   70: "Uldaman", 209: "Zul'Farrak", 349: "Maraudon", 109: "The Temple of Atal'Hakkar", 230: "Blackrock Depths",
   229: "Blackrock Spire", 429: "Dire Maul", 289: "Scholomance", 329: "Stratholme",
   3065: "Hall of Thanes", 2999: "Ruins of Lordaeron", 2998: "Excavation Site", 2959: "City of Dalaran",
-  3039: "The Drowned City", 2970: "Krol'dok Stronghold", 2994: "Alcaz Prison", 2974: "Blackmaw Hold", 3001: "Shaper's Terrace",
+  2970: "The Drowned City", 3039: "Krol'dok Stronghold", 2994: "Alcaz Prison", 2974: "Blackmaw Hold", 3001: "Shaper's Terrace",
 };
 const CLASSES = ["Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid"];
+const NOT_REWARDS = new Set([10662]); // Filled Egg of Hakkar: the item The God Hakkar asks for
 const STORY_MAX = 600;   // a Classic story text is at most 511 letters; anything longer is not one
 const SOURCES_MAX = 3;   // "from A, B or C": an item more creatures than this drop names nobody
 const CHAIN_MAX = 60;    // quests before one quest, at most (the longest real chain is 28)
@@ -426,7 +427,9 @@ for (const map of Object.keys(DUNGEONS).map(Number).sort((a, b) => a - b)) {
     }
     const d = story(q);
     if (d) { withStory++; f.push("d = " + luaStr(d)); }
-    const rew = ids(q.reward_ids), ch = ids(q.choice_ids);
+    const rew = ids(q.reward_ids);
+    // (what the quest asks for is no reward: The God Hakkar lists its own Filled Egg)
+    const ch = ids(q.choice_ids).filter((x) => !NOT_REWARDS.has(x));
     if (rew.length) f.push("r = " + luaList(rew));
     if (ch.length) f.push("ch = " + luaList(ch));
     if (q.xp > 0) f.push("xp = " + q.xp);

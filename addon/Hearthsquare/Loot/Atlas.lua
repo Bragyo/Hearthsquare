@@ -31,8 +31,10 @@ Atlas.OUTDOORS = false
 -- Atlas does not list them. Their loot tables stay in the data add-on and come
 -- back with this switch the day the game has them. Only the Atlas leaves them
 -- out: events, supplies and the demo guild still know the names.
+-- Onyxia's Lair opened in Forever on 9 December 2026 and is shown again (the user,
+-- 2026-12-26). When another one opens, take its name out of the list below.
 Atlas.CLASSIC_RAIDS = false
-Atlas.CLASSIC_RAID_NAMES = { "Molten Core", "Onyxia's Lair", "Blackwing Lair", "Zul'Gurub", "Ruins of Ahn'Qiraj",
+Atlas.CLASSIC_RAID_NAMES = { "Molten Core", "Blackwing Lair", "Zul'Gurub", "Ruins of Ahn'Qiraj",
   "Temple of Ahn'Qiraj", "Naxxramas" }
 -- The credit ForeverDB's licence asks for wherever its data is shown or listed (never translated).
 Atlas.FOREVER_CREDIT = "Data from ForeverDB.net (https://foreverdb.net)"
@@ -248,8 +250,9 @@ local function addTables(idx, data, source)
       local inst = (map and idx.byMap[map]) or idx.byName[d.name] or idx.byKey[Atlas.PlaceKey(d.name) or ""]
         or newInstance(idx, d.name, d.raid, map)
       if map and not inst.map then inst.map = map; idx.byMap[map] = inst end
-      if type(d.min) == "number" then inst.min = d.min end
-      if type(d.max) == "number" then inst.max = d.max end
+      -- (0 = the file does not know the level: the addon's own list has it)
+      if type(d.min) == "number" and d.min > 0 then inst.min = d.min end
+      if type(d.max) == "number" and d.max > 0 then inst.max = d.max end
       if d.raid == true then inst.raid = true end
       if type(d.size) == "number" and d.size > 0 then inst.size = d.size end
       inst.sources[source] = true
@@ -1044,11 +1047,30 @@ end
 ---------------------------------------------------------------------------
 Atlas.ALL = "*all*"   -- the "Every item in the game" entry in the browser
 
+-- The scan the catalog was made from stopped at item 260,000, and most of the gear
+-- of Forever's own dungeons and raids has a higher number. Such items come from what
+-- the Loot Atlas lists and from the rewards of the dungeon quests.
 function Atlas:CatalogIds()
   if self.catalogIds then return self.catalogIds end
   local out, id = {}, 0
   local data = HSQ.ItemCatalogData
   for i, g in ipairs(data and data.gaps or {}) do id = id + g; out[i] = id end
+  if id > 0 then
+    local last, more, seen = id, {}, {}
+    local function take(item)
+      if type(item) == "number" and item > last and not seen[item] then seen[item] = true; more[#more + 1] = item end
+    end
+    for item in pairs(self:Index().source) do take(item) end
+    local quests = _G.HearthsquareQuestData
+    for _, list in pairs(type(quests) == "table" and type(quests.places) == "table" and quests.places or {}) do
+      for _, q in ipairs(list) do
+        for _, item in ipairs(type(q.r) == "table" and q.r or {}) do take(item) end
+        for _, item in ipairs(type(q.ch) == "table" and q.ch or {}) do take(item) end
+      end
+    end
+    table.sort(more)
+    for _, item in ipairs(more) do out[#out + 1] = item end
+  end
   self.catalogIds = out
   return out
 end
@@ -1242,6 +1264,20 @@ function Atlas:FindInText(text)
     if short ~= inst.name and low:find(Atlas.Low(short), 1, true) and (not best or #short > #best.match) then best = { inst = inst, match = short } end
   end
   return best and best.inst or nil
+end
+
+-- The place whose painting suits a piece of text: a dungeon or raid, else a battleground
+-- ({ map, name }; it has no page in the Atlas), else nil.
+Atlas.BATTLEGROUNDS = { { name = "Alterac Valley", map = 30, field = true }, { name = "Warsong Gulch", map = 489, field = true },
+  { name = "Arathi Basin", map = 529, field = true }, { name = "Darkspear Islands", field = true } }
+function Atlas:PictureOf(text)
+  local inst = self:FindInText(text)
+  if inst or type(text) ~= "string" then return inst end
+  local low = Atlas.Low(text)
+  for _, bg in ipairs(Atlas.BATTLEGROUNDS) do
+    local own = bg.map and _G.GetRealZoneText and _G.GetRealZoneText(bg.map)
+    if low:find(Atlas.Low(bg.name), 1, true) or type(own) == "string" and own ~= "" and low:find(Atlas.Low(own), 1, true) then return bg end
+  end
 end
 
 -- Where an item drops, for showing next to it anywhere (loot sessions, reserves,

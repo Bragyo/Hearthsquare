@@ -148,6 +148,8 @@ local PROF_ICONS = {
 }
 local function profIcon(prof)
   local known = prof and PROF_ICONS[prof]
+  local paint = known and W.Thing((prof:lower():gsub("%s", "")))
+  if paint then return paint end
   if known then return ICONS .. known end
   return icon("hammer", "Trade_BlackSmithing")
 end
@@ -296,11 +298,7 @@ local function rowList(parent, rowHeight, make, draw)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(HSQ.Skin:Role("rowHover"))
-    if HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
-      local z = r:CreateTexture(nil, "BACKGROUND")
-      z:SetAllPoints()
-      z:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints()
     r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen"))
@@ -444,9 +442,11 @@ local function crafterList(parent)
     r.line:SetWordWrap(false)
   end, function(r, d)
     HSQ.MemberCard.ClassIcon(r.icon, d.class)
+    W.RingIcon(r.icon)
+    local wood = W.Person(r, d.class, { name = r.name, icon = r.icon, words = { r.line, r.side }, selected = d.selected })
     r.name:SetText(d.name or "")
     local c = d.class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[d.class]
-    tint(r.name, r, c and { c.r, c.g, c.b } or nil)
+    if not wood then tint(r.name, r, c and { c.r, c.g, c.b } or nil) end
     r.dot:SetShown(d.online and true or false)
     r.side:SetText(d.online and "" or L["Offline"])
     local skill, max = tonumber(d.skill), tonumber(d.max) or 300
@@ -1571,6 +1571,39 @@ local function knowText(know, total)
   return string.format(L["%d of %d know it"], know, total)
 end
 
+-- "Where to get it": every way to a recipe as rows of a list (Guild/RecipeSources.lua).
+-- The hover says whether players saw it in Forever or only the Classic data has it.
+-- Shift-click puts one into the chat box.
+local function wayRows(id, name)
+  local rows = {}
+  for _, r in ipairs(id and HSQ.RecipeSources.Of(id) or {}) do
+    local word = r.seen and L["Players saw this in Forever (ForeverDB.net)."]
+      or ((r.kind == "vendor" or r.kind == "drop" or r.kind == "world") and L["From the Classic data. It may differ in Forever."]) or nil
+    local body = {}
+    if r.line ~= "" then body[#body + 1] = r.line end
+    if r.right ~= "" then body[#body + 1] = string.format(L["Chance: %s"], r.right) end
+    if word then body[#body + 1] = word end
+    if r.kind ~= "none" then body[#body + 1] = L["Shift-click puts this into your chat."] end
+    rows[#rows + 1] = { icon = r.icon, title = r.title, line = r.line, right = r.right, way = r,
+      tooltip = { title = r.title, body = table.concat(body, "\n") },
+      onClick = function()
+        if r.kind ~= "none" and type(_G.IsShiftKeyDown) == "function" and _G.IsShiftKeyDown() then Util.LinkInChat(HSQ.RecipeSources.Say(name, r)) end
+      end }
+  end
+  return rows
+end
+-- (the list goes back to its top only for another recipe, not when the page redraws itself)
+local function showWays(ways, id, name)
+  if ways.of ~= id then ways.of, ways.offset = id, 0 end
+  ways:SetData(wayRows(id, name))
+end
+local function wayList(parent)
+  local ways = W.RichList(parent, 36)
+  ways.rightWidth = 48
+  ways.emptyText = L["The Hearthsquare Loot Data add-on knows where recipes come from. It is not switched on."]
+  return ways
+end
+
 local function bookTab(f, ctx)
   local books = {}                       -- Professions:Books(), each with its recipes (set by gather)
   local carriedBy = {}                   -- [recipe] = the scroll of it I carry that somebody needs
@@ -1579,6 +1612,7 @@ local function bookTab(f, ctx)
   local pickedProf, pickedRecipe, pickedMember
   local prof, recipe, member             -- what those picks point at right now
   local whoH = 0                         -- room inside the "Who knows it" card
+  local stacked = false                  -- its third button stands on a row of its own
   local showWho, view
 
   local tiles = {
@@ -1620,6 +1654,15 @@ local function bookTab(f, ctx)
   people.rightWidth = 30
   people.wrapLines = true
   local note = wrapped(wb, "GameFontDisableSmall")
+  -- the same card's other face: where to get the picked recipe
+  local ways = wayList(wb)
+  local face = "who"
+  local waysBtn
+  waysBtn = W.Button(wb, L["Where to get it"], 116, function()
+    face = face == "who" and "ways" or "who"
+    showWho()
+  end, "stone")
+  waysBtn:SetPoint("BOTTOMRIGHT", 0, 0)
   local whisperBtn = W.Button(wb, L["Whisper"], 84, function()
     if not member or member.name == HSQ.Members.me then return end
     local scroll = recipe and carriedBy[recipe.id]
@@ -1639,7 +1682,7 @@ local function bookTab(f, ctx)
 
   -- for the tests: the parts by name
   f.parts = { tiles = tiles, search = search, filter = showBtn, professions = profList, recipes = recipes, people = people,
-    pick = pick, note = note, whisper = whisperBtn, page = pageBtn }
+    pick = pick, note = note, whisper = whisperBtn, page = pageBtn, ways = ways, waysButton = waysBtn }
 
   local function layout()
     local w, h = size(f)
@@ -1682,6 +1725,8 @@ local function bookTab(f, ctx)
     pick:Width(whoW - 24)
     note:SetWidth(math.max(40, whoW - 24))
     whoH = rest - 46
+    stacked = whoW - 24 < 84 + 6 + 96 + 6 + 116
+    pageBtn:SetWidth(stacked and math.min(150, whoW - 24 - 84 - 6) or 96)
   end
   f:SetScript("OnSizeChanged", layout)
 
@@ -1723,6 +1768,19 @@ local function bookTab(f, ctx)
     local e = recipe
     local me, now = HSQ.Members.me, Util.Now()
     member = nil
+    local far = face == "ways" and e ~= nil
+    -- three buttons do not fit side by side in a narrow card: the third stands above the two
+    local up = stacked and not far and 30 or 0
+    waysBtn:ClearAllPoints()
+    waysBtn:SetPoint("BOTTOMRIGHT", wb, "BOTTOMRIGHT", 0, up)
+    whoCard:SetTitle(far and L["Where to get it"] or L["Who knows it"])
+    waysBtn:SetText(far and L["Who knows it"] or L["Where to get it"])
+    waysBtn:SetEnabled(e ~= nil)
+    ways:SetShown(far)
+    people:SetShown(not far)
+    note:SetShown(not far)
+    whisperBtn:SetShown(not far)
+    pageBtn:SetShown(not far)
     if not e then
       pick:Set(QUESTION, L["Pick a recipe"], nil, L["Who knows it and who still needs it shows here."], 0)
       people:ClearAllPoints()
@@ -1775,6 +1833,8 @@ local function bookTab(f, ctx)
     local lines = { (prof and prof.name or e.prof or "") .. (total > 0 and (DOT .. knowText(#knowers, total)) or "") }
     if need then lines[#lines + 1] = string.format(L["The scroll asks for skill %d."], need) end
     if scroll then lines[#lines + 1] = scroll.where == "bank" and L["This scroll is in your bank."] or L["You carry this scroll."] end
+    local from = not far and HSQ.RecipeSources.Short(e.id)
+    if from then lines[#lines + 1] = from end
     pick:Set(recipeIcon(e.id, e.item, prof and prof.name), e.name, nil, lines, 0)
     local nameH = pick.name:GetStringHeight()
     if type(nameH) ~= "number" then nameH = 16 end
@@ -1794,10 +1854,14 @@ local function bookTab(f, ctx)
     local noteH = note:GetStringHeight()
     if type(noteH) ~= "number" or noteH < 12 then noteH = 40 end
     note:ClearAllPoints()
-    note:SetPoint("BOTTOMLEFT", wb, "BOTTOMLEFT", 0, 32)
+    note:SetPoint("BOTTOMLEFT", wb, "BOTTOMLEFT", 0, 32 + up)
+    ways:ClearAllPoints()
+    ways:SetPoint("TOPLEFT", wb, "TOPLEFT", 0, -(headH + factsH + 4))
+    ways:SetPoint("BOTTOMRIGHT", wb, "BOTTOMRIGHT", 0, 34)
+    if far then showWays(ways, e.id, e.name) end
     people:ClearAllPoints()
     people:SetPoint("TOPLEFT", wb, "TOPLEFT", 0, -(headH + factsH + 4))
-    people:SetPoint("BOTTOMRIGHT", wb, "BOTTOMRIGHT", 0, 32 + noteH + 16)
+    people:SetPoint("BOTTOMRIGHT", wb, "BOTTOMRIGHT", 0, 32 + up + noteH + 16)
     people.emptyText = L["Nobody shared this profession's list yet."]
     people:SetData(rows)
     whisperBtn:SetEnabled(member ~= nil and member.name ~= me)
@@ -1906,7 +1970,9 @@ local PROF_HEAD, PROF_LINE = 88, 13 -- a profession card without its lines of te
 local FORGET_H = 24                 -- room the "Forget" button takes at the foot of a card
 local MINE_FILTERS = { { value = "all", label = "All recipes" }, { value = "known", label = "I know" },
   { value = "unknown", label = "I do not know" }, { value = "nobody", label = "Nobody in the guild knows" },
-  { value = "wanted", label = "Marked as wanted" } }
+  { value = "wanted", label = "Marked as wanted" }, { value = "trainer", label = "From a trainer" }, { value = "vendor", label = "From a vendor" },
+  { value = "drop", label = "From drops" }, { value = "quest", label = "From quests" } }
+local WAYS = { trainer = true, vendor = true, drop = true, quest = true } -- (the choices that ask where a recipe comes from)
 
 local function mineTab(f, ctx)
   local mine = {}      -- Professions:Mine() (set by Refresh)
@@ -2006,6 +2072,9 @@ local function mineTab(f, ctx)
   local list = W.RichList(mb, 36)
   list.rightWidth = 18
   fill(list, mb, 44, 76)
+  -- where to get the picked recipe, under the list
+  local waysHead = W.Text(mb, L["Where to get it"], "GameFontNormal")
+  local ways = wayList(mb)
   local wishBtn = W.Button(mb, L["Mark as wanted"], 170, function()
     if not recipe or recipe.known then return end
     local ok, why = Professions:SetWish(recipe.id, not recipe.wants)
@@ -2020,7 +2089,7 @@ local function mineTab(f, ctx)
   W.AttachHelp(whoBtn, L["Who knows it"], L["Opens the Recipe book at this recipe."])
 
   -- for the tests: the parts by name
-  f.parts = { tiles = tiles, profession = profBtn, filter = showBtn, search = search, recipes = list, wish = wishBtn, who = whoBtn, cards = cards }
+  f.parts = { tiles = tiles, profession = profBtn, filter = showBtn, search = search, recipes = list, wish = wishBtn, who = whoBtn, cards = cards, ways = ways }
 
   local function layout()
     local w, h = size(f)
@@ -2044,6 +2113,16 @@ local function mineTab(f, ctx)
     showBtn:ClearAllPoints()
     showBtn:SetPoint("TOPLEFT", mb, "TOPLEFT", half + 6, -16)
     fitEmpty(list, rightW - 24)
+    -- the list keeps at least three rows; what is left over shows where to get the picked one
+    local room = rest - 46 - 76 - 44
+    local rows = math.max(1, math.min(5, math.floor((room * 0.45 - 22) / 36)))
+    fill(list, mb, 44 + rows * 36 + 24, 76)
+    waysHead:ClearAllPoints()
+    waysHead:SetPoint("BOTTOMLEFT", mb, "BOTTOMLEFT", 0, 38 + rows * 36 + 2)
+    ways:ClearAllPoints()
+    ways:SetPoint("BOTTOMLEFT", mb, "BOTTOMLEFT", 0, 36)
+    ways:SetPoint("RIGHT", mb, "RIGHT", 0, 0)
+    ways:SetHeight(rows * 36)
     place(none, f, 0, top, leftW, rest)
     -- a card for each profession: they share the height, and scroll when they can't fit.
     -- A card with more lines than that height holds (a profession with two cooldowns has
@@ -2077,15 +2156,19 @@ local function mineTab(f, ctx)
       local know, total = s and #s.know or 0, s and s.total or 0
       local pass = (q == "" or r.lower:find(q, 1, true) ~= nil)
         and (show == "all" or (show == "known" and r.known) or (show == "unknown" and not r.known)
-          or (show == "nobody" and not r.known and total > 0 and know == 0) or (show == "wanted" and r.wants))
+          or (show == "nobody" and not r.known and total > 0 and know == 0) or (show == "wanted" and r.wants)
+          or (WAYS[show] and HSQ.RecipeSources.Has(r.id, show)))
       if pass then
         local guild
         if total > 0 then
           guild = know == 0 and L["nobody in the guild knows it yet"] or string.format(L["%d of %d in the guild know it"], know, total)
         end
-        local line = mark(r.known and TICK or CROSS) .. (r.known and L["You know it"] or L["Not learned"]) .. (guild and (DOT .. guild) or "")
+        -- one I do not know says where to get it; how the guild stands with it is on the hover
+        local from = not r.known and HSQ.RecipeSources.Short(r.id) or nil
+        local line = mark(r.known and TICK or CROSS) .. (r.known and L["You know it"] or from or L["Not learned"]) .. (guild and not from and (DOT .. guild) or "")
         local body = (r.known and L["You know it"] or L["Not learned"]) .. (guild and ("\n" .. guild) or "")
         if r.wants then body = body .. "\n" .. L["You marked it as wanted."] end
+        if from then body = body .. "\n\n" .. L["Where to get it"] .. ":\n" .. HSQ.RecipeSources.Text(r.id, 4) end
         local row = {
           recipe = r, setIcon = lazyIcon(r.id, r.item, prof), title = r.name, line = line, right = r.wants and star or "",
           tooltip = { title = r.name, body = body }, selected = r.id == picked,
@@ -2104,6 +2187,8 @@ local function mineTab(f, ctx)
       list.emptyText = L["You know every recipe the game lists for this profession."]
     elseif show == "wanted" and q == "" then
       list.emptyText = L["You marked no recipe as wanted. Pick one you do not know and press \"Mark as wanted\"."]
+    elseif WAYS[show] and not HSQ.RecipeSources.Ready() then
+      list.emptyText = L["The Hearthsquare Loot Data add-on knows where recipes come from. It is not switched on."]
     else
       list.emptyText = L["No recipe matches."]
     end
@@ -2112,6 +2197,11 @@ local function mineTab(f, ctx)
     wishBtn:SetText(recipe and recipe.wants and L["No longer wanted"] or L["Mark as wanted"])
     wishBtn:SetEnabledWhy(recipe ~= nil and not recipe.known, recipe and L["You know this recipe already."] or nil)
     whoBtn:SetEnabled(recipe ~= nil)
+    local skill = recipe and HSQ.RecipeSources.Skill(recipe.id)
+    waysHead:SetText(L["Where to get it"] .. (skill and (DOT .. string.format(L["Skill %d"], skill)) or ""))
+    waysHead:SetShown(recipe ~= nil)
+    ways:SetShown(recipe ~= nil)
+    showWays(ways, recipe and recipe.id, recipe and recipe.name)
   end
 
   function f:Refresh()
@@ -2140,10 +2230,15 @@ local function mineTab(f, ctx)
         unknown = unknown + math.max(0, n - p.recipes)
         options[#options + 1] = { value = p.name, label = p.name }
         if #p.cds > 0 then lines[#lines + 1] = Theme:PageHex("heading") .. L["Cooldowns"] .. "|r" end
-        for _, cd in ipairs(p.cds) do
-          local when, isReady = readyText(cd.ready, now)
+        -- recipes that share one timer (the Transmutes) are one line, as on the Cooldowns tab
+        local mineCds = {}
+        for _, cd in ipairs(p.cds) do mineCds[#mineCds + 1] = { name = "", prof = p.name, recipe = cd.name, ready = cd.ready } end
+        for _, grp in ipairs(Professions.GroupCooldowns(mineCds)) do
+          local when, isReady = readyText(grp.cd.ready, now)
           if isReady then ready = ready + 1 end
-          lines[#lines + 1] = cd.name .. ": " .. when
+          local more = #grp.recipes - 1
+          local what = more > 0 and string.format(L["%s and %d more"], grp.cd.recipe, more) or grp.cd.recipe
+          lines[#lines + 1] = what .. ": " .. when
         end
         if p.t then lines[#lines + 1] = string.format(L["as of %s"], date("%d %b %H:%M", p.t)) end
         -- "Recipes: 50 of 196" once the game's whole list is here

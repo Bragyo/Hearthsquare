@@ -260,7 +260,7 @@ function Sandbox:Demo()
   for i = 1, 5 do
     local winner = names[(i * 5) % #names + 1]
     Ledger:Add("award", { team = DEMO_TEAM, raid = "rdemo1", item = DEMO_ITEMS[i], link = itemLink(DEMO_ITEMS[i]), to = winner,
-      style = (i % 2 == 0) and "sr" or "wm", price = (i % 2 == 0) and 0 or 20 + i * 5,
+      boss = i < 5 and (i < 3 and "Chillhowl" or "Amethrax") or nil, style = (i % 2 == 0) and "sr" or "wm", price = (i % 2 == 0) and 0 or 20 + i * 5,
       why = (i % 2 == 0) and "Reserved, roll 88" or "Most Warmarks" })
   end
 
@@ -318,7 +318,7 @@ function Sandbox:DemoGuild(names)
   HSQ.Officer:StartTrial(d, 14, "Recruited from Trade")
   -- bank (as seen by you at a banker)
   Ledger:Add("bankgold", { by = me, gold = 48250000, net = { [a] = 1200000, [b] = 450000, [c] = -300000 } })
-  Ledger:Add("banktab", { by = me, tab = 1, name = "Raid supplies", items = { [13444] = 40, [13446] = 25, [20748] = 12 } })
+  Ledger:Add("banktab", { by = me, tab = 1, name = "Raid supplies", items = { [13444] = 40, [13446] = 25, [20747] = 12 } })
   Ledger:Add("banktab", { by = me, tab = 2, name = "Crafting", items = { [12360] = 8, [7078] = 15, [14047] = 120 } })
   -- Crowns, the store and an order
   -- (dated before Crowns.SET_FROM: from then on a free amount counts only from the Guild Master)
@@ -432,7 +432,7 @@ local BANK_GOLD = { -- days ago, gold in the bank
 }
 local BANK_NET = { 250, 120, 85, 40, 15, -30, -75, -140 } -- who gave and took (gold), cast members 1 to 8
 local BANK_TABS = { -- name, { item = count }
-  { "Raid supplies", { [13446] = 60, [13444] = 85, [13452] = 40, [13510] = 6, [13512] = 4, [13511] = 5, [13457] = 55, [20749] = 18, [14530] = 80 } },
+  { "Raid supplies", { [13446] = 60, [13444] = 85, [13452] = 40, [13510] = 6, [13512] = 4, [13511] = 5, [13457] = 55, [20750] = 18, [14530] = 80 } },
   { "Cloth and leather", { [2589] = 140, [2592] = 96, [4306] = 180, [4338] = 220, [14047] = 360, [8170] = 120, [17012] = 9, [14342] = 3 } },
   { "Metal and gems", { [2840] = 80, [3575] = 64, [3860] = 90, [12359] = 150, [12360] = 11, [17010] = 7, [17011] = 5, [7078] = 15 } },
   { "Herbs and enchanting", { [13468] = 4, [13463] = 120, [13465] = 60, [14344] = 26, [16203] = 18, [16204] = 95, [12811] = 8 } },
@@ -493,7 +493,7 @@ local CRAFT_ORDERS = { -- member, days ago, what, reward, crafter, outcome
 }
 -- Recipes are the game's own spell numbers, so their names come from the game.
 local RECIPES = {
-  Alchemy = { 17635, 17636, 17637, 17638, 17187, 17556, 17580, 17571, 17574, 17575, 17576, 17578, 11467, 17573, 17555, 11472, 22732,
+  Alchemy = { 17635, 17636, 17637, 17638, 17187, 1244436, 17580, 17571, 17574, 17575, 17576, 17578, 11467, 17573, 17555, 11472, 22732,
     17570, 6624, 3175, 11479, 11480 },
   Blacksmithing = { 16729, 16746, 16741, 27829, 16994, 16990, 16970, 21161, 20872, 20873, 23636, 23637, 20876, 23650, 23652, 23653,
     27832, 16651, 16641, 22757 },
@@ -735,8 +735,8 @@ local function demoRaids(x)
     back(finish, function()
       Ledger:Add("att", { raid = id, names = present, bench = {} })
       Ledger:Add("raid", { id = id, act = "end" })
-      for _, l in ipairs(loot) do
-        Ledger:Add("award", { team = DEMO_TEAM, raid = id, item = l[1], link = itemLink(l[1]), to = x.raider(l[2]), style = l[3], price = l[4], why = l[5] })
+      for k, l in ipairs(loot) do
+        Ledger:Add("award", { team = DEMO_TEAM, raid = id, boss = bosses[(k - 1) % #bosses + 1][2], item = l[1], link = itemLink(l[1]), to = x.raider(l[2]), style = l[3], price = l[4], why = l[5] })
       end
       local done = Raids:Get(id)
       if done then Warmarks:Award(DEMO_TEAM, Raids.EarnedIn(done, Warmarks:Config(DEMO_TEAM)), "Raid attendance", id) end

@@ -94,6 +94,9 @@ local function openMember(name)
 end
 
 -- What happened, as a picture and a word: for the timeline and the guild log.
+-- (the new look paints the great moments; what = the kind of milestone)
+local THINGS = { kill = "boss-kill", level = "level-up", promote = "promotion", prof = "profession-master", recipe = "new-recipe",
+  rep = "reputation", ["title"] = "title-earned", loot = "rare-loot", wish = "wish-granted", rank = "promotion" }
 local function happening(kind)
   if kind == "news" then return icon("megaphone", "INV_Misc_Note_02"), L["News"] end
   if kind == "kill" then return icon("trophy", "INV_Misc_Token_ArgentCrusade"), L["First kill"] end
@@ -489,6 +492,15 @@ local function newsTab(f)
   meta:SetPoint("TOPLEFT", head, "BOTTOMLEFT", 0, -4)
   meta:SetPoint("RIGHT", rb, "RIGHT", -2, 0)
   meta:SetWordWrap(false)
+  local kit = W.Hall()
+  local scene, seal
+  if kit then -- a painting over the post, and the guild's seal beside its name
+    scene = kit:Scene(rb)
+    scene:SetPoint("TOP", 0, 4)
+    seal = kit:Seal(rb, 48)
+    seal:SetPoint("TOPRIGHT", head, "TOPRIGHT", 2, 6)
+    meta:SetPoint("RIGHT", rb, "RIGHT", -56, 0)
+  end
   local rule = W.Divider(rb)
   rule:SetPoint("TOPLEFT", meta, "BOTTOMLEFT", -2, -8)
   rule:SetPoint("RIGHT", rb, "RIGHT", 0, 0)
@@ -567,6 +579,14 @@ local function newsTab(f)
     place(reader, f, x, 0, rightW, h)
     place(form, f, x, 0, rightW, h)
     story:SetPoint("BOTTOMRIGHT", rb, "BOTTOMRIGHT", -BAR, can and 34 or 0)
+    if scene then
+      local inner = rightW - 24
+      local picH = math.floor(math.min(inner * 0.42, h * 0.40))
+      scene:Show2(selected and kit.NewsScene(selected.title, selected.body) or HSQ.Skin:Path("scene-townhall"), inner, picH)
+      head:SetPoint("TOPLEFT", 2, -(picH + 4))
+      head:SetPoint("RIGHT", rb, "RIGHT", -56, 0)
+      seal:ClearAllPoints(); seal:SetPoint("TOPRIGHT", 0, -picH)
+    end
     fitEmpty(list, leftW - 24)
   end
   f:SetScript("OnSizeChanged", layout)
@@ -661,7 +681,9 @@ local function infoTab(f)
   end)
 
   -- guild information: read it, or (with the game's permission) edit it
-  local infoCard = W.Card(f, L["Guild information"])
+  local kit = W.Hall()
+  local infoCard = W.Card(f, kit and L["Guild charter"] or L["Guild information"])
+  if kit then kit:Seal(infoCard, 56):SetPoint("BOTTOMRIGHT", -16, 12) end
   HSQ.Help:Anchor("townhall.info.guild", infoCard)
   local ib = infoCard.body
   local infoRead = scrollText(ib, "GameFontHighlight", 640)
@@ -828,11 +850,17 @@ local function infoTab(f)
     local rest = h - top
     local half = math.floor((w - GAP) / 2)
     local rightW = w - half - GAP
+    -- (the new look: message and charter at the left, good to know and the family at the right)
     local motdH = math.max(canM and 150 or 124, math.min(190, math.floor(rest * 0.36)))
     place(motdCard, f, 0, top, half, motdH)
     -- in a family its card takes the right half; the information and "Good to know" sit under the message
     local lw = cfg and half or w
-    if cfg then
+    if kit then
+      lw = half
+      local famH = cfg and math.floor(math.max(230, rest * 0.58)) or motdH
+      place(goodCard, f, half + GAP, top, rightW, rest - famH - GAP)
+      place(famCard, f, half + GAP, top + rest - famH, rightW, famH)
+    elseif cfg then
       place(famCard, f, half + GAP, top, rightW, rest)
     else
       place(famCard, f, half + GAP, top, rightW, motdH)
@@ -850,10 +878,10 @@ local function infoTab(f)
     local minH = 36 + 40 + linksH + btnH + 10
     local infoH = math.max(minH, math.min(36 + th + 12 + linksH + btnH + 10, colH - GAP - 90))
     local showGood = not editing and colH - infoH - GAP >= 70
-    if not showGood then infoH = colH end
+    if not showGood or kit then infoH = colH end
     place(infoCard, f, 0, colTop, lw, infoH)
-    goodCard:SetShown(showGood)
-    if showGood then place(goodCard, f, 0, colTop + infoH + GAP, lw, colH - infoH - GAP) end
+    goodCard:SetShown(showGood or kit ~= nil)
+    if showGood and not kit then place(goodCard, f, 0, colTop + infoH + GAP, lw, colH - infoH - GAP) end
     for i, row in ipairs(linkRows) do
       local shown = i <= nl
       row.box:SetShown(shown)
@@ -1012,6 +1040,7 @@ local function timelineTab(f)
         row.title = string.format(L["%s (%d times)"], text, row.times)
       else
         local pic, word = happening(x.kind)
+        pic = THINGS[x.what or x.kind] and W.Thing(THINGS[x.what or x.kind]) or pic
         row = { times = 1, icon = pic, title = text, line = word, right = x.t and date("%d %b %Y", x.t) or "" }
         -- (the member it is about: a full name has a space in it, so not "the first word")
         if x.kind == "join" or x.kind == "level" then row.onClick = openMember(x.name or text:match("^(%S+)")) end
@@ -1180,6 +1209,12 @@ local function ranksTab(f)
     c.mine:SetPoint("TOPRIGHT", c, "TOPRIGHT", -12, -9)
     c.title:SetPoint("RIGHT", c.mine, "LEFT", -6, 0)
     c.title:SetWordWrap(false)
+    if W.Hall() then
+      c.shield = c:CreateTexture(nil, "ARTWORK")
+      c.shield:SetSize(22, 22)
+      c.shield:SetPoint("TOPLEFT", 10, -5)
+      c.title:SetPoint("TOPLEFT", 36, -8)
+    end
     c.meter = W.Meter(c, 100, 14)
     c.meter:SetPoint("TOPLEFT", c, "TOPLEFT", 12, -28)
     c.meter:SetPoint("RIGHT", c, "RIGHT", -12, 0)
@@ -1248,6 +1283,7 @@ local function ranksTab(f)
     for i, r in ipairs(ranks) do
       local c = rankCard(i)
       c:SetTitle(r.name)
+      if c.shield then c.shield:SetTexture(HSQ.HallKit.RankShield(r.rank)) end
       c.mine:SetText(r.rank == mine and L["Your rank"] or "")
       local share = total > 0 and r.count / total or 0
       c.meter:Set(share, string.format(L["%d of %d"], r.count, total) .. string.format("  (%d%%)", math.floor(share * 100 + 0.5)))
@@ -1333,7 +1369,7 @@ local function picture(parent)
     if path then
       bottom = bottom or 1
       local aspect = (w and h and h > 0) and (w / h) or 1.5
-      self.tex:SetTexture(path)
+      HSQ.Skin:Paint(self.tex, path)
       if aspect >= 1.5 then
         -- wider than the plate: keep the full width, trim top and bottom evenly
         local keep = bottom * 1.5 / aspect

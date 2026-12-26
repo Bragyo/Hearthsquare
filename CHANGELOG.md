@@ -1,5 +1,55 @@
 # Changelog
 
+## 2.0.0 (2026-12-26)
+
+### New
+- **A new look:** Hearthsquare is wood, brass and parchment now. The halls stand in a menu along the top, and what does not fit is under More. Every page and every window has it, and your guildmates' names stand on planks in their class color. Nothing you saved has changed.
+- **The old look is still there:** press "Switch to the classic look" in the What's new window (`/hsq news`) or in the settings under Appearance. The menu on the left and the color themes come back. You can change as often as you like; the interface reloads each time.
+- **New paintings and icons:** every town, dungeon and raid has a new painting, and the halls have new painted icons and title pictures. Hyjal Summit, The Barrow Deeps, Alterac Valley, Warsong Gulch and Arathi Basin have a picture for the first time. All of it shows in both looks.
+- **Banners over Azeroth:** a war game on the game's own world map. Lead one of eight armies, take the capitals and hold them. Open it from the Game Hall or with `/hsq banners`.
+  - **43 lands:** Kalimdor and the Eastern Kingdoms, joined by roads, boats, zeppelins and the Deeprun Tram. Soldiers, riders and war machines stand on the map and march over it.
+  - **Your turn:** place your fresh armies, attack with up to three dice, then march once. The battle shows both armies and the dice.
+  - **Five ways to play:** The Eight Cities, The Short War, Alliance against Horde, Secret Orders and Last Banner Standing, on the whole world or on one continent, with two to four armies.
+  - **Alone or together:** against the computer on Easy, Normal or Hard, or with up to three guildmates. In a war with guildmates two players seal every roll, so nobody can change the dice.
+  - **It waits for you:** your own war is saved and goes on where you left it. The window closes when a fight begins and comes back after it. A war with guildmates ends when the table master reloads or logs out.
+- **Game Hall:** a new page with a painting for every game. In Chess and Checkers you pick how good the computer is: Easy, Normal or Hard.
+- **Raid loot:** a new way to run the loot of a raid, from one small black window. Open it with `/hsq raidloot`, with the button Raid loot in the Loot Office, or say yes when Hearthsquare asks (once, when you lead a raid or switch your group to Master Looter, never in a fight).
+  - **Pick the rules:** main spec and off spec, +1, or soft reserves in any raid, and all of your guild's loot systems in a guild run. Each raid team remembers its choice.
+  - **Run every drop:** press Roll now, or take the item along and roll later. Raiders with Hearthsquare get a small card with Main spec, Off spec and Pass. Everybody else types /roll, and both count the same. Second rolls and wrong numbers show in gray and do not count.
+  - **Nothing is given by itself:** when the rolls end, the loot master sees every roll and confirms the winner, picks the next player, or rolls again. A tie gets a roll-off between the tied players.
+  - **Hand it over:** straight from the boss, or later: a won item goes into the trade window by itself when you trade with the winner. You both still press Trade.
+  - **Add and remove:** the plus puts an item from your bags on the list, and the cross takes one off after a question.
+  - **Try it alone:** a practice raid with made-up raiders. Nobody hears of it and nothing is recorded.
+- **Soft reserves by whisper:** raiders whisper `!sr` and an item, as a link or in plain words. `!sr info` answers with what they have. The leader sets how many each player gets, blocks items, and gives late players one more minute before the list closes.
+- **Loot log:** who got what, from which boss, when, and how it was won. Open it with `/hsq lootlog` or on the History page of the Loot Office. It also keeps the blue and better items you saw in raids other people lead; those stay on your own PC.
+- **Loot window style:** Plain, Gold trim, Painted or Full flare, in the settings under Loot. A second setting there gives the game's own loot window the black look. It is off until you switch it on.
+- **Screenshots:** the game's message that the screen was captured is hidden now, so it is not in the way of your next picture. If a screenshot fails, the game still says so. To get the message back, switch off "Hide the screenshot message" in the settings under General.
+- **Be Prepared, new consumables:** Forever's new flasks are in the list: Flask of Natural Accuracy, Natural Aggression, Natural Precision and Natural Swiftness, and Flask of Petrification. With them came 14 elixirs, 9 potions, 14 foods and drinks and 3 weapon oils that were missing, each with its recipe and materials.
+- **Loot Atlas, with the Loot Data add-on:** The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold and Shaper's Terrace show what players saw drop there, with drop chances, and their quests.
+- **Where to get a recipe, with the Loot Data add-on:** for every recipe you do not know, "My professions" says in one line where it comes from: a trainer with the skill you need, a vendor, a quest or a creature that drops it. Pick it to see them all, with level, zone and drop chance, and show only the recipes from trainers, vendors, drops or quests. In the Recipe book the button "Where to get it" shows the same for any recipe. A recipe nobody has a source for says so.
+  - **In the scroll's tooltip:** one line with where it comes from. The switch is "Where a recipe comes from, in its tooltip" in the settings under Loot.
+  - **For the chat:** Shift-click a source to put it into your chat.
+
+### Changed
+- **Be Prepared, not in the game yet:** the Zanza elixirs and eight other items cannot be had in Forever yet (they come with Zul'Gurub, Blackwing Lair and the Scourge invasion), so nothing offers them until they can. A list of yours or your guild's that names one keeps it.
+- **Be Prepared, standard lists:** healers get Greater Mageblood Elixir and Lesser Mana Oil and casters Wizard Oil, in place of three items that are not in the game yet. Elixir of Greater Firepower is off the mage's list: in Forever it is the Elixir of Holy Power.
+- **Notices:** in the new look, news shows as one small line at the top of the screen for a few seconds, and only one at a time. Windows that open by themselves no longer pile up. What you missed waits behind a number on the minimap button: click it to see who did what. The classic look keeps its notices and its box.
+- **Windows:** whatever you open or click last is in front now. Your bags no longer disappear behind Hearthsquare.
+- **Shopping list:** at the auction house it is made of the game's own window parts, so it fits beside the auction window.
+- **Watchtower:** inside a dungeon or raid the map shows its painting instead of an empty page.
+- **Drop-down lists:** they are as wide as their longest line now, so names in them are no longer cut.
+- **Onyxia's Lair:** it is open in Forever, so the Loot Atlas and the lists of places show it again.
+
+### Fixes
+- **Loot Atlas:** the search over every item in the game did not find most items from Forever's own dungeons and raids. It finds them now.
+- **Materials:** the four raid flasks, Major Healing Potion, Major Mana Potion and nine other consumables asked for the materials of Classic. They ask for what Forever asks now, for example 20 herbs for a flask and not 30.
+- **Guild supplies:** when you traded with the player who gets them, the items did not go into the trade window by themselves. They do now.
+- **Recipes:** many leatherworking patterns were counted as Tailoring, for example "Tailoring: 0 of 2 know it" on a pattern only leatherworkers use. Each pattern counts for its own profession now.
+- **My professions:** a gathering skill could be days old, for example Herbalism 62 when you had 83, because it was only read when the profession's window was open. It shows your current skill now.
+- **My professions:** the Transmutes that share one timer were listed one by one. They are one line now.
+- **People I've Met:** the name of a player's guild was cut although there was room for it.
+- **Shopping list:** what you buy at the auction house counts at once. Before, a line only changed when you took the item out of the mail. Until then the line says "5 bought, in the mail". An auction you only bid on counts when it reaches your bags.
+
 ## 1.1.2 (2026-12-23)
 
 ### New

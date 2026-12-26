@@ -633,9 +633,30 @@ end
 ---------------------------------------------------------------------------
 -- Public
 ---------------------------------------------------------------------------
+local function hall() local N = HSQ.Notice; return N ~= nil and N:On() and N or nil end
+
+-- Is the big banner up?
+function Toast:BannerUp() return #shown.banner > 0 end
+
+-- The small notice of the new look (UI/Notice.lua): the medal of what happened, the name
+-- and the news. Cheer and Whisper come out while the mouse is on it.
+local function showSmall(view)
+  local M = HSQ.Milestones
+  local buttons = {}
+  if view.canCheer then
+    buttons[1] = { text = L["Cheer"], after = L["Cheered"], stay = true, onClick = function() M:Cheer(view.moment) end }
+  end
+  if view.canWhisper then buttons[#buttons + 1] = { text = L["Whisper"], stay = true, onClick = view.whisper } end
+  local kind = type(view.moment) == "table" and view.moment.kind or view.group
+  return HSQ.Notice:Show({ view = view, title = view.title, line = HSQ.Util.Capital(tostring(view.line or "")), class = view.class,
+    who = view.who, medal = HSQ.Notice.Medal(kind), icon = view.icon, onClick = view.onClick, buttons = buttons, onGone = view.onGone })
+end
+
 -- True when one more notice of that size fits on screen. The banner and the cheers
 -- take turns: together they would not fit above the middle of every screen.
 function Toast:Room(grand)
+  -- (the new look: one pop-up at a time, and news about the player goes first)
+  if hall() then return hall():Free() and not (HSQ.Notify and HSQ.Notify:Held() > 0) end
   if grand then return #shown.banner < Toast.MAX_BANNERS and #shown.cheer == 0 end
   return #shown.cheer < Toast.MAX_CHEERS and #shown.banner == 0
 end
@@ -643,6 +664,11 @@ end
 -- Shows a view from Milestones:View(moment). Returns true.
 function Toast:Show(view)
   if type(view) ~= "table" then return false end
+  if hall() then
+    while #shown.banner > 0 do release(shown.banner[1]) end
+    if not view.grand then return showSmall(view) end
+    hall():StepAside()
+  end
   local kind = view.grand and "banner" or "cheer"
   local list = shown[kind]
   local max = kind == "banner" and Toast.MAX_BANNERS or Toast.MAX_CHEERS
@@ -673,6 +699,8 @@ function Toast:Shown()
   local out = {}
   for _, f in ipairs(shown.cheer) do out[#out + 1] = f.view end
   for _, f in ipairs(shown.banner) do out[#out + 1] = f.view end
+  local n = HSQ.Notice and HSQ.Notice:Current()
+  if n and n.view then out[#out + 1] = n.view end
   return out
 end
 
@@ -689,6 +717,7 @@ end
 -- Returns how many.
 function Toast:FadeAll()
   local n = 0
+  if hall() then hall():StepAside() end
   for _, list in pairs(shown) do
     for _, f in ipairs(list) do
       startFade(f)

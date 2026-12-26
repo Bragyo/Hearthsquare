@@ -33,8 +33,8 @@ end
 local function personIcon(name, fallback)
   local m = HSQ.Members and HSQ.Members:Get(name)
   local MC = HSQ.MemberCard
-  if m and m.classFile and MC and MC.ClassIcon then
-    return nil, function(tex) MC.ClassIcon(tex, m.classFile) end
+  if m and m.class and MC and MC.ClassIcon then
+    return nil, function(tex) MC.ClassIcon(tex, m.class) end
   end
   return fallback, nil
 end
@@ -119,6 +119,7 @@ function Tab.Build(f)
   local kills = card("kills", L["Kills"], L["No bosses killed this week."])
   -- who supplied the raid night (Economy/Flowers.lua); its heading names the night
   local supplied = card("supplied", L["Tonight's raid was supplied by"], L["No raid supplies are known for this week."])
+  supplied.card.signName = "crate" -- (its heading changes with the night)
   local loot = card("loot", L["Loot"], L["No loot awarded this week."])
   local people = card("people", L["Who joined and who left"], L["Nobody joined or left this week."])
   local top = card("top", L["Top contributors"], L["No raids and no Crowns earned this week."])

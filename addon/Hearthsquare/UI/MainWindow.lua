@@ -60,6 +60,8 @@ local function savePosition(f)
   w.width, w.height = f:GetWidth(), f:GetHeight()
 end
 
+MainWindow.SavePosition = savePosition
+
 local function makeCrest(f)
   -- Center the crest exactly on the template's own portrait spot (inside the
   -- round ring), whatever size the game makes it. The template's portrait is
@@ -115,8 +117,7 @@ end
 local function skinned() return HSQ.Skin and HSQ.Skin:Enabled() end
 
 local function commonSetup(f)
-  f:SetFrameStrata("HIGH")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
   f:SetMovable(true)
@@ -139,6 +140,8 @@ local function commonSetup(f)
   grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); savePosition(f) end)
   table.insert(UISpecialFrames, "HearthsquareFrame")
 end
+
+MainWindow.CommonSetup = commonSetup -- (the new look's frame, UI/HallFrame.lua, starts the same way)
 
 -- The Hearthsquare look: leather and gold chrome, gold-icon menu, parchment page.
 function MainWindow:BuildSkinned()
@@ -235,6 +238,7 @@ function MainWindow:Refresh()
 end
 
 function MainWindow:OnShown()
+  HSQ.Widgets.Front(self.frame)
   self.open = true
   self:Refresh()
 end
@@ -243,13 +247,17 @@ end
 function MainWindow:UpdateStatus()
   local parts = self.parts
   if not parts then return end
+  if self.hall then
+    self.statusStale = nil
+    return HSQ.HallFrame:Status(self)
+  end
   local guild = HSQ.DB:GuildKey()
   parts:SetSubtitle(guild or L["Your guild's home"])
   self.statusStale = nil
   -- Members keeps both counts up to date; no need to walk the roster here
   local online, total = HSQ.Members:OnlineCount(), HSQ.Members.count or 0
   -- who's online sits small in the title bar; the version is in the logo's tooltip
-  local text = guild and ("|cff40d040\226\151\143|r " .. string.format(L["%d of %d guildmates online"], online, total)) or L["Not in a guild"]
+  local text = guild and (W.ONLINE_DOT .. string.format(L["%d of %d guildmates online"], online, total)) or L["Not in a guild"]
   if parts.online then parts.online:SetText(text) end
   if parts.statusLeft then parts.statusLeft:SetText(text) end
   if not parts.logoTip then
@@ -260,12 +268,15 @@ function MainWindow:UpdateStatus()
 end
 
 function MainWindow:Build()
-  if skinned() then return self:BuildSkinned() end
+  if skinned() then
+    -- the new look has its own frame; Classic keeps the one below
+    if HSQ.HallFrame and HSQ.NewLook:On() then return self:BuildHall() end
+    return self:BuildSkinned()
+  end
   local f = CreateFrame("Frame", "HearthsquareFrame", UIParent, "ButtonFrameTemplate")
   self.frame = f
   if _G.ButtonFrameTemplate_HideButtonBar then pcall(_G.ButtonFrameTemplate_HideButtonBar, f) end
-  f:SetFrameStrata("HIGH")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
   f:SetMovable(true)
@@ -453,6 +464,10 @@ function MainWindow:RebuildNav()
   self.navStale = nil
   self.navRank = HSQ.Members:MyRank()
   self.navBuilds = (self.navBuilds or 0) + 1 -- counted so tests can see the menu is not rebuilt needlessly
+  if self.hall then
+    HSQ.HallFrame:Rebuild(self)
+    return self:LeaveClosedHall()
+  end
   local visible = {}
   for _, id in ipairs(sectionOrder) do
     local s = sections[id]
@@ -523,7 +538,11 @@ function MainWindow:RebuildNav()
     b:Show()
   end
   for i = #visible + 1, #self.navButtons do self.navButtons[i]:Hide() end
-  -- if the open section is no longer allowed (rank changed), go home
+  self:LeaveClosedHall()
+end
+
+-- If the open section is no longer allowed (rank changed), go home.
+function MainWindow:LeaveClosedHall()
   if self.current and sections[self.current] and sections[self.current].right
     and not HSQ.Permissions:Can(sections[self.current].right) then
     self:Open(sectionOrder[1])
@@ -539,7 +558,9 @@ function MainWindow:Page(id)
   local s = sections[id]
   page = CreateFrame("Frame", nil, self.content)
   page:SetAllPoints()
-  if self.parts then
+  if self.hall then
+    HSQ.HallFrame:PageParts(page, s, id)
+  elseif self.parts then
     page.header = page:CreateFontString(nil, "OVERLAY")
     page.header:SetFontObject("HSQPageTitleFont")
     page.header:SetText(L[s.label])
@@ -577,6 +598,7 @@ function MainWindow:Open(id)
   if not s or (s.right and not HSQ.Permissions:Can(s.right)) then id = sectionOrder[1]; s = sections[id] end
   for pid, p in pairs(self.pages) do if pid ~= id then p:Hide() end end
   local page = self:Page(id)
+  if self.hall then HSQ.HallFrame:Shown(self, id) end
   page:Show()
   self.current = id
   HSQ.DB.char.lastSection = id
@@ -587,6 +609,7 @@ function MainWindow:Open(id)
     b.isSelected = (b.sectionId == id)
     b:UpdateLook()
   end
+  if self.hall then HSQ.HallFrame:Mark(id) end
   if not self.frame:IsShown() then self:Show() else self.open = true end
   if HSQ.Help then HSQ.Help:Changed() end
 end

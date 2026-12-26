@@ -184,7 +184,7 @@ function Page:ShowBack()
     b:SetPoint("TOP", UIParent, "TOP", 0, -96)
     b:SetFrameStrata("DIALOG")
     W.WidenToWords(b)
-    b.close = CreateFrame("Button", nil, b, "UIPanelCloseButton")
+    b.close = HSQ.Skin:CloseButton(b)
     b.close:SetSize(22, 22)
     b.close:SetPoint("LEFT", b, "RIGHT", 2, 0)
     b.close:SetScript("OnClick", hideBack)
@@ -232,7 +232,7 @@ local function build(self)
   local f = CreateFrame("Frame", "HearthsquareWhatsNew", UIParent, "BackdropTemplate")
   f:SetSize(WIN_W, WIN_H)
   f:SetPoint("CENTER")
-  f:SetFrameStrata("DIALOG")
+  HSQ.Widgets.Stack(f, "card")
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)
   f:SetScript("OnDragStop", f.StopMovingOrSizing)
@@ -241,7 +241,7 @@ local function build(self)
   table.insert(UISpecialFrames, "HearthsquareWhatsNew")
   self.frame = f
 
-  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  local close = HSQ.Skin:CloseButton(f)
   close:SetPoint("TOPRIGHT", -4, -4)
 
   f.title = W.Text(f, L["What's new in Hearthsquare"], "GameFontNormalLarge", "LEFT", true)
@@ -259,7 +259,7 @@ local function build(self)
 
   -- the player's own switch: off, and nothing appears after the next update
   local def = HSQ.Settings:Def("whatsNewAuto")
-  f.auto = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+  f.auto = W.CheckBox(f)
   f.auto:SetSize(24, 24)
   f.auto:SetPoint("BOTTOMLEFT", 20, 16)
   f.auto.label = W.Text(f.auto, L["Show this after each update"], "GameFontHighlightSmall")
@@ -274,9 +274,27 @@ local function build(self)
   f.gotIt = W.Button(f, L["Got it"], 120, function() Page:Close() end, "crimson")
   f.gotIt:SetPoint("BOTTOMRIGHT", -24, 18)
 
+  -- the way to the other look and back, one click (the same button is in Settings)
+  local NewLook = HSQ.NewLook
+  if NewLook then
+    local on = NewLook:On()
+    f.look = W.Button(f, on and L["Switch to the classic look"] or L["Switch to the new look"], 170, function()
+      local ok, why = NewLook:Switch()
+      if not ok then HSQ:Print(why) end
+    end, "quiet")
+    W.WidenToWords(f.look)
+    f.look:SetPoint("RIGHT", f.gotIt, "LEFT", -8, 0)
+    local d = HSQ.Settings:Def(on and "lookClassic" or "lookNew")
+    if d then W.AttachHelp(f.look, L[d.label], L[d.help]) end
+    f.auto:SetHitRectInsets(0, -170, 0, 0)
+    f.auto.label:SetPoint("RIGHT", f.look, "LEFT", -8, 1)
+    f.auto.label:SetJustifyH("LEFT")
+  end
+
   f:SetScript("OnHide", closed)
   f:SetScript("OnSizeChanged", function() Page:Layout() end)
   self.scroll:HookScript("OnSizeChanged", function() Page:Layout() end)
+  HSQ.Notice:Window(f) -- (one pop-up at a time)
   return f
 end
 

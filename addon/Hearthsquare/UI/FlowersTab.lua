@@ -461,7 +461,7 @@ function Tab.Treasury(f)
         -- an officer may start a line for anything on the raid checklist
         local D = HSQ.SupplyData
         local extra = {}
-        for id in pairs(D and D.ITEMS or {}) do if not seen[id] then extra[#extra + 1] = id end end
+        for id in pairs(D and D.ITEMS or {}) do if not seen[id] and D.Live(id) then extra[#extra + 1] = id end end
         for id in pairs(D and D.MATERIALS or {}) do if not seen[id] and not (D.ITEMS and D.ITEMS[id]) then extra[#extra + 1] = id end end
         local first = #options + 1
         for _, id in ipairs(extra) do option(id) end

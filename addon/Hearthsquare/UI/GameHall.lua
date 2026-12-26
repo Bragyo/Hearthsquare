@@ -103,6 +103,8 @@ end
 
 local function gameIcon(id)
   local g = GAME_ICONS[id]
+  local paint = W.Thing(id)
+  if paint then return paint end
   return g and icon(g[1], g[2]) or QUESTION
 end
 
@@ -971,8 +973,7 @@ function GameHall.WindowShell(name, title, helpKey, placeKey)
   else
     f:SetPoint("CENTER", 0, 20)
   end
-  f:SetFrameStrata("DIALOG")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
   f:SetMovable(true)
@@ -989,7 +990,7 @@ function GameHall.WindowShell(name, title, helpKey, placeKey)
     f.titleText:SetPoint("TOPLEFT", 20, -18)
     f.subText = W.Text(f, "", "GameFontHighlightSmall")
     f.subText:SetPoint("LEFT", f.titleText, "RIGHT", 12, -1)
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    local close = HSQ.Skin:CloseButton(f)
     close:SetPoint("TOPRIGHT", -6, -6)
     bar = CreateFrame("Frame", nil, f)
     bar:SetPoint("TOPLEFT", 8, -8)
@@ -1019,7 +1020,7 @@ function GameHall.WindowShell(name, title, helpKey, placeKey)
   footLine:SetHeight(1)
   footLine:SetPoint("TOPLEFT", 0, 4); footLine:SetPoint("TOPRIGHT", 0, 4)
   footLine:SetColorTexture(HSQ.Skin:Role("goldLine", 0.45))
-  local fx = CreateFrame("CheckButton", nil, foot, "UICheckButtonTemplate")
+  local fx = W.CheckBox(foot)
   fx:SetSize(22, 22)
   fx:SetPoint("RIGHT", foot, "RIGHT", 0, -1)
   fx.label = W.Text(fx, L["Game animations"], "GameFontDisableSmall", "RIGHT")
@@ -1141,6 +1142,12 @@ function GameHall:Refresh()
   self:Draw()
 end
 
+-- the same options with a computer level
+function GameHall.WithLevel(opt, level)
+  local out = { level = level }
+  for k, v in pairs(opt or {}) do out[k] = v end
+  return out
+end
 function GameHall:PlayAgain()
   local t = Games:Last()
   if not t or Games:Table() then return end
@@ -1150,7 +1157,7 @@ function GameHall:PlayAgain()
     if screen.ClearFx then screen:ClearFx() end
   end
   if t.cpu then
-    local started, problem = Games:PlayComputer(t.game, t.opt)
+    local started, problem = Games:PlayComputer(t.game, GameHall.WithLevel(t.opt, t.level))
     if not started then
       self.status = inviteProblem(problem)
       self:Refresh()
@@ -1281,7 +1288,12 @@ function GameHall.RunnersNote(n)
   return string.format(L["Only guildmates who run Hearthsquare can play: %d online"], n)
 end
 
+-- the page in the Hearthsquare look (UI/GameHallPlay.lua) uses the same words and rows
+GameHall.Page = { person = person, fitEmpty = fitEmpty, inviteProblem = inviteProblem, tally = tally, gameName = gameName,
+  gameIcon = gameIcon, num = num, resultLine = resultLine, shown = shown, size = size, place = place }
+
 local function playTab(f)
+  if W.Hall() and GameHall.HallPlay then return GameHall.HallPlay(f) end
   local picked = { game = Games.ORDER[1] or "deathroll", start = 1000 }
   local rows = {}
 
@@ -1404,7 +1416,7 @@ local function playTab(f)
   partyTitle:SetTextColor(roleColor(pb, "heading"))
   local partyRecord = W.Text(pb, "", "GameFontDisableSmall")
   partyRecord:SetPoint("LEFT", partyTitle, "RIGHT", 10, 0)
-  partyRecord:SetPoint("RIGHT", partyOpen, "LEFT", -10, 0)
+  partyRecord:SetWidth(200)
   partyRecord:SetWordWrap(false)
   local partyLine = wrapped(pb, "GameFontHighlightSmall")
   partyLine:SetPoint("TOPLEFT", partyTitle, "BOTTOMLEFT", 0, -4)
@@ -1421,6 +1433,14 @@ local function playTab(f)
   HSQ.Help:Anchor("games.play.computer", computer)
   HSQ.Help:Anchor("games.play.invites", inv)
   HSQ.Help:Anchor("games.play.mine", mine)
+
+  -- Banners over Azeroth (its window: UI/BannersWar.lua): a button beside the tabs, so
+  -- nothing of this page moves
+  local warOpen = W.Button(f, L["Banners over Azeroth"], 180, function() HSQ.BannersWar:Open() end, "crimson")
+  warOpen:SetPoint("BOTTOMRIGHT", f, "TOPRIGHT", 0, 8)
+  W.AttachHelp(warOpen, L["Banners over Azeroth"], L["Raise an army, take four capitals, hold them."])
+  f.warOpen = warOpen
+  HSQ.Help:Anchor("games.play.banners", warOpen)
 
   local banner = W.HallBanner(f, "gamehall", L["Pull up a chair. Play a guildmate or the house."])
   local function layout()
@@ -1677,6 +1697,10 @@ local function recordsTab(f)
       table.insert(parts, 1, Util.Plural(rec.n, L["1 game played"], L["%d games played"]))
       rows[#rows + 1] = { icon = gameIcon(id), title = gameName(id), line = table.concat(parts, DOT), right = tally(rec) }
     end
+    local wars = HSQ.Banners:Record("guild")
+    rows[#rows + 1] = { icon = ICONS .. "INV_BannerPVP_02", title = L["Banners over Azeroth"],
+      line = Util.Plural(wars.n, L["1 war with guildmates"], L["%d wars with guildmates"]) .. DOT .. Util.Plural(wars.cities, L["1 city taken"], L["%d cities taken"]),
+      right = string.format(L["%d won, %d lost"], wars.w, wars.n - wars.w) }
     gameList:SetData(rows)
 
     rows = {}
@@ -1697,6 +1721,12 @@ local function recordsTab(f)
       table.insert(rows, 1, { icon = icon("dice", "INV_Misc_Dice_01"), title = L["Computer"], line = table.concat(parts, DOT),
         right = tally(cpu),
         tooltip = { title = L["Against the computer"], body = L["Games against the computer are kept apart. They never count for guild boards, titles or Crowns."] } })
+    end
+    local own = HSQ.Banners:Record("cpu")
+    if own.n > 0 then
+      table.insert(rows, 1, { icon = ICONS .. "INV_BannerPVP_02", title = L["Banners over Azeroth"],
+        line = L["Against the computer"] .. DOT .. Util.Plural(own.cities, L["1 city taken"], L["%d cities taken"]),
+        right = string.format(L["%d won, %d lost"], own.w, own.n - own.w) })
     end
     list:SetData(rows)
     fitEmpty(list)
@@ -1725,17 +1755,21 @@ local function rulesTab(f)
   for id, def in pairs(GameHall.SCREENS) do
     if type(def.rules) == "table" then RULES[id] = def.rules end
   end
+  RULES.banners = HSQ.BannersWar.Rules()
   local options = {}
   for _, id in ipairs(Games.ORDER) do
     if RULES[id] then options[#options + 1] = { value = id, label = Games.GAMES[id].label } end
   end
-  local pickedGame = options[1] and options[1].value
+  table.insert(options, 1, { value = "banners", label = "Banners over Azeroth" })
+  local pickedGame = options[1].value
   local gameBox = W.Cycle(f, 170, options, function(value) pickedGame = value; f:Refresh() end)
   gameBox:SetPoint("TOPLEFT", 0, -16)
   W.Label(f, L["Game"], gameBox)
   f.gameBox = gameBox
   local card = W.Card(f, " ")
   local rulesText = wrapped(card.body)
+  local rulesArt = W.Hall() and card.body:CreateTexture(nil, "ARTWORK") or nil
+  if rulesArt then rulesArt:SetSize(118, 118); rulesArt:SetPoint("TOPRIGHT", -4, -2) end
   -- (top corners only: the text is as tall as it needs to be, never cut to the card's middle)
   rulesText:SetPoint("TOPLEFT", 2, 0)
   rulesText:SetPoint("TOPRIGHT", card.body, "TOPRIGHT", -2, 0)
@@ -1766,7 +1800,11 @@ local function rulesTab(f)
   f:SetScript("OnSizeChanged", layout)
   function f:Refresh()
     gameBox:SetValue(pickedGame)
-    if card.SetTitle then card:SetTitle(gameName(pickedGame)) end
+    if card.SetTitle then card:SetTitle(pickedGame == "banners" and L["Banners over Azeroth"] or gameName(pickedGame)) end
+    if rulesArt then
+      rulesArt:SetTexture(pickedGame == "banners" and ICONS .. "INV_BannerPVP_02" or gameIcon(pickedGame))
+      rulesText:SetPoint("TOPRIGHT", card.body, "TOPRIGHT", -132, 0)
+    end
     layout()
   end
 end
@@ -1778,7 +1816,7 @@ local function build(body)
   W.TabbedSection(body,
     { { key = "play", label = "Play" }, { key = "records", label = "Records" }, { key = "rules", label = "How to play" } },
     { play = playTab, records = recordsTab, rules = rulesTab },
-    { "GAMES_CHANGED", "ROSTER_UPDATED", "FRIENDS_CHANGED", "PARTYROLL_CHANGED" })
+    { "GAMES_CHANGED", "ROSTER_UPDATED", "FRIENDS_CHANGED", "PARTYROLL_CHANGED", "BANNERS_CHANGED" })
 end
 
 -- our gold dice in the menu of the Hearthsquare look

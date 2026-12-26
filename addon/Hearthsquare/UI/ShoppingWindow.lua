@@ -12,6 +12,11 @@
 -- "shopping.auto"); a window that opened by itself closes with that window.
 -- Never in a fight: it waits and opens when the fight ends (Window:AfterFight).
 -- Drag it anywhere; the place is kept per character. A plain table, not a module.
+-- At the auction house it is made of the game's own parts (the frame, buttons,
+-- boxes, scroll bar and menus the auction window is made of), so the two match
+-- whatever art the client has (the user, 2026-12-25). Everywhere else it has the
+-- Hearthsquare look. Two frames, one for each look, made when first needed;
+-- Window.frame is the one on screen (Window:Refresh picks it).
 local _, HSQ = ...
 local Window = HSQ.ShoppingWindow or {}
 HSQ.ShoppingWindow = Window
@@ -26,12 +31,88 @@ local NOTE_FOR = 8  -- seconds a note stays under the list
 Window.ASK_AGAIN = 5 -- seconds until a question the game could not show is tried again
 local DOT = "  \194\183  "
 
+local game = false -- true while the auction house's frame is made or filled (Window:Refresh)
+-- the game's own colors for that frame: its gold, its white light, its grey lines
+local GAME = { chromeGold = { 1, 0.82, 0 }, mark = { 1, 0.82, 0 }, highlight = { 1, 1, 1, 0.12 }, trimLine = { 1, 1, 1 } } -- fixed color: the game's own
+
 local function role(name, a)
+  local c = game and GAME[name]
+  if c then return c[1], c[2], c[3], a or c[4] or 1 end
   if HSQ.Skin then return HSQ.Skin:Role(name, a) end
   return 1, 1, 1, a or 1
 end
 
 local function store() return Shopping.Store() end
+
+-- A menu at the mouse: at the auction house the game's own, like the menus there.
+-- entries as for W.RowMenu; more = true for a line that opens another menu.
+local function showMenu(entries)
+  local f, M = Window.frame, _G.MenuUtil
+  if not (f and f.game and type(M) == "table" and type(M.CreateContextMenu) == "function") then return W.RowMenu(entries) end
+  M.CreateContextMenu(f, function(_, root)
+    if #entries > 20 and root.SetScrollMode then root:SetScrollMode(400) end
+    for _, e in ipairs(entries) do
+      local pick = e.onPick
+      -- (the menu that is closing must not take the next one along)
+      root:CreateButton(e.label, e.more and function() C_Timer.After(0, pick) end or function() pick() end)
+    end
+  end)
+  return true
+end
+
+-- The list box of the auction house's frame: the game's own, used like W.Dropdown.
+local function gameDropdown(parent, width, onChange)
+  local b = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
+  b:SetWidth(width)
+  b.options, b.onChange = {}, onChange
+  local function chosen(v) return b.value == v end
+  local function pick(v) C_Timer.After(0, function() b.onChange(v) end) end
+  local function lines(_, root)
+    for _, o in ipairs(b.options) do
+      if o.rule then
+        root:CreateDivider()
+        root:CreateButton(o.label, function() pick(o.value) end)
+      else
+        root:CreateRadio(o.label, chosen, pick, o.value)
+      end
+    end
+  end
+  -- made again only when something changed (the list is drawn often, also while the menu is open)
+  local function update()
+    local now = { tostring(b.value) }
+    for _, o in ipairs(b.options) do now[#now + 1] = tostring(o.value) .. "=" .. tostring(o.label) end
+    now = table.concat(now, "\n")
+    if now == b.made then return end
+    b.made = now
+    b:SetupMenu(lines)
+  end
+  function b:SetOptions(options) self.options = options; if self.value ~= nil then update() end end
+  function b:SetValue(v) self.value = v; update() end
+  return b
+end
+
+-- The scrolling area of that frame, with the game's thin scroll bar.
+local function gameScroll(parent)
+  local sf = CreateFrame("ScrollFrame", nil, parent, "ScrollFrameTemplate")
+  local child = CreateFrame("Frame", nil, sf)
+  child:SetSize(10, 10)
+  sf:SetScrollChild(child)
+  sf.child = child
+  local bar = sf.ScrollBar
+  if type(bar) == "table" then
+    if bar.SetHideIfUnscrollable then bar:SetHideIfUnscrollable(true) end
+    bar:ClearAllPoints()
+    bar:SetPoint("TOPLEFT", sf, "TOPRIGHT", 10, 2)
+    bar:SetPoint("BOTTOMLEFT", sf, "BOTTOMRIGHT", 10, -2)
+  end
+  sf:EnableMouseWheel(true)
+  sf:SetScript("OnMouseWheel", function(self, delta)
+    local range, at = self:GetVerticalScrollRange(), self:GetVerticalScroll()
+    if type(range) ~= "number" or type(at) ~= "number" or type(delta) ~= "number" then return end
+    self:SetVerticalScroll(math.max(0, math.min(range, at - delta * Window.ROW_H)))
+  end)
+  return sf
+end
 
 -- Text for one of the game's small questions: the game reads it as a pattern,
 -- so a percent sign in a list's name must not start one.
@@ -119,6 +200,9 @@ local function subText(row, view)
   end
   if row.missing > 0 then parts[#parts + 1] = Util.Plural(row.missing, L["1 missing"], L["%d missing"]) end
   if row.bank > 0 and row.have < row.need then parts[#parts + 1] = string.format(L["%d in the bank"], row.bank) end
+  if (row.mail or 0) > 0 and row.have + row.bank < row.need then
+    parts[#parts + 1] = string.format(L["%d bought, in the mail"], row.mail)
+  end
   if not row.done then
     if row.vendor then
       parts[#parts + 1] = L["Sold by vendors"]
@@ -153,6 +237,11 @@ local function makeRow(parent)
   r.lit = r:CreateTexture(nil, "BACKGROUND")
   r.lit:SetAllPoints()
   r.lit:SetColorTexture(role("highlight"))
+  if game then
+    -- the auction list's own row: striped, and its light under the mouse
+    r.band = r:CreateTexture(nil, "BACKGROUND", nil, -1)
+    r.band:SetAllPoints()
+  end
   r.stripe = r:CreateTexture(nil, "ARTWORK")
   r.stripe:SetWidth(3)
   r.stripe:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -3)
@@ -160,14 +249,25 @@ local function makeRow(parent)
   r.stripe:SetColorTexture(role("mark"))
   local hl = r:CreateTexture(nil, "HIGHLIGHT")
   hl:SetAllPoints()
-  hl:SetColorTexture(role("highlight", 0.18))
+  if game then
+    hl:SetAtlas("auctionhouse-ui-row-highlight")
+    hl:SetBlendMode("ADD")
+  else
+    hl:SetColorTexture(role("highlight", 0.18))
+  end
   r.tick = r:CreateTexture(nil, "ARTWORK")
   r.tick:SetSize(16, 16)
   r.tick:SetPoint("LEFT", r, "LEFT", 4, 0)
-  r.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  if game then r.tick:SetAtlas("auctionhouse-icon-checkmark") else r.tick:SetTexture(W.TickArt()) end
   r.icon = r:CreateTexture(nil, "ARTWORK")
   r.icon:SetSize(ICON, ICON)
   r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  if game then
+    r.rim = r:CreateTexture(nil, "OVERLAY")
+    r.rim:SetAtlas("auctionhouse-itemicon-small-border")
+    r.rim:SetPoint("TOPLEFT", r.icon, "TOPLEFT", -1, 1)
+    r.rim:SetPoint("BOTTOMRIGHT", r.icon, "BOTTOMRIGHT", 1, -1)
+  end
   r.buy = W.Button(r, "", 64, nil, "crimson")
   r.buy:SetHeight(20)
   r.buy:SetPoint("RIGHT", r, "RIGHT", -4, 0)
@@ -190,7 +290,12 @@ local function makeRow(parent)
   r.sel = {}
   local light = r:CreateTexture(nil, "BORDER")
   light:SetAllPoints()
-  light:SetColorTexture(role("highlight", 0.22))
+  if game then
+    light:SetAtlas("auctionhouse-ui-row-select")
+    light:SetBlendMode("ADD")
+  else
+    light:SetColorTexture(role("highlight", 0.22))
+  end
   r.sel[1] = light
   local function edge(from, to, upright)
     local t = r:CreateTexture(nil, "OVERLAY")
@@ -200,10 +305,12 @@ local function makeRow(parent)
     if upright then t:SetWidth(2) else t:SetHeight(2) end
     r.sel[#r.sel + 1] = t
   end
-  edge("TOPLEFT", "TOPRIGHT")
-  edge("BOTTOMLEFT", "BOTTOMRIGHT")
-  edge("TOPLEFT", "BOTTOMLEFT", true)
-  edge("TOPRIGHT", "BOTTOMRIGHT", true)
+  if not game then
+    edge("TOPLEFT", "TOPRIGHT")
+    edge("BOTTOMLEFT", "BOTTOMRIGHT")
+    edge("TOPLEFT", "BOTTOMLEFT", true)
+    edge("TOPRIGHT", "BOTTOMRIGHT", true)
+  end
   for _, t in ipairs(r.sel) do t:Hide() end
   r:SetScript("OnEnter", tooltip)
   r:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -239,7 +346,7 @@ local function fillRow(r, row, view, last)
   -- the selected line: its frame (its buttons are put on it by placeControls)
   r.picked = Window.selected ~= nil and Window.selected == row.id
   for _, t in ipairs(r.sel) do t:SetShown(r.picked) end
-  r.countText = string.format("%d/%d", row.have + row.bank, row.need)
+  r.countText = string.format("%d/%d", row.have + row.bank + (row.mail or 0), row.need)
   r.count:SetText(r.countText)
   r.count:Show()
   r.count:ClearAllPoints()
@@ -267,7 +374,7 @@ local function fillRow(r, row, view, last)
     r.sub:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
   end
   r.name:SetPoint("RIGHT", r.count, "LEFT", -6, 0)
-  r.div:SetShown(not last)
+  r.div:SetShown(not last and not game)
   r:Show()
 end
 
@@ -283,7 +390,8 @@ local function makeControls(f)
   c:Hide()
   c.minus = W.Button(c, "-", 20, function() Window:Step(-1) end, "stone")
   c.plus = W.Button(c, "+", 20, function() Window:Step(1) end, "stone")
-  c.remove = W.Button(c, "x", 20, function() Window:AskRemove() end, "crimson")
+  c.remove = W.Button(c, "x", 20, function() Window:AskRemove() end, W.Hall() and "stone" or "crimson")
+  if game then for _, b in ipairs({ c.minus, c.plus, c.remove }) do b:SetWidth(24) end end
   c.minus:SetHeight(20)
   c.plus:SetHeight(20)
   c.remove:SetHeight(20)
@@ -389,7 +497,7 @@ local function listMenu(except, pick)
     local words = L["+ New list"]
     entries[#entries + 1] = { label = words, onPick = function() askNew(pick, true) end }
   end
-  W.RowMenu(entries)
+  showMenu(entries)
 end
 
 -- A menu of the guildmates who are online; pick(name) runs with the choice.
@@ -403,7 +511,7 @@ local function memberMenu(pick)
     end
   end
   if #entries == 0 then Window:Note(L["No guildmate is online."]) return end
-  W.RowMenu(entries)
+  showMenu(entries)
 end
 
 local function materialsNote(n, key)
@@ -446,7 +554,7 @@ function Window:RowMenu(r)
   if not (row and key) then return end
   local id = row.id
   local entries = {}
-  local function add(words, fn) entries[#entries + 1] = { label = words, onPick = fn } end
+  local function add(words, fn, more) entries[#entries + 1] = { label = words, onPick = fn, more = more } end
   if not Shopping:IsRaid(key) then
     add(L["Change how many"], function()
       W.AskCount(string.format(L["How many %s do you want?"], row.name), row.need, function(n)
@@ -460,7 +568,7 @@ function Window:RowMenu(r)
         local ok, why = Shopping:Move(key, id, to)
         if not ok then Window:Note(why) end
       end)
-    end)
+    end, true)
   end
   if row.craftable then
     add(L["Add its materials to a list"], function()
@@ -469,12 +577,12 @@ function Window:RowMenu(r)
       else
         addMaterials(row, key)
       end
-    end)
+    end, true)
   end
   if Shopping:IsRaid(key) then
     add(L["Change it in Be Prepared"], function() Window:ToBePrepared() end)
   end
-  W.RowMenu(entries)
+  showMenu(entries)
 end
 
 function Window:ToBePrepared()
@@ -486,7 +594,7 @@ end
 function Window:Menu()
   local key = self.key
   local entries = {}
-  local function add(words, fn) entries[#entries + 1] = { label = words, onPick = fn } end
+  local function add(words, fn, more) entries[#entries + 1] = { label = words, onPick = fn, more = more } end
   if Shopping:Count() < Shopping.MAX_LISTS then
     add(L["+ New list"], function() askNew() end)
   end
@@ -508,8 +616,8 @@ function Window:Menu()
         local ok, why = Shopping:Send(key, name)
         Window:Note(ok and string.format(L["Sent to %s. They are asked whether to add it."], name) or why)
       end)
-    end)
-    add(L["Write into chat"], function() Window:ChatMenu(key) end)
+    end, true)
+    add(L["Write into chat"], function() Window:ChatMenu(key) end, true)
   end
   local on = HSQ.Settings:Get("shopping.auto") and true or false
   add(on and L["Opens by itself: on"] or L["Opens by itself: off"], function()
@@ -517,7 +625,7 @@ function Window:Menu()
     Window:Note(on and L["The window no longer opens by itself."]
       or L["The window opens by itself at a vendor and at the auction house."])
   end)
-  W.RowMenu(entries)
+  showMenu(entries)
 end
 
 -- Where to write the list: guild, group, or a whisper to a guildmate.
@@ -527,7 +635,7 @@ function Window:ChatMenu(key)
     local n, why = Shopping:Post(key, channel, target)
     if not n then Window:Note(why) end
   end
-  local function add(words, fn) entries[#entries + 1] = { label = words, onPick = fn } end
+  local function add(words, fn, more) entries[#entries + 1] = { label = words, onPick = fn, more = more } end
   if type(_G.IsInGuild) == "function" and _G.IsInGuild() then
     add(L["Guild chat"], function() post("GUILD") end)
   end
@@ -538,8 +646,8 @@ function Window:ChatMenu(key)
   end
   add(L["Whisper a guildmate"], function()
     memberMenu(function(name) post("WHISPER", name) end)
-  end)
-  W.RowMenu(entries)
+  end, true)
+  showMenu(entries)
 end
 
 ---------------------------------------------------------------------------
@@ -750,13 +858,46 @@ end
 ---------------------------------------------------------------------------
 -- The window
 ---------------------------------------------------------------------------
+-- The auction house's frame: its window without the portrait, and the sunken
+-- field its lists stand in.
+local function gameFrame()
+  local f = CreateFrame("Frame", "HearthsquareShoppingListAuction", UIParent, "DefaultPanelTemplate")
+  f.game = true
+  f.pad, f.head, f.wide = 12, 32, 340
+  f.rowW = f.wide - 2 * f.pad - 20
+  local base = f:GetFrameLevel()
+  -- (the game's own panels keep their border at a fixed high level, which would
+  -- show through a window in front; here it stands just above this window's parts)
+  for i, part in ipairs({ f.NineSlice or false, f.TitleContainer or false }) do
+    if type(part) == "table" and type(base) == "number" then part:SetFrameLevel(base + 15 + i) end
+  end
+  local bar = f.TitleContainer
+  f.title = type(bar) == "table" and type(bar.TitleText) == "table" and bar.TitleText or nil
+  if not f.title then
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.title:SetPoint("TOP", f, "TOP", 0, -6)
+  end
+  f.title:SetText(L["Shopping list"])
+  f.close = CreateFrame("Button", nil, f, "UIPanelCloseButtonDefaultAnchors")
+  if type(base) == "number" then f.close:SetFrameLevel(base + 18) end
+  f.field = CreateFrame("Frame", nil, f, "InsetFrameTemplate")
+  local back = f.field:CreateTexture(nil, "BACKGROUND", nil, -4)
+  back:SetAtlas("auctionhouse-background-sell-right")
+  back:SetPoint("TOPLEFT", 3, -3)
+  back:SetPoint("BOTTOMRIGHT", -3, 2)
+  return f
+end
+
 local function build()
-  local f = CreateFrame("Frame", "HearthsquareShoppingList", UIParent, "BackdropTemplate")
-  f:SetSize(Window.WIDTH, 200)
-  f:SetFrameStrata("MEDIUM")
-  f:SetToplevel(true)
+  local f = game and gameFrame() or CreateFrame("Frame", "HearthsquareShoppingList", UIParent, "BackdropTemplate")
+  if not game then f.pad, f.head, f.wide, f.rowW = PAD, HEAD_H, Window.WIDTH, ROW_W end
+  local pad, head = f.pad, f.head
+  f:SetSize(f.wide, 200)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
-  if HSQ.Skin and HSQ.Skin:Enabled() then
+  if game then
+    if HSQ.Skin then HSQ.Skin:MarkDark(f) end
+  elseif HSQ.Skin and HSQ.Skin:Enabled() then
     HSQ.Skin:Dialog(f, { corner = 12 })
   elseif f.SetBackdrop then
     f:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -773,32 +914,51 @@ local function build()
     keepPlace(self)
   end)
 
-  f.title = W.Text(f, L["Shopping list"], "GameFontNormal")
-  f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -10)
-  f.title:SetTextColor(role("chromeGold"))
-  f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-  f.close:SetSize(26, 26)
-  f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+  if not game then
+    f.title = W.Text(f, L["Shopping list"], "GameFontNormal")
+    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -10)
+    f.title:SetTextColor(role("chromeGold"))
+    f.close = HSQ.Skin:CloseButton(f)
+    f.close:SetSize(26, 26)
+    f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+  end
   f.close:SetScript("OnClick", function() Window:Close() end)
   f.menu = W.Button(f, "...", 28, function() Window:Menu() end, "quiet")
   f.menu:SetHeight(20)
-  f.menu:SetPoint("RIGHT", f.close, "LEFT", -2, 0)
+  if not game then f.menu:SetPoint("RIGHT", f.close, "LEFT", -2, 0) end
   W.AttachHelp(f.menu, L["List menu"], L["Rename or delete this list, send it to a guildmate, write it into chat, or stop the window from opening by itself."])
 
-  f.pick = W.Dropdown(f, 196, {}, function(v) Window:Pick(v) end)
-  f.pick:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -HEAD_H)
+  f.pick = game and gameDropdown(f, 176, function(v) Window:Pick(v) end)
+    or W.Dropdown(f, 196, {}, function(v) Window:Pick(v) end)
+  f.pick:SetPoint("TOPLEFT", f, "TOPLEFT", pad, -head)
   f.tally = W.Text(f, "", "GameFontDisableSmall")
   f.tally:SetPoint("LEFT", f.pick, "RIGHT", 8, 0)
-  f.tally:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+  f.tally:SetPoint("RIGHT", f, "RIGHT", -pad, 0)
+  if game then
+    -- (the title bar holds the x alone, as on the auction window: the menu stands by the list box)
+    f.menu:SetPoint("LEFT", f.pick, "RIGHT", 6, 0)
+    f.menu:SetHeight(22)
+    f.tally:ClearAllPoints()
+    f.tally:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, -head - 7)
+    f.tally:SetWidth(f.wide - 176 - 28 - 2 * pad - 12)
+  elseif W.Hall() then
+    f.tally:ClearAllPoints()
+    f.tally:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD - 2, -HEAD_H - 6)
+    f.tally:SetWidth(Window.WIDTH - 196 - 3 * PAD)
+  end
   f.tally:SetJustifyH("RIGHT")
   f.tally:SetWordWrap(false)
 
-  f.scroll = W.Scroll(f)
+  f.scroll = game and gameScroll(f) or W.Scroll(f)
+  if game then
+    f.field:SetPoint("TOPLEFT", f.scroll, "TOPLEFT", -4, 4)
+    f.field:SetPoint("BOTTOMRIGHT", f.scroll, "BOTTOMRIGHT", 4, -4)
+  end
   f.rows = {}
   f.ctl = makeControls(f)
   f.empty = W.Text(f, "", "GameFontDisable")
   f.empty:SetJustifyH("CENTER")
-  f.empty:SetWidth(Window.WIDTH - 4 * PAD)
+  f.empty:SetWidth(f.wide - 4 * pad)
 
   -- under the list, at a vendor or the auction house: a hint and the red button
   f.shop = W.Button(f, "", 150, function() Window:ShopButton() end, "crimson")
@@ -813,7 +973,11 @@ local function build()
   f.box:SetScript("OnEnterPressed", function() Window:AddTyped() end)
   W.AttachHelp(f.box, L["Add an item"], L["Click here, then shift-click an item in your bags, in chat, at a vendor or in the Loot Atlas. Or type its name or its number. Then press Add."])
   f.boxHint = W.Text(f.box, L["Shift-click an item or type a name"], "GameFontDisableSmall")
-  f.boxHint:SetPoint("LEFT", f.box, "LEFT", 8, 0)
+  f.boxHint:SetPoint("LEFT", f.box, "LEFT", game and 2 or 8, 0)
+  if game then -- (never out of the box, in any language)
+    f.boxHint:SetPoint("RIGHT", f.box, "RIGHT", -4, 0)
+    f.boxHint:SetWordWrap(false)
+  end
   f.box:HookScript("OnTextChanged", function(self) Window:BoxChanged(self) end)
   f.qty = W.EditBox(f, 44)
   if f.qty.SetNumeric then f.qty:SetNumeric(true) end
@@ -821,6 +985,7 @@ local function build()
   f.qty:SetText("1")
   W.AttachHelp(f.qty, L["How many"], L["How many of the item you want to have in the end."])
   f.add = W.Button(f, L["Add"], 56, function() Window:AddTyped() end, "crimson")
+  W.WidenToWords(f.add, 16) -- ("Добавить")
   f.catalog = W.Button(f, L["Catalog"], 80, function() Window:Catalog() end, "stone")
   W.WidenToWords(f.catalog)
   W.AttachHelp(f.catalog, L["Catalog"], L["Opens a list of consumables to pick from: flasks, food, reagents, what guild crafters make and what is in your bags. Every click adds one."])
@@ -840,7 +1005,7 @@ local function build()
 
   f.note = W.Text(f, "", "GameFontHighlightSmall")
   f.note:SetJustifyH("LEFT")
-  f.note:SetWidth(Window.WIDTH - 2 * PAD - 4)
+  f.note:SetWidth(f.wide - 2 * pad - 4)
 
   place(f)
   f:Hide()
@@ -850,32 +1015,33 @@ end
 -- Lay the parts out from the top; the window is as tall as what it holds.
 local function arrange(f, view, shown)
   local own = not view.raid
+  local pad = f.pad
   local where = Shopping:Place()
-  local y = HEAD_H + PICK_H
+  local y = f.head + PICK_H + (f.game and 4 or 0)
   local rowsH = math.max(1, math.min(shown, Window.VISIBLE)) * Window.ROW_H
   f.scroll:ClearAllPoints()
-  f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -y)
-  f.scroll:SetSize(ROW_W, rowsH)
+  f.scroll:SetPoint("TOPLEFT", f, "TOPLEFT", pad, -y)
+  f.scroll:SetSize(f.rowW, rowsH)
   f.empty:ClearAllPoints()
   f.empty:SetPoint("CENTER", f.scroll, "CENTER", 0, 0)
-  y = y + rowsH + 6
+  y = y + rowsH + (f.game and 12 or 6)
 
   local shop = f.shopText ~= nil
   f.shop:SetShown(shop)
   f.shopHint:SetShown(where ~= nil and f.hintText ~= nil)
   if where ~= nil and (shop or f.hintText) then
     f.shop:ClearAllPoints()
-    f.shop:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -y)
+    f.shop:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, -y)
     -- beside the button there is room for half the words only (it ended in
     -- "..."; the user's screenshot of 2026-12-14): there it takes two lines,
     -- as high as the button
     f.shopHint:ClearAllPoints()
     if shop then
-      f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y + 2)
+      f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", pad + 2, -y + 2)
       f.shopHint:SetPoint("BOTTOMRIGHT", f.shop, "BOTTOMLEFT", -6, -2)
     else
-      f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y - 6)
-      f.shopHint:SetPoint("RIGHT", f, "RIGHT", -PAD, 0)
+      f.shopHint:SetPoint("TOPLEFT", f, "TOPLEFT", pad + 2, -y - 6)
+      f.shopHint:SetPoint("RIGHT", f, "RIGHT", -pad, 0)
     end
     y = y + LINE_H
   end
@@ -885,23 +1051,23 @@ local function arrange(f, view, shown)
   f.prep:SetShown(not own)
   if own then
     f.add:ClearAllPoints()
-    f.add:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -y)
+    f.add:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, -y)
     f.qty:ClearAllPoints()
     f.qty:SetPoint("RIGHT", f.add, "LEFT", -6, 0)
     f.box:ClearAllPoints()
-    f.box:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -y)
-    f.box:SetPoint("RIGHT", f.qty, "LEFT", -6, 0)
+    f.box:SetPoint("TOPLEFT", f, "TOPLEFT", pad + (f.game and 6 or 0), -y - (f.game and 1 or 0)) -- (the game's box has its edge outside)
+    f.box:SetPoint("RIGHT", f.qty, "LEFT", f.game and -12 or -6, 0)
     y = y + LINE_H
     f.catalog:ClearAllPoints()
-    f.catalog:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, -y)
+    f.catalog:SetPoint("TOPLEFT", f, "TOPLEFT", pad, -y)
     f.clear:ClearAllPoints()
     f.clear:SetPoint("LEFT", f.catalog, "RIGHT", 6, 0)
     y = y + LINE_H
   else
     f.prep:ClearAllPoints()
-    f.prep:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD, -y)
+    f.prep:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, -y)
     f.raidHint:ClearAllPoints()
-    f.raidHint:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y - 6)
+    f.raidHint:SetPoint("TOPLEFT", f, "TOPLEFT", pad + 2, -y - 6)
     f.raidHint:SetPoint("RIGHT", f.prep, "LEFT", -6, 0)
     y = y + LINE_H
   end
@@ -909,11 +1075,11 @@ local function arrange(f, view, shown)
   f.note:SetShown(Window.note ~= nil)
   if Window.note then
     f.note:ClearAllPoints()
-    f.note:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -y)
+    f.note:SetPoint("TOPLEFT", f, "TOPLEFT", pad + 2, -y)
     local h = f.note.GetStringHeight and f.note:GetStringHeight()
     y = y + math.max(14, math.min(type(h) == "number" and h or 14, 42)) + 4
   end
-  f:SetHeight(y + 6)
+  f:SetHeight(y + (f.game and 8 or 6))
 end
 
 -- The words under the list at a vendor or the auction house.
@@ -980,7 +1146,7 @@ local function fill(f, view)
   end
 
   local child = f.scroll.child
-  child:SetWidth(ROW_W)
+  child:SetWidth(f.rowW)
   child:SetHeight(math.max(1, #view.rows) * Window.ROW_H)
   local picked
   for i, row in ipairs(view.rows) do
@@ -993,6 +1159,7 @@ local function fill(f, view)
     r:SetPoint("TOPLEFT", child, "TOPLEFT", 0, -(i - 1) * Window.ROW_H)
     r:SetPoint("TOPRIGHT", child, "TOPRIGHT", 0, -(i - 1) * Window.ROW_H)
     fillRow(r, row, view, i == #view.rows)
+    if r.band then r.band:SetAtlas(i % 2 == 1 and "auctionhouse-rowstripe-1" or "auctionhouse-rowstripe-2") end
     if r.picked then picked = r end
   end
   for i = #view.rows + 1, #f.rows do
@@ -1017,6 +1184,36 @@ local function fill(f, view)
   if f.scroll.UpdateBar then f.scroll:UpdateBar() end
 end
 
+-- Run fn with the widget kit making the game's own buttons and boxes, not ours.
+local function inGameLook(fn, ...)
+  local Skin = HSQ.Skin
+  local was = Skin and Skin.forced
+  game = true
+  if Skin then Skin.forced = false end
+  local ok, err = pcall(fn, ...)
+  game = false
+  if Skin then Skin.forced = was end
+  if not ok then error(err, 0) end
+end
+
+-- The frame of this look comes up with the list; the other one goes away.
+local function show(self, look, view)
+  self.frames = self.frames or {}
+  local f = self.frames[look]
+  if not f then
+    f = build()
+    self.frames[look] = f
+  end
+  local old = self.frame
+  if old and old ~= f then
+    old:Hide()
+    place(f) -- (where the other one stood)
+  end
+  self.frame = f
+  fill(f, view)
+  f:Show()
+end
+
 -- Draw the list on screen again. True when the window shows afterwards.
 function Window:Refresh()
   if not self.open then return false end
@@ -1033,9 +1230,8 @@ function Window:Refresh()
   end
   if not view then return false end
   self.key = key
-  self.frame = self.frame or build()
-  fill(self.frame, view)
-  self.frame:Show()
+  local look = Shopping:Place() == "auction" and "game" or "own"
+  if look == "game" then inGameLook(show, self, look, view) else show(self, look, view) end
   return true
 end
 

@@ -31,12 +31,12 @@ Export.KINDS = {
 function Export:Build(kind, team)
   team = team or HSQ.Teams:Default()
   if kind == "loot" then
-    local rows = { { "Date", "Item", "ItemID", "Winner", "Why", "Price", "Team" } }
-    for _, x in ipairs(HSQ.Session:History()) do
+    local rows = { { "Date", "Item", "ItemID", "Winner", "Why", "Price", "Team", "Boss", "Raid", "Handed over" } }
+    for _, x in ipairs(HSQ.LootLog:Entries()) do
       -- the recorded item ID first (a record may have no link), the link's second
       local id = x.item or x.id
       if type(id) ~= "number" then id = HSQ.Items.IdFromLink(x.link) end
-      rows[#rows + 1] = { date("%Y-%m-%d %H:%M", x.t), x.link, id, x.to, x.why, x.price or 0, x.team or "" }
+      rows[#rows + 1] = { date("%Y-%m-%d %H:%M", x.t), x.link, id, x.to, x.why, x.price or 0, x.team or "", x.boss or "", x.zone or "", x.owed and "no" or "" }
     end
     return csv(rows)
   elseif kind == "warmarks" then
@@ -188,14 +188,14 @@ function Export:Show(kind)
     f = CreateFrame("Frame", "HearthsquareExport", UIParent, "BackdropTemplate")
     f:SetSize(560, 420)
     f:SetPoint("CENTER")
-    f:SetFrameStrata("DIALOG")
+    HSQ.Widgets.Stack(f, "card")
     f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     HSQ.Widgets.DialogBackdrop(f)
     HSQ.Widgets.Dim(f)
     table.insert(UISpecialFrames, "HearthsquareExport")
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    local close = HSQ.Skin:CloseButton(f)
     close:SetPoint("TOPRIGHT", -4, -4)
     local opts = {}
     for _, k in ipairs(Export.KINDS) do opts[#opts + 1] = { value = k.key, label = k.label } end

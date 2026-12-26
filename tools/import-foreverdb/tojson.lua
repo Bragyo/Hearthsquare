@@ -1,7 +1,8 @@
 -- Reads one data file of the ForeverDB.net Companion (Data/*.lua) and writes
 -- what it puts into its namespace as JSON, for import scripts in Node. The file
--- is data only; it runs in an empty environment, so nothing in it can reach
--- this PC. Never use this on a code file (docs/DATA_SOURCES.md).
+-- is data only; it runs in an environment with nothing but pairs and tonumber
+-- (since 0.92.7 Rares.lua unpacks its own short rows with them), so nothing in it
+-- can reach this PC. Never use this on a code file (docs/DATA_SOURCES.md).
 --   lua5.1 tojson.lua <Data/X.lua> <out.json> [key ...]
 -- With keys, only those fields of the namespace are written.
 local src, out = arg[1], arg[2]
@@ -9,7 +10,7 @@ local keys = {}
 for i = 3, #arg do keys[#keys + 1] = arg[i] end
 
 local chunk = assert(loadfile(src))
-setfenv(chunk, {})
+setfenv(chunk, { pairs = pairs, tonumber = tonumber })
 local ns = {}
 chunk("ForeverDB", ns)
 

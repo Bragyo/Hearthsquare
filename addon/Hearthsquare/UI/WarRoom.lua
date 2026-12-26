@@ -170,31 +170,48 @@ local function eventsTab(f)
     if version ~= placesVersion then places, placesVersion = {}, version end
     local hit = places[text]
     if hit == nil then
-      hit = HSQ.Atlas:FindInText(text) or false
+      hit = HSQ.Atlas:PictureOf(text) or false
       places[text] = hit
     end
     return hit or nil
   end
 
+  -- The new look: the month and the events at the left, the picked event with its
+  -- painting in the middle, everyone who answered at the right.
+  local kit = W.Hall()
+  local monthCard = kit and W.Card(f, "") or nil
+  if monthCard then monthCard.signName = "calendar"; monthCard:SetPoint("TOPLEFT", 0, 0) end
+
   -- left: the upcoming events
-  local listCard = W.Card(f, L["Events"])
-  listCard:SetPoint("TOPLEFT", 0, 0)
+  local listCard = W.Card(f, kit and L["Coming up"] or L["Events"])
+  if monthCard then
+    listCard.signName = "hourglass"; listCard:SetTitle(L["Coming up"])
+    listCard:SetPoint("TOPLEFT", monthCard, "BOTTOMLEFT", 0, -GAP)
+  else listCard:SetPoint("TOPLEFT", 0, 0) end
   listCard:SetPoint("BOTTOMLEFT", 0, 0)
-  local list = W.RichList(listCard.body, 40)
+  local list = W.RichList(listCard.body, kit and 36 or 40)
   list.rightWidth = 50
   fill(list, listCard.body)
   list.emptyText = L["No events yet."]
   list.emptySketch = "noticeboard"
   local newBtn = W.WidenToWords(W.Button(listCard, L["New event"], 100, nil, "stone"))
-  newBtn:SetPoint("TOPRIGHT", -10, -7)
+  if kit then newBtn:SetStyle("crimson"); newBtn:SetPoint("BOTTOMLEFT", listCard.body, "BOTTOMLEFT", 0, 0)
+  else newBtn:SetPoint("TOPRIGHT", -10, -7) end
   HSQ.Help:Anchor("events.list", listCard)
   HSQ.Help:Anchor("events.new", newBtn)
 
   -- right: the picked event
   local detail = CreateFrame("Frame", nil, f)
-  detail:SetPoint("TOPLEFT", listCard, "TOPRIGHT", GAP, 0)
+  detail:SetPoint("TOPLEFT", monthCard or listCard, "TOPRIGHT", GAP, 0)
   detail:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
-  local banner = HSQ.Skin and HSQ.Skin:Enabled() and HSQ.Skin:EventBanner(detail, BANNER_H) or nil
+  local raidCard, scene, seal
+  if kit then
+    raidCard = W.Card(detail, L["Event details"])
+    scene = kit:Scene(raidCard.body)
+    seal = kit:Seal(raidCard.body, 44)
+  end
+  local host = raidCard and raidCard.body or detail
+  local banner = not kit and HSQ.Skin and HSQ.Skin:Enabled() and HSQ.Skin:EventBanner(detail, BANNER_H) or nil
   if banner then
     banner:SetPoint("TOPLEFT", 0, 0)
     banner:SetPoint("RIGHT", detail, "RIGHT", 0, 0)
@@ -206,14 +223,17 @@ local function eventsTab(f)
     end
   end
   -- left, under the list: a small month with a dot on each event day
-  local month = CreateFrame("Frame", nil, listCard.body)
+  local month = CreateFrame("Frame", nil, monthCard and monthCard.body or listCard.body)
   month:SetHeight(MONTH_H)
-  month:SetPoint("BOTTOMLEFT", listCard.body, "BOTTOMLEFT", 0, 0)
-  month:SetPoint("BOTTOMRIGHT", listCard.body, "BOTTOMRIGHT", 0, 0)
+  if monthCard then month:SetPoint("TOPLEFT", 0, 0); month:SetPoint("TOPRIGHT", 0, 0)
+  else
+    month:SetPoint("BOTTOMLEFT", listCard.body, "BOTTOMLEFT", 0, 0)
+    month:SetPoint("BOTTOMRIGHT", listCard.body, "BOTTOMRIGHT", 0, 0)
+  end
   local nowT = date("*t", Util.Now())
   local viewYear, viewMonth = nowT.year, nowT.month
-  local monthTitleFs = W.Text(month, "", "GameFontNormalSmall", "CENTER")
-  monthTitleFs:SetPoint("TOP", month, "TOP", 0, -1)
+  local monthTitleFs = monthCard and monthCard.title or W.Text(month, "", "GameFontNormalSmall", "CENTER")
+  if not monthCard then monthTitleFs:SetPoint("TOP", month, "TOP", 0, -1) end
   local function stepMonth(by)
     viewMonth = viewMonth + by
     if viewMonth < 1 then viewMonth, viewYear = 12, viewYear - 1 end
@@ -226,6 +246,11 @@ local function eventsTab(f)
   local nextMonth = W.Button(month, ">", 24, function() stepMonth(1) end, "quiet")
   nextMonth:SetHeight(MONTH_NAV)
   nextMonth:SetPoint("TOPRIGHT", month, "TOPRIGHT", 0, 0)
+  if monthCard then
+    for _, b in ipairs({ prevMonth, nextMonth }) do b:SetParent(monthCard); b:SetSize(22, 20); b:ClearAllPoints() end
+    prevMonth:SetPoint("TOPLEFT", 16, -8); nextMonth:SetPoint("TOPRIGHT", -16, -8)
+    kit:InHead(monthCard, prevMonth, nextMonth)
+  end
   local weekLetters, cells = {}, {}
   for c = 1, 7 do
     local wday = c % 7 + 1 -- Monday first
@@ -245,6 +270,7 @@ local function eventsTab(f)
     cell.dot:SetPoint("BOTTOM", cell, "BOTTOM", 0, 0)
     cell.dot:SetColorTexture(HSQ.Skin:Role("bad"))
     cell.dot:Hide()
+    if kit then kit:Day(cell) end
     cell:SetScript("OnClick", function(self) if self.onPick then self.onPick() end end)
     cell:SetScript("OnEnter", function(self)
       if self.tip and GameTooltip then
@@ -261,20 +287,23 @@ local function eventsTab(f)
     if type(w) ~= "number" or w < 20 then return end
     local cw = math.floor(w / 7)
     local grid = View.MonthGrid(viewYear, viewMonth)
+    local top, rowH = MONTH_NAV, MONTH_ROW
+    if monthCard then top, rowH = 0, monthCard.rowH or 23 end
     for c = 1, 7 do
       weekLetters[c]:ClearAllPoints()
-      weekLetters[c]:SetPoint("TOPLEFT", month, "TOPLEFT", (c - 1) * cw, -MONTH_NAV)
+      weekLetters[c]:SetPoint("TOPLEFT", month, "TOPLEFT", (c - 1) * cw, -top)
       weekLetters[c]:SetWidth(cw)
     end
     for i, cell in ipairs(cells) do
       local slot = i - 1 - grid.offset -- the day number minus one
       cell:SetWidth(cw)
+      if monthCard then cell:SetSize(cw - 2, rowH - 2) end
       cell:ClearAllPoints()
-      cell:SetPoint("TOPLEFT", month, "TOPLEFT", ((i - 1) % 7) * cw, -(MONTH_NAV + MONTH_WEEK + math.floor((i - 1) / 7) * MONTH_ROW))
+      cell:SetPoint("TOPLEFT", month, "TOPLEFT", ((i - 1) % 7) * cw, -(top + MONTH_WEEK + (monthCard and 3 or 0) + math.floor((i - 1) / 7) * rowH))
       cell:SetShown(slot >= 0 and slot < grid.days)
     end
   end
-  local head = CreateFrame("Frame", nil, detail)
+  local head = CreateFrame("Frame", nil, host)
   head:SetHeight(HEAD_H)
   local title = W.Header(head, "")
   title:SetPoint("TOPLEFT", 2, 0)
@@ -288,7 +317,7 @@ local function eventsTab(f)
   -- one meter per role: Tank 2/2, Healer 4/5, Damage 12/18
   local meters = {}
   for i, r in ipairs(Events.ROLES) do
-    local m = W.Meter(detail, 100, METER_H)
+    local m = W.Meter(host, 100, METER_H)
     local look = ROLE_LOOK[r]
     if look then
       m.roleIcon = m:CreateTexture(nil, "OVERLAY")
@@ -297,23 +326,27 @@ local function eventsTab(f)
       m.roleIcon:SetTexture(iconPath(look.icon, look.fallback))
       m.roleColor = look.color
     end
+    if kit then kit:RoleMeter(m, host, r) end
     meters[i] = m
   end
   HSQ.Help:Anchor("events.roles", meters[1], meters[#meters])
 
   -- your sign-up: role, answer, and the away note
-  local mineCard = W.Card(detail, L["Your sign-up"])
+  local mineCard = kit and kit:Part(host) or W.Card(detail, L["Your sign-up"])
   local awayBtn = W.Button(mineCard, L["Away for a while..."], 130, function()
     HSQ.MemberCard.AskText("HSQ_AWAY", L["When are you away? e.g. \"3-10 Dec, holiday\" (leave empty when you're back)"], "", function(text)
       HSQ.Export:SetAway(HSQ.Util.Trim(text or ""))
     end)
   end, "quiet")
-  awayBtn:SetPoint("TOPRIGHT", -10, -7)
+  if monthCard then
+    awayBtn:SetParent(monthCard); awayBtn:SetStyle("stone"); W.WidenToWords(awayBtn)
+    awayBtn:SetPoint("BOTTOM", monthCard, "BOTTOM", 0, 10)
+  else awayBtn:SetPoint("TOPRIGHT", -10, -7) end
   mineCard.title:SetPoint("RIGHT", awayBtn, "LEFT", -8, 0)
   mineCard.title:SetWordWrap(false)
   local roleBtn = W.Cycle(mineCard.body, 110, ROLE_OPTIONS, function(v) role = v end)
   roleBtn:SetPoint("TOPLEFT", 0, -18)
-  W.Label(mineCard.body, L["1. Your role"], roleBtn)
+  local roleLabel = W.Label(mineCard.body, L["1. Your role"], roleBtn)
   W.AttachHelp(roleBtn, L["Your role"], L["Click to choose the role you sign up as."])
   HSQ.Help:Anchor("events.role", roleBtn)
   local mineText = W.Text(mineCard.body, "", "GameFontHighlightSmall")
@@ -329,7 +362,7 @@ local function eventsTab(f)
     b.status = st
     statusButtons[i] = b
   end
-  W.Label(mineCard.body, L["2. Your answer"], statusButtons[1])
+  local answerLabel = W.Label(mineCard.body, L["2. Your answer"], statusButtons[1])
   HSQ.Help:Anchor("events.answers", statusButtons[1], statusButtons[#statusButtons])
   local function paintAnswers(mine, enabled, why)
     for _, b in ipairs(statusButtons) do
@@ -349,8 +382,16 @@ local function eventsTab(f)
   local lineupBtn = W.Button(signCard, L["Suggest lineup"], 116, nil, "stone")
   lineupBtn:SetPoint("RIGHT", deleteBtn, "LEFT", -6, 0)
   W.AttachHelp(lineupBtn, L["Suggest lineup"], L["Fills each role from the sign-ups: players most recently on standby first, then best attendance, then who signed up first."])
-  signCard.title:SetPoint("RIGHT", lineupBtn, "LEFT", -8, 0)
-  signCard.title:SetWordWrap(false)
+  if kit then
+    deleteBtn:SetParent(raidCard); deleteBtn:ClearAllPoints()
+    deleteBtn:SetPoint("BOTTOMRIGHT", raidCard, "BOTTOMRIGHT", -12, 11)
+    lineupBtn:SetStyle("crimson"); W.WidenToWords(lineupBtn); lineupBtn:ClearAllPoints()
+    lineupBtn:SetPoint("BOTTOMRIGHT", signCard, "BOTTOMRIGHT", -12, 11)
+    roleLabel:Hide(); answerLabel:Hide()
+  else
+    signCard.title:SetPoint("RIGHT", lineupBtn, "LEFT", -8, 0)
+    signCard.title:SetWordWrap(false)
+  end
 
   -- new event form: a card over the right side
   local form = W.Card(f, L["New event"])
@@ -415,9 +456,87 @@ local function eventsTab(f)
     if ok then formOpen = false; form:Hide(); detail:Show() end
   end)
 
+  -- the new look's three columns
+  local sceneOf = nil -- the painting of the picked event
+  local totals = kit and W.Text(host, "", "GameFontNormalSmall") or nil
+  local needed = kit and W.Text(host, "", "GameFontNormalSmall", "RIGHT") or nil
+  local function hallLayout(w, h)
+    local leftW = math.max(236, math.min(300, math.floor(w * 0.285)))
+    local rightW = math.max(240, math.min(440, math.floor(w * 0.305)))
+    local midW = w - leftW - rightW - 2 * GAP
+    -- the month: as high as its weeks
+    local weeks = View.MonthGrid(viewYear, viewMonth).rows
+    monthCard.rowH = h >= 520 and 28 or 23
+    local monthH = 38 + MONTH_WEEK + 3 + weeks * monthCard.rowH + 8 + 24 + 10
+    monthCard:SetSize(leftW, monthH)
+    month:SetHeight(MONTH_WEEK + 3 + weeks * monthCard.rowH)
+    listCard:SetWidth(leftW)
+    list:ClearAllPoints()
+    list:SetPoint("TOPLEFT", 0, 0)
+    list:SetPoint("BOTTOMRIGHT", 0, newBtn:IsShown() and 30 or 12)
+    layoutMonth()
+    -- the picked event
+    raidCard:ClearAllPoints()
+    raidCard:SetPoint("TOPLEFT", 0, 0); raidCard:SetPoint("BOTTOMLEFT", 0, 0)
+    raidCard:SetWidth(midW)
+    local inner, room = midW - 24, h - 46
+    local barsH = showMeters and 18 + #meters * 19 + 6 or 0
+    local foot = deleteBtn:IsShown() and 30 or 0
+    local picH = math.max(0, math.min(math.floor(inner * 0.5), room - (HEAD_H + 6 + barsH + 66 + foot)))
+    scene:SetShown(picH >= 50)
+    local y = 0
+    if picH >= 50 then
+      scene:ClearAllPoints(); scene:SetPoint("TOP", 0, 2)
+      scene:Show2(sceneOf or kit.PlaceScene(nil, "warroom"), inner, picH)
+      y = picH + 2
+    end
+    head:SetShown(true); head:ClearAllPoints()
+    head:SetPoint("TOPLEFT", 0, -y); head:SetPoint("RIGHT", 0, 0)
+    title:SetPoint("RIGHT", head, "RIGHT", -52, 0)
+    seal:ClearAllPoints(); seal:SetPoint("TOPRIGHT", 0, -(y - 6))
+    seal:SetShown(selected ~= nil)
+    y = y + HEAD_H + 6
+    totals:SetShown(showMeters); needed:SetShown(showMeters)
+    for _, m in ipairs(meters) do m:SetShown(showMeters); m.word:SetShown(showMeters); m.count:SetShown(showMeters) end
+    if showMeters then
+      totals:ClearAllPoints(); totals:SetPoint("TOPLEFT", 2, -y)
+      needed:ClearAllPoints(); needed:SetPoint("TOPRIGHT", -2, -y)
+      y = y + 18
+      for i, m in ipairs(meters) do m:Place(y + (i - 1) * 19, inner) end
+      y = y + #meters * 19 + 6
+    end
+    mineCard:ClearAllPoints()
+    mineCard:SetPoint("TOPLEFT", 0, -y); mineCard:SetPoint("RIGHT", 0, 0)
+    mineCard:SetHeight(60)
+    roleBtn:SetPoint("TOPLEFT", 0, 0)
+    mineText:ClearAllPoints()
+    mineText:SetPoint("LEFT", roleBtn, "RIGHT", 10, 0)
+    mineText:SetWidth(math.max(40, inner - 124))
+    -- everyone who answered
+    signCard:ClearAllPoints()
+    signCard:SetPoint("TOPLEFT", raidCard, "TOPRIGHT", GAP, 0)
+    signCard:SetPoint("BOTTOMRIGHT", 0, 0)
+    signList:ClearAllPoints()
+    signList:SetPoint("TOPLEFT", 0, 0)
+    signList:SetPoint("BOTTOMRIGHT", 0, lineupBtn:IsShown() and 42 or 12)
+    local sw = math.floor((inner - 4 * (#statusButtons - 1)) / #statusButtons)
+    for i, b in ipairs(statusButtons) do
+      b:SetWidth(math.min(150, sw))
+      if W.Hall() then W.Hall():OneLine(b) end
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", mineCard, "TOPLEFT", (i - 1) * (math.min(150, sw) + 4), -31)
+    end
+    local bw = w - leftW - GAP - CARD_PAD -- (the form lies over both columns)
+    titleBox:SetWidth(math.max(120, math.min(320, bw)))
+    teamBtn:SetWidth(200); repeatBtn:SetWidth(200); calBtn:SetWidth(240)
+    fitEmpty(list)
+    fitEmpty(signList)
+  end
+
   local function layout()
     local w, h = sizeOf(f)
     if not w then return end
+    if kit then return hallLayout(w, h) end
     local leftW = math.max(236, math.min(340, math.floor(w * 0.34)))
     listCard:SetWidth(leftW)
     local rw = math.max(120, w - leftW - GAP)
@@ -462,6 +581,7 @@ local function eventsTab(f)
     local sw = math.max(40, math.min(130, math.floor((bw - 4 * (#statusButtons - 1)) / #statusButtons)))
     for i, b in ipairs(statusButtons) do
       b:SetWidth(sw)
+      if W.Hall() then W.Hall():OneLine(b) end
       b:ClearAllPoints()
       b:SetPoint("TOPLEFT", mineCard.body, "TOPLEFT", (i - 1) * (sw + 4), -66)
     end
@@ -479,6 +599,7 @@ local function eventsTab(f)
   local function markSelected()
     for _, r in ipairs(rows) do r.selected = sameEvent(r.ev, selected) end
     setData(list, rows)
+    if kit and listCard.RefreshMonth then listCard.RefreshMonth() end
   end
 
   -- Everyone who answered: yes first, then tentative, standby and no; away notes included.
@@ -510,6 +631,7 @@ local function eventsTab(f)
   -- false or nil when the player picked an event.
   local function showDetail(ev, auto)
     selected = ev
+    if kit then sceneOf = ev and kit.PlaceScene(placeOf(ev.title), "warroom") or nil end
     if auto and formOpen then return end
     if not auto then lineupFor = nil end
     formOpen = false
@@ -575,14 +697,21 @@ local function eventsTab(f)
       if (s.status == "yes" or s.status == "tentative") and have[r] then have[r] = have[r] + 1 end
     end
     local roles = ev.roles or {}
+    local inAll, short = 0, 0
     for i, r in ipairs(Events.ROLES) do
       local n, want = have[r] or 0, tonumber(roles[r]) or 0
       local m = meters[i]
+      inAll, short = inAll + n, short + math.max(0, want - n)
+      if m.count then m.count:SetText(want > 0 and (n .. " / " .. want) or tostring(n)) end
       m:Set(want > 0 and n / want or (n > 0 and 1 or 0), string.format("%s %d/%d", L[Events.ROLE_LABEL[r]], n, want), want > 0 and n >= want)
       if m.roleColor then -- the filled part takes the role's colour; a full role is brighter
         local c = m.roleColor
         m.fill:SetColorTexture(c[1], c[2], c[3], (want > 0 and n >= want) and 1 or 0.8)
       end
+    end
+    if kit then
+      totals:SetText(string.format(L["%d signed up"], inAll))
+      needed:SetText(short > 0 and string.format(L["%d more needed"], short) or "")
     end
     layout()
     if auto and lineupFor == ev.id then return end -- keep the suggested lineup on screen
@@ -660,7 +789,7 @@ local function eventsTab(f)
     for _, ev in ipairs(evs) do
       local teamObj = ev.team and Teams:Get(ev.team)
       local when = W.When(ev.when)
-      local row = { ev = ev, title = ev.title, line = when .. (teamObj and (DOT .. teamObj.name) or ""),
+      local row = { ev = ev, title = ev.title, line = when .. (teamObj and not kit and (DOT .. teamObj.name) or ""),
         onClick = function() showDetail(ev); markSelected() end }
       local tip = { when .. (teamObj and (DOT .. teamObj.name) or "") }
       if ev.calendar then
@@ -671,7 +800,9 @@ local function eventsTab(f)
         for _, s in pairs(Events:Signups(ev.id)) do if s.status == "yes" or s.status == "tentative" then count = count + 1 end end
         for _, r in ipairs(Events.ROLES) do want = want + (tonumber(ev.roles and ev.roles[r]) or 0) end
         local place = placeOf(ev.title)
-        row.icon = place and HSQ.Atlas:Icon(place) or iconPath("swords", "Ability_Warrior_BattleShout")
+        row.icon = place and not place.field and HSQ.Atlas:Icon(place) or iconPath("swords", "Ability_Warrior_BattleShout")
+        local plate = kit and place and HSQ.Skin:PlacePlate(place.map, place.name)
+        if plate then row.setIcon = function(tex) HSQ.Skin:FitPlate(tex, plate, 1, 1) end end
         row.right = want > 0 and string.format("%d/%d", count, want) or tostring(count)
         tip[#tip + 1] = string.format(L["%d signed up"], count)
         if ev.notes then tip[#tip + 1] = ev.notes end
@@ -714,6 +845,7 @@ local function eventsTab(f)
         cell.num:SetAlpha(evs and 1 or 0.6)
         cell.dot:SetShown(evs ~= nil)
         cell.today:SetShown(key == todayKey)
+        if cell.Paint then cell:Paint(evs ~= nil, evs ~= nil and selected ~= nil and View.DayKey(selected.when) == key) end
         cell.tip = evs and evs[1].title or nil
         cell.onPick = evs and function() showDetail(evs[1]); markSelected() end or nil
       else
@@ -955,7 +1087,7 @@ local function teamsTab(f)
   membersBox:SetPoint("TOPLEFT", 0, -66)
   W.Label(eb, L["Members"], membersBox)
   -- no names to type or pick: tick this and the team is the whole guild
-  everyone = CreateFrame("CheckButton", nil, eb, "UICheckButtonTemplate")
+  everyone = W.CheckBox(eb)
   everyone:SetSize(22, 22)
   everyone:SetPoint("TOPLEFT", eb, "TOPLEFT", 90, -45)
   everyone.text = W.Text(everyone, L["Everyone in the guild"], "GameFontHighlightSmall")

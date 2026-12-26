@@ -83,7 +83,7 @@ end
 
 -- A small check box with its words to the right. onChange(true or false).
 local function checkBox(parent, text, onChange)
-  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  local cb = W.CheckBox(parent)
   cb:SetSize(22, 22)
   cb.label = W.Text(cb, text, "GameFontHighlightSmall")
   cb.label:SetPoint("LEFT", cb, "RIGHT", 2, 1)

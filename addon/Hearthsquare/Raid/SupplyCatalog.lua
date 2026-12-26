@@ -1,7 +1,8 @@
 -- Be Prepared: the catalog a player picks consumables from (the user, 2026-12-04:
 -- "a list of consumables they can scroll through to add to their lists").
 -- Three sources, in this order:
---   the consumables the addon ships (Raid/SupplyData.lua), by kind;
+--   the consumables the addon ships (Raid/SupplyData.lua), by kind, those that are
+--     in the game now (D.Live);
 --   what the guild's crafters can make (shared recipes), when the game says it is a consumable;
 --   the other consumables in my own bags.
 -- Nothing here is typed from memory: the last two come from the game itself.
@@ -106,7 +107,7 @@ function Catalog.Build()
   end
   for id, d in pairs(D.ITEMS) do
     local kind = d.kind or "other"
-    put(COUNT[kind] and kind or "other", id, kind)
+    if D.Live(id) then put(COUNT[kind] and kind or "other", id, kind) end
   end
   for _, id in ipairs(Catalog.Crafted()) do put("crafted", id, nil) end
   for _, id in ipairs(Catalog.Bags()) do put("bags", id, nil) end

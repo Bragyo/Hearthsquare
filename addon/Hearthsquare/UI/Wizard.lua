@@ -111,7 +111,7 @@ local function wizardWindow(name, w, h, title, logo, labels)
   local f = CreateFrame("Frame", name, UIParent, not skinned and "BackdropTemplate" or nil)
   f:SetSize(w, h)
   f:SetPoint("CENTER", 0, 10)
-  f:SetFrameStrata("DIALOG") -- above the Hearthsquare window, below dropdown lists
+  HSQ.Widgets.Stack(f, "card") -- above the Hearthsquare window, below dropdown lists
   f:SetClampedToScreen(true) -- can never end up off the screen
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)
@@ -127,7 +127,7 @@ local function wizardWindow(name, w, h, title, logo, labels)
     content = f.parts.content
   else
     W.DialogBackdrop(f)
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    local close = HSQ.Skin:CloseButton(f)
     close:SetPoint("TOPRIGHT", -4, -4)
     f.titleText = W.Header(f, title)
     f.titleText:SetPoint("TOPLEFT", 22, -18)
@@ -145,6 +145,11 @@ local function wizardWindow(name, w, h, title, logo, labels)
   rail:SetPoint("BOTTOMLEFT", 2, BAR_H + GAP)
   rail:SetWidth(RAIL_W)
   rail.rows = {}
+  if W.Hall() then -- (calm wood behind the steps, not the seams of the boards)
+    local shade = rail:CreateTexture(nil, "BACKGROUND", nil, -4)
+    shade:SetPoint("TOPLEFT", -2, 4); shade:SetPoint("BOTTOMRIGHT", 5, 0)
+    shade:SetColorTexture(Skin:Role("panel", 0.72))
+  end
   for i, label in ipairs(labels) do
     local r = CreateFrame("Frame", nil, rail)
     r:SetHeight(STEP_H - 4)
@@ -275,7 +280,7 @@ local function townPicture(parent, w, h)
     if not path then return false end
     bottom = bottom or 1
     local aspect = w / h
-    self.tex:SetTexture(path)
+    HSQ.Skin:Paint(self.tex, path)
     if aspect >= 1.5 then
       -- wider than the plate: keep the full width, trim top and bottom evenly
       local keep = bottom * 1.5 / aspect

@@ -91,11 +91,7 @@ local function build(body)
     local r = rows[i]
     if r then return r end
     r = CreateFrame("Frame", nil, child)
-    if i % 2 == 0 and HSQ.Skin and HSQ.Skin:Enabled() then
-      local z = r:CreateTexture(nil, "BACKGROUND")
-      z:SetAllPoints()
-      z:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.name = W.Text(r, "", "GameFontNormal")
     r.name:SetPoint("TOPLEFT", 6, -5)
     r.name:SetWordWrap(false)

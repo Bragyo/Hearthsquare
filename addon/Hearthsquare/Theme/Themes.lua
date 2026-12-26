@@ -142,7 +142,8 @@ function Themes:Register(def)
   for _, look in ipairs(self.PLATES) do
     if not def.plateDisabled[look] then def.plateDisabled[look] = self:DisabledInk(def, look) end
   end
-  if not themes[def.key] then order[#order + 1] = def.key end
+  -- (a hidden theme is not a choice: the new look's, Theme/NewLook.lua)
+  if not themes[def.key] and not def.hidden then order[#order + 1] = def.key end
   themes[def.key] = def
   local setting = Settings:Def("theme")
   if setting then
@@ -167,7 +168,8 @@ end
 function Themes:Current()
   if current then return current end
   if HSQ.DB and HSQ.DB.root then
-    current = themes[Settings:Get("theme")] or themes[DEFAULT]
+    local look = HSQ.NewLook
+    current = look and look:On() and themes[look.THEME] or themes[Settings:Get("theme")] or themes[DEFAULT]
     return current
   end
   return themes[DEFAULT]
@@ -370,6 +372,7 @@ Settings:Define({
   help = "The look of the whole addon: its materials, colors and fonts. Applies after a reload.",
   choices = { { value = DEFAULT, label = "Hearthsquare" } },
   below = previewCard,
+  visible = function() return not (HSQ.NewLook and HSQ.NewLook:On()) end, -- the color themes belong to Classic
   onChange = function() HSQ:Print(HSQ.L["Type /reload to apply the new look."]) end,
 })
 -- the choices follow the registered themes

@@ -9,6 +9,13 @@ local L = HSQ.L
 -- at such a row opens that guildmate's hover card instead of the plain tooltip.
 -- (UI/HoverCard.lua loads later, so it is looked up when the mouse arrives.
 -- false = no card: hover cards are switched off, and the tooltip shows as before.)
+-- The clothes of the new look (UI/HallKit.lua), or nil in Classic.
+local function hall()
+  local k = HSQ.HallKit
+  return k and k:On() and k or nil
+end
+W.Hall = hall
+
 local function memberCard(row, d)
   local card = HSQ.HoverCard
   return type(d) == "table" and d.member ~= nil and card ~= nil and card.Show ~= nil and card:Show(row, d.member) == true
@@ -79,7 +86,12 @@ function W.Text(parent, text, font, justify, heading)
     if heading and used == "HSQInkHeader" then
       fs.SetText = function(self, t, ...) return set(self, Skin:InkText(Skin.HeadingCase(t)), ...) end
     else
-      fs.SetText = function(self, t, ...) return set(self, Skin:InkText(t), ...) end
+      -- (hallWood: the class whose dark name row this text stands on just now, see UI/HallKit.lua)
+      fs.hallFont = font or "GameFontHighlight"
+      fs.SetText = function(self, t, ...)
+        if self.hallWood then return set(self, W.Hall():WoodText(t, self.hallWood), ...) end
+        return set(self, Skin:InkText(t), ...)
+      end
     end
   end
   fs:SetText(text or "")
@@ -106,6 +118,12 @@ local BUTTON_FONTS = {
   gold = { "HSQButtonGold", "HSQButtonGold", "HSQButtonGoldDisabled" },
 }
 local BUTTON_PLATES = { crimson = "plate-crimson", stone = "plate-crimson", quiet = "plate-quiet", gold = "plate-gold" }
+-- (the new look gives the secondary buttons a dark wood plate, so one red button stands out)
+local function buttonPlate(look)
+  local theme = HSQ.Skin.theme
+  if look == "stone" and theme and theme.secondary then return theme.secondary end
+  return BUTTON_PLATES[look] or "plate-crimson"
+end
 
 -- A disabled button says why: b:SetDisabledReason(text) (nil clears it). While the
 -- button is disabled, pointing at it shows the reason as a tooltip. A disabled
@@ -154,9 +172,9 @@ function W.Button(parent, text, width, onClick, style)
   Skin:EnsureFonts()
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(width or 120, 24)
-  b.plate = Skin:Plate(b, BUTTON_PLATES[style or "crimson"] or "plate-crimson", "BACKGROUND")
+  b.plate = Skin:Plate(b, buttonPlate(style or "crimson"), "BACKGROUND")
   -- the soft glow round a gold button, just outside its edge
-  local glowPath = Skin:Path("glow")
+  local glowPath = not (Skin.theme and Skin.theme.plainGold) and Skin:Path("glow")
   if glowPath then
     b.glow = b:CreateTexture(nil, "BACKGROUND", nil, -8)
     b.glow:SetTexture(glowPath)
@@ -171,10 +189,11 @@ function W.Button(parent, text, width, onClick, style)
   b:SetHighlightTexture(hl)
   -- how it looks right now (gold while held down, whatever its style)
   function b:ShowLook(look)
-    self.plate:SetPlate(BUTTON_PLATES[look] or "plate-crimson")
+    self.plate:SetPlate(buttonPlate(look))
     local fonts = BUTTON_FONTS[look] or BUTTON_FONTS.crimson
     self:SetNormalFontObject(fonts[1]); self:SetHighlightFontObject(fonts[2]); self:SetDisabledFontObject(fonts[3])
     if self.glow then self.glow:SetShown(look == "gold" or self.attention == true) end
+    if self.rawText then HSQ.HallKit:ButtonLook(self, look) end
   end
   -- something that cannot wait: a red button with the soft glow (every button is red
   -- now, so the plate alone no longer tells an urgent one apart)
@@ -186,6 +205,7 @@ function W.Button(parent, text, width, onClick, style)
     self.style = newStyle
     self:ShowLook(newStyle)
   end
+  if hall() then hall():Button(b) end
   b:SetStyle(style or "crimson")
   b:SetText(text)
   b:SetPushedTextOffset(1, -1)
@@ -199,9 +219,16 @@ function W.Button(parent, text, width, onClick, style)
   return b
 end
 
+-- A tick box (24 by 24 or as sized by the caller).
+function W.CheckBox(parent)
+  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  if hall() then hall():Check(cb) end
+  return cb
+end
+
 -- Checkbox bound to a setting definition.
 function W.SettingCheck(parent, def)
-  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  local cb = W.CheckBox(parent)
   cb:SetSize(26, 26)
   cb.label = W.Text(cb, L[def.label], "GameFontHighlight")
   cb.label:SetPoint("LEFT", cb, "RIGHT", 4, 1)
@@ -232,6 +259,7 @@ function W.SettingSlider(parent, def)
       insets = { left = 3, right = 3, top = 6, bottom = 6 } })
   end
   s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  if hall() then hall():Slider(s) end
   s:SetMinMaxValues(def.min, def.max)
   s:SetValueStep(def.step or 1)
   if s.SetObeyStepOnDrag then s:SetObeyStepOnDrag(true) end
@@ -311,7 +339,8 @@ function W.EditBox(parent, width)
     Skin:EnsureFonts()
     local e = CreateFrame("EditBox", nil, parent)
     e:SetSize(width or 200, 22)
-    e.plate = Skin:Plate(e, "plate-quiet", "BACKGROUND")
+    e.plate = Skin:Plate(e, hall() and "field" or "plate-quiet", "BACKGROUND")
+    if hall() then Skin:MarkParchment(e) end
     e:SetFontObject("HSQInkBody")
     e:SetTextInsets(8, 8, 0, 0)
     e:SetAutoFocus(false)
@@ -358,6 +387,7 @@ function W.ScrollBar(parent, onScroll)
       s.thumb:SetSize(16, 24)
     end
   end
+  if hall() then hall():ScrollBar(s) end
   s.max, s.value, s.needed, s.styled = 0, 0, false, skinned and true or false
   s:SetMinMaxValues(0, 0)
   s:SetValueStep(1)
@@ -454,6 +484,7 @@ function W.WidenToWords(b, pad)
   local fs = b and b.GetFontString and b:GetFontString()
   local w = fs and fs.GetStringWidth and fs:GetStringWidth()
   local now = b and b.GetWidth and b:GetWidth()
+  if b and rawget(b, "signRoom") then pad = (pad or 24) + 20 end -- (the new look's sign before the words)
   if type(w) == "number" and w > 0 and type(now) == "number" and w + (pad or 24) > now then
     b:SetWidth(math.floor(w + (pad or 24)))
   end
@@ -474,12 +505,13 @@ function W.Tabs(parent, tabs, onSelect)
     if type(textW) ~= "number" or textW <= 0 then textW = HSQ.Util.Chars(L[t.label]) * 7 end
     b:SetWidth(math.max(80, math.floor(textW + 26)))
     b:SetPoint("LEFT", bar, "LEFT", x, 0)
-    x = x + b:GetWidth() + 4
     b.key = t.key
     b.wide, b.words = b:GetWidth(), math.floor(textW + 12) -- its full width, and the least its words need
+    if hall() then hall():Tab(b, t.label, textW) end
     b:SetScript("OnClick", function() bar:Select(t.key) end)
     -- a tab may say what it holds when pointed at: { key, label, help = a line of text }
     if type(t.help) == "string" and t.help ~= "" then W.AttachHelp(b, L[t.label], L[t.help]) end
+    x = x + b:GetWidth() + 4
     bar.buttons[#bar.buttons + 1] = b
   end
   function bar:Select(key)
@@ -540,6 +572,9 @@ end
 local DROP_ROWS, DROP_ROW_H = 12, 20
 local dropList, dropCatcher
 
+-- "somebody is online": the game's own green dot (no font of ours has that sign)
+W.ONLINE_DOT = "|TInterface\\COMMON\\Indicator-Green:12:12|t "
+
 local function closeDropdown()
   if dropList then dropList:Hide() end
   if dropCatcher then dropCatcher:Hide() end
@@ -575,7 +610,7 @@ local function buildDropList()
     r.check = r:CreateTexture(nil, "ARTWORK")
     r.check:SetSize(14, 14)
     r.check:SetPoint("LEFT", 0, 0)
-    r.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    r.check:SetTexture(W.TickArt())
     r.text = r:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     r.text:SetPoint("LEFT", r.check, "RIGHT", 4, 0)
     r.text:SetPoint("RIGHT", r, "RIGHT", -2, 0)
@@ -633,7 +668,7 @@ function W.Dropdown(parent, width, options, onChange)
   b:SetSize(width or 180, 24)
   if skinned then
     HSQ.Skin:EnsureFonts()
-    b.plate = HSQ.Skin:Plate(b, "plate-quiet", "BACKGROUND")
+    b.plate = HSQ.Skin:Plate(b, hall() and "field" or "plate-quiet", "BACKGROUND")
   elseif b.SetBackdrop then
     b:SetBackdrop({ bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
       edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
@@ -647,16 +682,38 @@ function W.Dropdown(parent, width, options, onChange)
   b.arrow = b:CreateTexture(nil, "ARTWORK")
   b.arrow:SetSize(18, 18)
   b.arrow:SetPoint("RIGHT", -4, 0)
-  b.arrow:SetTexture("Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
+  b.arrow:SetTexture(hall() and HSQ.Skin:Path("drop") or "Interface\\Buttons\\UI-ScrollBar-ScrollDownButton-Up")
   local hl = b:CreateTexture(nil, "HIGHLIGHT")
   hl:SetPoint("TOPLEFT", 3, -3)
   hl:SetPoint("BOTTOMRIGHT", -3, 3)
   hl:SetColorTexture(HSQ.Skin:Role("highlight"))
   b.options, b.onChange = options, onChange
+  -- (new look: a choice too long for its button is written a little smaller before it is cut)
+  local function fit()
+    if not hall() then return end
+    local w = b:GetWidth()
+    if type(w) == "number" then W.FitText(b.text, w - 32, 9) end
+  end
+  -- A word written before the button has its place (a page in a scroll frame) can stay
+  -- undrawn, and writing the same word again does nothing: so take it away and write it
+  -- once more when the button is on screen. (The Loot master's team menu was an empty box.)
+  local function again()
+    local words = b.text:GetText() -- (some menus carry a word of their own, not a choice)
+    if type(words) ~= "string" or words == "" then return end
+    b.text:SetText("")
+    b.text:SetText(words)
+    fit()
+  end
+  if hall() then
+    b:HookScript("OnSizeChanged", fit)
+    b:HookScript("OnShow", function() C_Timer.After(0, again) end)
+  end
   function b:SetValue(v)
     self.value = v
-    for _, o in ipairs(self.options) do if o.value == v then self.text:SetText(L[o.label]) return end end
-    self.text:SetText(v ~= nil and tostring(v) or "")
+    local words = v ~= nil and tostring(v) or ""
+    for _, o in ipairs(self.options) do if o.value == v then words = L[o.label] break end end
+    self.text:SetText(words)
+    fit()
   end
   function b:SetOptions(opts) self.options = opts; self:SetValue(self.value) end
   function b:Open()
@@ -668,7 +725,9 @@ function W.Dropdown(parent, width, options, onChange)
     for i, o in ipairs(self.options) do if o.value == self.value then idx = i end end
     dropList.offset = math.max(0, math.min(#self.options - DROP_ROWS, idx - 3))
     local rows = math.min(DROP_ROWS, #self.options)
-    dropList:SetSize(math.max(self:GetWidth(), 160), rows * DROP_ROW_H + 12 + (#self.options > DROP_ROWS and 12 or 0))
+    -- (as wide as its longest line, so a narrow button does not cut the names in its menu)
+    local wide = math.min(360, W.DropdownWidthFor(self.options, 0) + 6)
+    dropList:SetSize(math.max(self:GetWidth(), 160, wide), rows * DROP_ROW_H + 12 + (#self.options > DROP_ROWS and 12 or 0))
     dropList:ClearAllPoints()
     dropList:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -2)
     dropList:Fill()
@@ -1002,8 +1061,8 @@ local function linkTaken()
   if _G.C_Timer and _G.C_Timer.After then _G.C_Timer.After(0, over) else over() end
 end
 
-function W.LinkBox(parent, width)
-  local e = W.EditBox(parent, width)
+-- A box that takes shift-clicked links while it has the cursor.
+function W.TakeLinks(e)
   linkBoxes[#linkBoxes + 1] = e
   if not W.linkHooked and hooksecurefunc then
     -- shift-clicked links reach ChatFrameUtil.InsertLink on current clients;
@@ -1028,6 +1087,7 @@ function W.LinkBox(parent, width)
   end
   return e
 end
+function W.LinkBox(parent, width) return W.TakeLinks(W.EditBox(parent, width)) end
 
 -- Row text may wrap onto a second line instead of ending in "...". A name must
 -- never break in half, so the space inside a known name is made a no-break space.
@@ -1054,6 +1114,17 @@ local function setWrap(fs, lines)
   if fs.SetMaxLines then fs:SetMaxLines(lines or 1) end
 end
 W.SetWrap = setWrap
+
+-- What tells the rows of a list apart: a stripe on every second one, or in the new
+-- look a thin line under each. i = the row's place on screen.
+function W.Stripe(r, i)
+  if hall() then hall():RowLine(r)
+  elseif HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
+    local z = r:CreateTexture(nil, "BACKGROUND")
+    z:SetAllPoints()
+    z:SetColorTexture(HSQ.Skin:Role("zebra"))
+  end
+end
 
 -- A scrolling list with columns. Rows are reused, so long lists stay light.
 --   columns = { {key, label, width, align, font, wrap}, ... }   wrap = true: the
@@ -1110,11 +1181,7 @@ function W.List(parent, columns, rowHeight)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(HSQ.Skin:Role("highlight"))
-    if HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
-      local zebra = r:CreateTexture(nil, "BACKGROUND")
-      zebra:SetAllPoints()
-      zebra:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     -- the picked row (rows with selected = true) stays marked
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints()
@@ -1162,6 +1229,7 @@ function W.List(parent, columns, rowHeight)
       local d = self.data[self.offset + i]
       r.data = d
       if d then
+        if hall() then hall():ListRow(r, d[columns[nameCol].key], r.cells[nameCol], r.cells, d) end
         for ci, c in ipairs(columns) do
           local v = d[c.key] ~= nil and tostring(d[c.key]) or ""
           if c.wrap and d.member then v = W.GlueName(v, d.member) end
@@ -1244,10 +1312,15 @@ function W.TabbedSection(body, tabs, builders, events)
   body.tabs = bar
   bar:SetPoint("TOPLEFT", 0, 0)
   bar:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+  local kit = hall()
+  if kit then kit:PlaceTabs(bar, body) end
   for _, t in ipairs(tabs) do
     local fr = CreateFrame("Frame", nil, body)
-    fr:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -10)
-    fr:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
+    if kit then kit:PlaceTab(fr, body)
+    else
+      fr:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, -10)
+      fr:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
+    end
     builders[t.key](fr)
     frames[t.key] = fr
   end
@@ -1291,6 +1364,69 @@ local function buildDim()
   dimLayer:Hide()
   dimLayer:SetScript("OnUpdate", function() W.UpdateDim() end)
   W.DimLayer = dimLayer
+end
+
+---------------------------------------------------------------------------
+-- What lies on top
+---------------------------------------------------------------------------
+-- Hearthsquare's windows share the layer of the bags and the game's own windows,
+-- so whatever was opened or clicked last is in front (the user, 2026-12-25). Its
+-- small cards ("card") stay over its windows, but not over the bags for good.
+local stack = { window = {}, card = {} }
+W.WindowStack = stack
+
+local function raise(f)
+  if not (f and f.Raise) then return end
+  -- (a window with a button the game protects cannot be moved about in a fight)
+  if _G.InCombatLockdown and _G.InCombatLockdown() and f.IsProtected and f:IsProtected() then return end
+  f:Raise()
+end
+local function depth(f) local n = f.GetFrameLevel and f:GetFrameLevel(); return type(n) == "number" and n or 0 end
+
+-- A click or a new window can bring a Hearthsquare window over its cards: back over it.
+function W.TidyStack()
+  local top = -1
+  for _, f in ipairs(stack.window) do if f:IsVisible() then top = math.max(top, depth(f)) end end
+  local under = {}
+  for _, f in ipairs(stack.card) do if f:IsVisible() and depth(f) < top then under[#under + 1] = f end end
+  table.sort(under, function(a, b) return depth(a) < depth(b) end)
+  for _, f in ipairs(under) do raise(f) end
+end
+
+-- For a window with its own OnShow script: call it there (that script replaces the one below).
+function W.Front(f) raise(f); W.TidyStack() end
+
+-- The game lifts a clicked window itself, a moment after the click; its cards then
+-- have to follow. The game's mouse is listened to only while a card is on screen,
+-- never for the right button and never while the camera turns: windows that change
+-- places then could bring the cursor back (the user, 2026-12-25).
+local watch
+local function cardUp() for _, f in ipairs(stack.card) do if f:IsVisible() then return true end end return false end
+local function turning() return type(_G.IsMouselooking) == "function" and _G.IsMouselooking() == true end
+local function listen()
+  if not watch then
+    watch = CreateFrame("Frame")
+    watch:SetScript("OnEvent", function(self, _, button)
+      if not cardUp() then self:UnregisterEvent("GLOBAL_MOUSE_DOWN") return end -- (a card that went without a word)
+      if button ~= "LeftButton" or turning() then return end
+      C_Timer.After(0, function() if not turning() then W.TidyStack() end end)
+    end)
+  end
+  if cardUp() then watch:RegisterEvent("GLOBAL_MOUSE_DOWN") else watch:UnregisterEvent("GLOBAL_MOUSE_DOWN") end
+end
+
+function W.Stack(f, kind)
+  f:SetFrameStrata("MEDIUM")
+  f:SetToplevel(true)
+  local list = stack[kind or "window"]
+  list[#list + 1] = f
+  f:HookScript("OnShow", W.Front)
+  raise(f) -- (a frame is born shown)
+  if kind == "card" then
+    f:HookScript("OnShow", listen)
+    f:HookScript("OnHide", listen)
+    listen()
+  end
 end
 
 function W.UpdateDim()
@@ -1375,6 +1511,7 @@ function W.Card(parent, title)
   card.body:SetPoint("TOPLEFT", 12, -(top + 2))
   card.body:SetPoint("BOTTOMRIGHT", -12, 10)
   function card:SetTitle(t) if self.title then self.title:SetText(t) end end
+  if hall() then hall():Card(card) end
   return card
 end
 
@@ -1396,6 +1533,7 @@ function W.StatTile(parent, iconName, label, width)
     fs:SetPoint("RIGHT", t, "RIGHT", -8, 0)
     fs:SetWordWrap(false)
   end
+  if hall() then hall():Tile(t) end
   function t:Set(value, labelText)
     self.value:SetText(value ~= nil and tostring(value) or "")
     if labelText then self.label:SetText(labelText) end
@@ -1484,6 +1622,7 @@ function W.Meter(parent, width, height)
   m.fill:SetColorTexture(HSQ.Skin:Role("fill"))
   m.text = W.Text(m, "", "GameFontHighlightSmall", "CENTER")
   m.text:SetPoint("CENTER", 0, 0)
+  if hall() then hall():Meter(m) end
   m.fraction = 0
   local function draw()
     local w = m:GetWidth()
@@ -1537,6 +1676,7 @@ function W.BarChart(parent)
         b.tex = b:CreateTexture(nil, "ARTWORK")
         b.tex:SetAllPoints()
         b.tex:SetColorTexture(HSQ.Skin:Role("fill"))
+        if hall() then hall():Column(b) end
         b:SetScript("OnEnter", function(self)
           if not self.d then return end
           GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -1584,7 +1724,7 @@ local function wrapRow(r, on)
   if on then
     r.line:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -2)
   else
-    r.line:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, 2)
+    r.line:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", r.lineIn or 8, r.lineDrop or 2)
   end
   -- (ClearAllPoints took the right edge too: without it the line runs under the right-hand text)
   r.line:SetPoint("RIGHT", r, "RIGHT", -((r.rightW or 100) + 10), 0)
@@ -1609,9 +1749,7 @@ function W.RichList(parent, rowHeight)
         r:SetPoint("RIGHT", self, "RIGHT", 0, 0)
         local hl = r:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("rowHover"))
-        if HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
-          local z = r:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); z:SetColorTexture(HSQ.Skin:Role("zebra"))
-        end
+        W.Stripe(r, i)
         r.sel = r:CreateTexture(nil, "BORDER")
         r.sel:SetAllPoints(); r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen")); r.sel:Hide()
         local rw = self.rightWidth or 100
@@ -1633,6 +1771,7 @@ function W.RichList(parent, rowHeight)
         r.right:SetWidth(rw)
         -- (a long text there ends in "..." instead of folding onto a second line over the row below)
         if self.rightOneLine then r.right:SetWordWrap(false) end
+        if hall() then hall():RichMade(r) end
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r:SetScript("OnClick", function(b, button) W.RowClick(b, button, b.data and b.data.onClick) end)
         r:SetScript("OnEnter", function(b)
@@ -1663,14 +1802,15 @@ function W.RichList(parent, rowHeight)
           r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
           r.icon:SetTexture(d.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
         end
+        local wood = hall() and hall():RichRow(r, d) -- (a player: the dark row in the class color)
         r.title:SetText(W.OwnName(d.title or "", d.own))
         W.MarkOwn(r, d.own)
         local c = d.color
-        if c then
+        if c and not wood then
           local cr, cg, cb = c[1], c[2], c[3]
           if HSQ.Skin then cr, cg, cb = HSQ.Skin:QualityColor(r, cr, cg, cb) end
           r.title:SetTextColor(cr, cg, cb)
-        elseif HSQ.Skin then
+        elseif HSQ.Skin and not wood then
           r.title:SetTextColor(HSQ.Skin:Color(r, "accent"))
         end
         r.line:SetText(wrap and d.member and W.GlueName(d.line or "", d.member) or d.line or "")
@@ -1771,6 +1911,11 @@ function W.Empty(parent, sketch, line, hint)
     if type(sketchName) == "string" and not (HSQ.Skin and HSQ.Skin.Sketches and not HSQ.Skin:Sketches()) then
       if sketchName:find("\\", 1, true) then path = sketchName
       else path = HSQ.Skin and HSQ.Skin:SketchPath(sketchName) end
+    end
+    -- (no words means the list is full: no painting over its rows)
+    if hall() then
+      local says = self.hasHint or (type(text) == "string" and text ~= "")
+      path = says and hall():EmptyArt(sketchName, text, self:GetWidth(), self:GetHeight()) or nil
     end
     self.hasSketch = path ~= nil
     if path then self.sketch:SetTexture(path) end

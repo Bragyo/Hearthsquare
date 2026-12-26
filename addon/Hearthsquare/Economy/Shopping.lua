@@ -13,7 +13,8 @@
 --     the yes buys exactly what the question showed, or nothing.
 --   * At the auction house it only searches: the game's own search for one
 --     line, or every open line at once through Auctionator when that addon is
---     installed. It never bids and never buys there. Auctionator is reached
+--     installed. It never bids and never buys there; what the player buys counts
+--     at once, as on its way by mail. Auctionator is reached
 --     only through the public door it offers other addons (Auctionator.API.v1);
 --     its files are never read.
 --   * A list goes to a guildmate only when the player sends it (message "SH",
@@ -39,6 +40,8 @@ Shopping.visit = 0           -- counts the openings of a vendor window
 Shopping.OFFER_EVERY = 60    -- a guildmate may send me one list in this many seconds
 Shopping.QUIET_AFTER_NO = 600 -- after "No" that guildmate's lists are dropped for this long
 Shopping.ANSWER_WINDOW = 600 -- how long an answer to a list I sent is listened for
+Shopping.MAIL_SETTLE = 70 * 60 -- a purchase is surely in the mailbox after this long (seconds)
+Shopping.MAIL_KEEP = 31 * 86400 -- the game's mail is gone after this long, so the note about it goes too
 Shopping.CALLER = "Hearthsquare" -- the name Hearthsquare gives when it asks Auctionator
 
 HSQ.Settings:Define({
@@ -186,6 +189,118 @@ end
 Shopping.Carried = carried
 
 ---------------------------------------------------------------------------
+-- What I bought at the auction house and have not taken from the mail yet
+-- (the user, 2026-12-26: a purchase counts the moment it is made).
+--   store().mail[itemId] = { n = how many, t = when the last one was bought }
+-- The game says so itself: the purchase it was asked for (item and amount),
+-- and an event when it went through. The chat line names no amount, so it is
+-- not read. Whoever starts the purchase, the game's window or another addon,
+-- goes through the same two game functions; they are only watched here.
+---------------------------------------------------------------------------
+local ordered          -- the goods purchase waiting for the game's answer: { id, n }
+local wanted = {}      -- auctions I put money on: [auctionID] = { id, n }
+local mailOpen         -- at the mailbox: what I carried of each noted item, by item
+
+local function mailNotes()
+  local s = store()
+  if type(s.mail) ~= "table" then s.mail = {} end
+  return s.mail
+end
+
+-- How many of an item wait in the mail, as far as I know.
+local function inMail(id)
+  local notes = store().mail
+  local e = type(notes) == "table" and notes[id]
+  if type(e) ~= "table" or not whole(e.n, 1, 1e9) then return 0 end
+  if type(e.t) ~= "number" or Util.Now() - e.t > Shopping.MAIL_KEEP then
+    notes[id] = nil
+    return 0
+  end
+  return e.n
+end
+Shopping.InMail = inMail
+
+local function setMail(id, n, at)
+  local notes = mailNotes()
+  if n <= 0 then notes[id] = nil else notes[id] = { n = n, t = at } end
+end
+
+-- A purchase went through.
+local function boughtByMail(p)
+  if not (p and whole(p.id, 1, 9999999) and whole(p.n, 1, 1e6)) then return end
+  setMail(p.id, inMail(p.id) + p.n, Util.Now())
+  changed()
+end
+
+local function carriedInAll(id)
+  local bags, bank = carried(id)
+  return bags + bank
+end
+
+-- At the mailbox: what came into my bags came out of the mail.
+local function mailTaken()
+  if not mailOpen then return end
+  for id in pairs(mailNotes()) do
+    local waiting, now = inMail(id), carriedInAll(id)
+    local before = mailOpen[id] or now
+    mailOpen[id] = now
+    if waiting > 0 and now > before then setMail(id, waiting - (now - before), mailNotes()[id].t) end
+  end
+end
+
+-- What the open mailbox holds: { [itemId] = count }, or nil when it does not show every mail.
+local function inbox()
+  local shown, total = call(_G.GetInboxNumItems)
+  shown, total = num(shown), num(total)
+  if not (shown and total) or shown < total or type(_G.GetInboxItem) ~= "function" then return nil end
+  local out = {}
+  for i = 1, shown do
+    for k = 1, tonumber(_G.ATTACHMENTS_MAX_RECEIVE) or 16 do
+      local ok, _, id, _, count = pcall(_G.GetInboxItem, i, k)
+      id, count = num(id), num(count)
+      if not ok then return nil end
+      if id then out[id] = (out[id] or 0) + (count or 1) end
+    end
+  end
+  return out
+end
+
+-- A note that is old enough to have arrived is held against the mailbox: what
+-- is not there was taken while Hearthsquare was off, and must not count for ever.
+local function mailSettled()
+  if not mailOpen then return end
+  local held
+  for id, e in pairs(mailNotes()) do
+    local waiting = inMail(id)
+    if waiting > 0 and Util.Now() - e.t > Shopping.MAIL_SETTLE then
+      held = held or inbox()
+      if not held then return end
+      if (held[id] or 0) < waiting then setMail(id, held[id] or 0, e.t) end
+    end
+  end
+end
+
+local function watchPurchases()
+  local hook, C = _G.hooksecurefunc, _G.C_AuctionHouse
+  if type(hook) ~= "function" or type(C) ~= "table" then return end
+  if type(C.ConfirmCommoditiesPurchase) == "function" then
+    pcall(hook, C, "ConfirmCommoditiesPurchase", function(id, n)
+      id, n = num(id), num(n)
+      ordered = id and n and { id = id, n = n } or nil
+    end)
+  end
+  if type(C.PlaceBid) == "function" then
+    pcall(hook, C, "PlaceBid", function(auction)
+      auction = num(auction)
+      local info = auction and call(C.GetAuctionInfoByID, auction)
+      local key = type(info) == "table" and info.itemKey
+      local id = type(key) == "table" and num(key.itemID)
+      if id then wanted[auction] = { id = id, n = num(info.quantity) or 1 } end
+    end)
+  end
+end
+
+---------------------------------------------------------------------------
 -- The raid list (Be Prepared)
 ---------------------------------------------------------------------------
 -- Is there a raid list at all? Not with Be Prepared switched off.
@@ -312,7 +427,8 @@ local function describe(row)
   end
   row.icon = (S and S.ItemIcon and S.ItemIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark"
   row.have, row.bank = carried(id)
-  row.missing = math.max(0, row.need - row.have - row.bank)
+  row.mail = inMail(id)
+  row.missing = math.max(0, row.need - row.have - row.bank - row.mail)
   row.done = row.missing == 0
   return row
 end
@@ -320,7 +436,7 @@ end
 -- One list as the window wants it:
 --   { key, title, raid, rows, open = lines still to get, done = finished lines, total }
 -- Each row: { id, name, quality, icon, need (how many I want), have (bags), bank,
---   missing, done, vendor (vendors sell it), crafters, online (guild crafters),
+--   mail (bought at the auction house, still in the mail), missing, done, vendor (vendors sell it), crafters, online (guild crafters),
 --   level (raid list: required, recommended, optional), craftable,
 --   offer (at a vendor who sells it, see Shopping:Offer) }.
 -- Open lines first, the ones this vendor sells on top; done lines at the bottom.
@@ -676,7 +792,10 @@ function Shopping.FindItem(text)
   local exact, partial = {}, {}
   local D = HSQ.SupplyData
   if D then
-    for itemId, d in pairs(D.ITEMS or {}) do matchIn(want, exact, partial, itemId, d.en) end
+    for itemId, d in pairs(D.ITEMS or {}) do
+      -- (what is not in the game yet is found by its whole name only)
+      matchIn(want, exact, D.Live(itemId) and partial or {}, itemId, d.en)
+    end
     for itemId, en in pairs(D.MATERIALS or {}) do matchIn(want, exact, partial, itemId, en) end
   end
   local book = Items and Items.Cache and Items.Cache()
@@ -1292,6 +1411,26 @@ function Shopping:OnEnable()
   HSQ:OnWoW("MERCHANT_CLOSED", function() if Shopping.place == "vendor" then setPlace(nil) end end)
   HSQ:OnWoW("AUCTION_HOUSE_SHOW", function() setPlace("auction") end)
   HSQ:OnWoW("AUCTION_HOUSE_CLOSED", function() if Shopping.place == "auction" then setPlace(nil) end end)
+  -- a purchase at the auction house, and the mail it comes in
+  watchPurchases()
+  HSQ:OnWoW("COMMODITY_PURCHASE_SUCCEEDED", function()
+    local p = ordered
+    ordered = nil
+    boughtByMail(p)
+  end)
+  HSQ:OnWoW("COMMODITY_PURCHASE_FAILED", function() ordered = nil end)
+  HSQ:OnWoW("AUCTION_HOUSE_PURCHASE_COMPLETED", function(auction)
+    auction = num(auction)
+    local p = auction and wanted[auction]
+    if p then wanted[auction] = nil; boughtByMail(p) end
+  end)
+  HSQ:OnWoW("MAIL_SHOW", function()
+    mailOpen = {}
+    for id in pairs(mailNotes()) do mailOpen[id] = carriedInAll(id) end
+  end)
+  HSQ:OnWoW("MAIL_INBOX_UPDATE", function() mailTaken(); mailSettled() end)
+  HSQ:OnWoW("MAIL_CLOSED", function() mailTaken(); mailOpen = nil end)
+  HSQ:OnWoW("BAG_UPDATE_DELAYED", mailTaken)
   -- my bags or my bank changed: the counts on the lines follow
   local bags = Util.Throttle(function() HSQ:Fire("SHOPPING_CHANGED") end, 0.3)
   for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "PLAYERBANKSLOTS_CHANGED", "BANKFRAME_OPENED", "PLAYER_MONEY" }) do

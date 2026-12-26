@@ -27,6 +27,7 @@ Notify.MAX_HELD = 8        -- notices kept through one fight (the oldest goes fi
 Notify.AFTER_FIGHT = 1.5   -- seconds after a fight before the first held notice shows
 Notify.STEP = 1.2          -- seconds between two held notices
 Notify.READ_TIME = 3       -- a notice on screen this long when a fight starts counts as read
+Notify.WINDOW_WAIT = 60    -- seconds a notice waits behind an open pop-up window (the new look)
 Notify.SOFT = 18019        -- the game's soft toast sound (SOUNDKIT.UI_BNET_TOAST)
 Notify.SOUND_GAP = 4       -- seconds in which only one notice sound plays
 local held = {}            -- what waits for the end of the fight, oldest first
@@ -76,6 +77,9 @@ end
 -- How far down from the top of the screen the notices reach right now (0: none
 -- is up). For what else stands there; NOTIFY_LAYOUT tells when it changes.
 function Notify:Below() return self.below or 0 end
+
+-- The new look shows one notice at a time (UI/Notice.lua); the others wait here.
+local function hall() local N = HSQ.Notice; return N ~= nil and N:On() and N or nil end
 
 local function release(f)
   for i, x in ipairs(shown) do if x == f then table.remove(shown, i) break end end
@@ -151,6 +155,16 @@ local function hold(opts, first)
 end
 
 local function present(opts)
+  local N = hall()
+  if N then
+    local button = type(opts.button) == "table" and type(opts.button.onClick) == "function" and opts.button or nil
+    return N:Show({ title = opts.title or "Hearthsquare", line = opts.text, icon = opts.icon, onClick = opts.onClick,
+      long = (opts.long or button) and true or false,
+      buttons = button and { { text = button.text or "", onClick = button.onClick } } or nil,
+      onGone = function() Notify:Next() end,
+      -- sent away by a fight or a window: it comes back when nobody had the time to read it
+      aside = function(age) if age < Notify.READ_TIME or button then hold(opts, true); Notify:Next() end end })
+  end
   if #shown >= MAX_SHOWN then release(shown[1]) end
   local f = table.remove(pool) or make()
   f.opts = opts
@@ -190,6 +204,13 @@ end
 function Notify:Show(opts)
   if not Settings:Get("toasts") or type(opts) ~= "table" then return end
   if Notify.InCombat() then hold(opts); return "held" end
+  local N = hall()
+  if N and (#held > 0 or not N:Free()) then
+    opts.since = GetTime()
+    hold(opts)
+    self:Next()
+    return "held"
+  end
   present(opts)
   return true
 end
@@ -202,11 +223,26 @@ local function pump()
   pumping = false
   if #held == 0 or Notify.InCombat() then return end -- (a new fight: its end starts this again)
   if not Settings:Get("toasts") then held = {}; return end
+  -- one at a time: it waits for the notice that is up, and for an open pop-up window at
+  -- most WINDOW_WAIT seconds (a window can stay open while the player is away)
+  local N = hall()
+  if N and (N:Busy() or (N:WindowOpen() and GetTime() - (held[1].since or 0) < Notify.WINDOW_WAIT)) then
+    pumping = true
+    C_Timer.After(1, pump)
+    return
+  end
   HSQ.SafeCall(present, table.remove(held, 1))
   if #held > 0 then
     pumping = true
     C_Timer.After(Notify.STEP, pump)
   end
+end
+
+-- Look soon whether the next one can come (the new look).
+function Notify:Next()
+  if pumping or #held == 0 or Notify.InCombat() then return end
+  pumping = true
+  C_Timer.After(0.6, pump)
 end
 
 -- A fight starts: what is on screen goes away. A notice nobody had the time to
@@ -215,6 +251,8 @@ function Notify:OnFight()
   fighting, locked = true, false
   -- a moment later the game's lock is on: remember that it was seen
   C_Timer.After(0, function() Notify.InCombat() end)
+  local N = hall()
+  if N then N:StepAside() end
   local now = GetTime()
   for i = #shown, 1, -1 do
     local f = shown[i]

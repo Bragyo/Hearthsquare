@@ -1084,7 +1084,18 @@ local function think(S)
   return encode(S.best)
 end
 
-local function newSearch(state, random, paced)
+-- How far the computer looks ahead at each level (none given: hard). On easy every third
+-- move is any move at all, as a beginner plays.
+Chess.levels = true
+local LOOK = { easy = 1, normal = 2 }
+local function slip(state, random, level)
+  if level ~= "easy" or random(3) ~= 1 then return nil end
+  local list = Chess.Moves(state)
+  local m = list[math.max(1, math.min(#list, floor(tonumber(random(#list)) or 1)))]
+  return m and m.text
+end
+
+local function newSearch(state, random, paced, level)
   local pos = toPos(state)
   -- little left on the board: the kings come out
   local heavy = 0
@@ -1097,20 +1108,20 @@ local function newSearch(state, random, paced)
   local clock = _G.debugprofilestop
   if type(clock) ~= "function" then clock = nil end
   return { pos = pos, state = state, random = random, paced = paced, late = late,
-    kingAt = late and KING_AT.late or KING_AT.early, depth = Chess.DEPTH, cap = Chess.NODES,
-    deepest = Chess.DEPTH + 12, nodes = 0, killer1 = {}, killer2 = {},
+    kingAt = late and KING_AT.late or KING_AT.early, depth = LOOK[level] or Chess.DEPTH, cap = Chess.NODES,
+    deepest = (LOOK[level] or Chess.DEPTH) + 12, nodes = 0, killer1 = {}, killer2 = {},
     clock = clock, spent = 0, sliceAt = 0, sliceNodes = 0 }
 end
 
 -- The move the computer plays for `seat` (or nil when it has none), in the
 -- text form Step takes, worked out in one go. `random(n)` gives a whole number
 -- from 1 to n (math.random by default).
-function Chess.Choose(state, seat, random)
+function Chess.Choose(state, seat, random, level)
   if type(state) ~= "table" or seat ~= state.turn or state.done then return nil end
   random = random or math.random
-  local book = fromBook(state, random)
+  local book = fromBook(state, random) or slip(state, random, level)
   if book then return book end
-  local S = newSearch(state, random, false)
+  local S = newSearch(state, random, false, level)
   if not S.pos.k[1] or not S.pos.k[2] then return nil end
   return think(S)
 end
@@ -1119,17 +1130,17 @@ end
 --   job:Work(hurry) -> the move as text once it is found, nil while it is
 --   still thinking. With `hurry` it answers at once with the best move so far.
 --   job.nodes: positions looked at; job.calls: how often Work ran.
-function Chess.Think(state, seat, random)
+function Chess.Think(state, seat, random, level)
   if type(state) ~= "table" or seat ~= state.turn or state.done then return nil end
   random = random or math.random
   local job = { calls = 0, nodes = 0 }
-  local book = fromBook(state, random)
+  local book = fromBook(state, random) or slip(state, random, level)
   if book then
     job.move = book
     function job:Work() self.calls = self.calls + 1; return self.move end
     return job
   end
-  local S = newSearch(state, random, true)
+  local S = newSearch(state, random, true, level)
   if not S.pos.k[1] or not S.pos.k[2] then return nil end
   local co = coroutine.create(think)
   function job:Work(hurry)

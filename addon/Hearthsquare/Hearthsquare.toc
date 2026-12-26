@@ -2,7 +2,7 @@
 ## Title: Hearthsquare
 ## Notes: Your guild's home: roster, chat, raids, loot, points, events and more, for any guild.
 ## Author: Hearthsquare
-## Version: 1.1.2
+## Version: 2.0.0
 ## X-License: GPL-3.0
 ## SavedVariables: HSQ_DB
 ## OptionalDeps: Hearthsquare_LootData
@@ -58,12 +58,17 @@ Loot/Charter.lua
 Loot/Decide.lua
 Loot/Reserves.lua
 Loot/Session.lua
+Loot/RaidLoot.lua
+Loot/RaidReserves.lua
+Loot/RaidLootHands.lua
+Loot/RaidLootPractice.lua
 Loot/Tooltip.lua
 Data/LootAtlas.lua
 Data/ItemCatalog.lua
 Loot/Atlas.lua
 Loot/QuestBook.lua
 Loot/Rolls.lua
+Loot/LootLog.lua
 
 Guild/Alts.lua
 Guild/History.lua
@@ -78,6 +83,7 @@ Guild/Bounty.lua
 Guild/Census.lua
 Guild/Professions.lua
 Guild/RecipeScrolls.lua
+Guild/RecipeSources.lua
 Guild/Export.lua
 Guild/WeekReview.lua
 Guild/Milestones.lua
@@ -116,21 +122,30 @@ Games/Deathroll.lua
 Games/Checkers.lua
 Games/Chess.lua
 Games/PartyRoll.lua
+Games/BannersData.lua
+Games/BannersRules.lua
+Games/BannersFair.lua
+Games/BannersTable.lua
+Games/Banners.lua
 
 Theme/Palette.lua
 Theme/Theme.lua
 Theme/Themes.lua
 Theme/ThemeList.lua
 Theme/MediaData.lua
+Theme/HallMedia.lua
+Theme/NewLook.lua
 Theme/Skin.lua
 
 UI/Widgets.lua
+UI/HallKit.lua
 UI/ChatView.lua
 UI/Glossary.lua
 Help/HelpData.lua
 UI/HelpPanel.lua
 UI/HelpTour.lua
 UI/MainWindow.lua
+UI/HallFrame.lua
 UI/Sections.lua
 UI/MemberCard.lua
 UI/HoverCard.lua
@@ -140,6 +155,12 @@ UI/RollFx.lua
 UI/GameHall.lua
 UI/ChessScreen.lua
 UI/PartyRoll.lua
+UI/WarKit.lua
+UI/BannersStage.lua
+UI/BannersBoard.lua
+UI/BannersWar.lua
+UI/BannersSetup.lua
+UI/GameHallPlay.lua
 UI/WeekReviewTab.lua
 UI/TownHall.lua
 UI/Officers.lua
@@ -155,6 +176,7 @@ UI/SocialPage.lua
 UI/FriendsCamp.lua
 UI/TownView.lua
 UI/HubView.lua
+UI/HubWall.lua
 UI/Intro.lua
 UI/Wizard.lua
 UI/World.lua
@@ -168,6 +190,12 @@ UI/BePreparedKeep.lua
 UI/BePreparedPicker.lua
 UI/LootOffice.lua
 UI/LootFrames.lua
+UI/BlackKit.lua
+UI/BlackLoot.lua
+UI/ScreenshotText.lua
+UI/RaidLootSetup.lua
+UI/RaidLootWindows.lua
+UI/RaidLootRaider.lua
 UI/RollFrames.lua
 #@dev@
 UI/RollLine.lua
@@ -181,8 +209,10 @@ UI/FeaturesPage.lua
 UI/SearchBox.lua
 UI/Minimap.lua
 UI/Notify.lua
+UI/Notice.lua
 UI/MilestoneToast.lua
 UI/MilestoneBox.lua
+UI/MissedList.lua
 UI/JourneyWindow.lua
 UI/ShoppingWindow.lua
 Help/WhatsNewData.lua

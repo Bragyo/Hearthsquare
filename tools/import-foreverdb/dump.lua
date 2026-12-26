@@ -124,6 +124,11 @@ for _, inst in ipairs(db.inst) do
     if not min then min = tostring(inst.lv or ""):match("^(%d+)$"); max = min end
     local d, r = dungeons[inst.id], raidFacts[inst.id]
     local raid = (type(d) == "table" and d.kind == "raid") or r ~= nil
+    -- a dungeon whose level Loot.lua leaves out has it in Dungeons.lua ("35:40:0")
+    if (tonumber(min) or 0) == 0 and type(d) == "table" then
+      local lo, hi = tostring(d.lv or ""):match("^(%d+):(%d+)")
+      if (tonumber(lo) or 0) > 0 and (tonumber(hi) or 0) >= tonumber(lo) then min, max = lo, hi end
+    end
     -- a raid nobody has looted yet has no level in Loot.lua or Dungeons.lua: Raids.lua has it
     if (tonumber(min) or 0) == 0 and r and r.lv > 0 then min, max = tostring(r.lv), tostring(r.lv) end
     local size = (r and r.size > 0 and r.size) or (type(d) == "table" and tonumber(d.size)) or 0

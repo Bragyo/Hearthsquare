@@ -2,6 +2,17 @@
 
 The data add-on carries the same version number as Hearthsquare. A version that is not listed here changed nothing in the data: its store text then says so by itself (`tools/publish.config.json`, "noChange").
 
+## 2.0.0 (2026-12-26)
+
+### New
+- **Five more dungeons with real drops:** The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold and Shaper's Terrace show what players saw drop there, with the first drop chances. Until now they showed only what the game lists. Blackmaw Hold was looted once and Shaper's Terrace two or three times, so their chances mean little yet.
+- **Dungeon quests:** 62 more, now 529 quests in all 28 dungeons. The Drowned City, Krol'dok Stronghold, Alcaz Prison, Blackmaw Hold and Shaper's Terrace have theirs for the first time.
+- **Where recipes come from:** a new file for 2,273 recipes of every profession: trainers with the skill they ask for, vendors with their place, quests, and the creatures that drop a recipe with level, zone and chance. For 1,225 of the 1,808 recipe scrolls players saw a vendor or a drop in Forever; what only the Classic data says is marked. About 210 scrolls have no known source.
+
+### Changed
+- **Quest rewards:** corrected on a dozen dungeon quests, as the game gives them now (Deviate Hides, Serpentbloom, The Crone of the Kraul and others). Three quests that no longer belong to Scholomance are gone from its list.
+- **Fresh data, 26 December:** rebuilt from the ForeverDB.net Companion 0.92.7 (data of 24 December) and from EverlookDB as read on 26 December: 796 more dungeon and raid drops players saw (66 of them in Scholomance, 53 in Blackrock Spire, 47 in Blackrock Depths) and 2,130 drop chances measured over more kills. Hyjal Summit has 17 drops now and The Barrow Deeps 16. Also 216 more items with the open-world creature that drops them, 18 more vendors, 61 more lines of what vendors sell and 4 more rare spawns.
+
 ## 1.1.2 (2026-12-23)
 
 ### Changed

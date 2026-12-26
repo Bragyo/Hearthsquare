@@ -86,7 +86,7 @@ function News:Timeline()
   local Milestones = HSQ.Milestones
   if Milestones and Milestones.Feed then
     for _, m in ipairs(Milestones:Feed()) do
-      if m.kind ~= "level" and m.kind ~= "kill" then out[#out + 1] = { t = m.t, text = m.text, kind = "milestone", name = m.name } end
+      if m.kind ~= "level" and m.kind ~= "kill" then out[#out + 1] = { t = m.t, text = m.text, kind = "milestone", what = m.kind, name = m.name } end
     end
   end
   table.sort(out, function(a, b) return (a.t or 0) > (b.t or 0) end)

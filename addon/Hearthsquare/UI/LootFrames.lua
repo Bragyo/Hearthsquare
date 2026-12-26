@@ -244,11 +244,7 @@ local function answerTable(parent)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(HSQ.Skin:Role("highlight"))
-    if skinned and i % 2 == 0 then
-      local zebra = r:CreateTexture(nil, "BACKGROUND")
-      zebra:SetAllPoints()
-      zebra:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     -- the suggested winner (or the tied players) in soft gold, the picked player marked stronger
     r.lead = r:CreateTexture(nil, "BORDER", nil, 0)
     r.lead:SetAllPoints()
@@ -293,7 +289,8 @@ local function answerTable(parent)
         r.name:ClearAllPoints()
         r.name:SetPoint("LEFT", r, "LEFT", NAME_X, 0)
         r.name:SetPoint("RIGHT", r, "RIGHT", -(taken + 2), 0)
-        if MC and MC.ClassIcon then MC.ClassIcon(r.icon, d.class) end
+        if MC and MC.ClassIcon then MC.ClassIcon(r.icon, d.class); W.RingIcon(r.icon) end
+        W.Person(r, d.class, { name = r.name, icon = r.icon, words = r.cells, selected = d.winner or d.won or d.tied or d.picked })
         r.name:SetText(d.title or d.name or "")
         for ci, c in ipairs(ANSWER_COLS) do r.cells[ci]:SetText(d[c.key] ~= nil and tostring(d[c.key]) or "") end
         r.mark:SetShown((d.winner or d.won) and true or false)
@@ -335,8 +332,7 @@ function LootFrames:BuildSession()
   f:SetPoint("CENTER", 0, 60)
   -- on the main window's layer: a click brings either one forward (without
   -- this the window opened behind the main window and stayed there)
-  f:SetFrameStrata("HIGH")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)
@@ -354,7 +350,7 @@ function LootFrames:BuildSession()
     content = parts.content
   else
     W.DialogBackdrop(f)
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    local close = HSQ.Skin:CloseButton(f)
     close:SetPoint("TOPRIGHT", -4, -4)
     plainTitle = W.Header(f, L["Loot session"])
     plainTitle:SetPoint("TOPLEFT", 20, -18)
@@ -887,6 +883,8 @@ function LootFrames:BuildSession()
 end
 
 function LootFrames:ShowSession()
+  -- the raid's loot runs in the black windows
+  if HSQ.RaidLoot:Active() then HSQ.RaidLootWindows:ShowList(); return end
   if not self.session then self:BuildSession() end
   self.session:Show()
   self.session:Raise() -- in front of the main window it was opened from
@@ -1007,16 +1005,15 @@ function LootFrames:BuildPopup()
   local x = 160
   if isNum(sw) and sw > 0 then x = math.max(x, sw / 2 - POP_W - 110) end
   f:SetPoint("TOPLEFT", UIParent, "CENTER", x, 230)
-  -- a layer above the main window: an item with a clock running must never
+  -- always over the main window: an item with a clock running must never
   -- sit behind it (it opened behind the Loot Office and could not be clicked forward)
-  f:SetFrameStrata("DIALOG")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f, "card")
   f:SetClampedToScreen(true)
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)
   f:SetScript("OnDragStop", f.StopMovingOrSizing)
   W.DialogBackdrop(f)
-  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  local close = HSQ.Skin:CloseButton(f)
   close:SetPoint("TOPRIGHT", -4, -4)
   table.insert(UISpecialFrames, "HearthsquareLootPopup")
   f:Hide()
@@ -1231,6 +1228,8 @@ end
 -- An item went up. Never a window in a fight (the user, 2026-12-11): a chat
 -- line says so once, and the pop-up opens when the fight ends.
 function LootFrames:OnItemUp()
+  -- raid loot has its own small card (UI/RaidLootRaider.lua)
+  if HSQ.RaidLootRaider:OnItemUp() then return "card" end
   if not Settings:Get("lootPopup") then return false end
   if _G.InCombatLockdown ~= nil and _G.InCombatLockdown() then
     if not self.waiting then

@@ -581,6 +581,8 @@ end
 -- records. Both secrets are made here; the computer's rolls come from them
 -- the same way a real opponent's would. Returns true, or false and why not:
 -- "game", "busy", "waiting".
+-- opts.level: "easy", "normal" or "hard" for the games whose computer thinks (game.levels).
+Games.LEVELS = { easy = true, normal = true, hard = true }
 function Games:PlayComputer(gameId, opts)
   local game = self.GAMES[gameId]
   if not game then return false, "game" end
@@ -589,6 +591,7 @@ function Games:PlayComputer(gameId, opts)
   local id, mine, theirs = newId(), newSecret(), newSecret()
   local now = Util.Now()
   local t = { id = id, game = game.id, host = self.me, guest = Games.CPU, cpu = true, opt = game.Options(opts),
+    level = Games.LEVELS[type(opts) == "table" and opts.level] and opts.level or nil,
     status = "sealing", seal = { host = mine, guest = theirs, hh = promise(id, "h", mine), gh = promise(id, "g", theirs) },
     moves = {}, started = now, last = now }
   store().live = t
@@ -611,7 +614,7 @@ end
 local pendingCpu = {}
 local function thinkTurn(t, game)
   local seat, n = Games:Seat(t, Games.CPU), #t.moves
-  local made, job = pcall(game.Think, t.state, seat, function(k) return Games.random(k) end)
+  local made, job = pcall(game.Think, t.state, seat, function(k) return Games.random(k) end, t.level)
   if not made or type(job) ~= "table" or type(job.Work) ~= "function" then
     pendingCpu[t] = nil
     return Games:CpuPlay()
@@ -665,7 +668,7 @@ function Games:CpuPlay()
   local game = self.GAMES[t.game]
   local m
   if game.Choose then
-    m = game.Choose(t.state, self:Seat(t, Games.CPU), function(n) return self.random(n) end)
+    m = game.Choose(t.state, self:Seat(t, Games.CPU), function(n) return self.random(n) end, t.level)
     if m == nil then return false, "none" end
   end
   return advance(t, Games.CPU, m)

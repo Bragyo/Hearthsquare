@@ -23,6 +23,13 @@ local function cache()
   return g.gear
 end
 
+-- A game function's answer, or nothing when it fails or the game hides it.
+local function safe(fn, ...)
+  if type(fn) ~= "function" then return nil end
+  local ok, a, b, c, d, e, f = pcall(fn, ...)
+  if ok and not Util.IsSecret(a) then return a, b, c, d, e, f end
+end
+
 local function snapshot(unit)
   local out = { slots = {}, t = Util.Now() }
   local total, count = 0, 0
@@ -36,23 +43,18 @@ local function snapshot(unit)
   end
   out.ilvl = count > 0 and math.floor(total / count + 0.5) or nil
   -- who's wearing it: race and body type (for the portrait), class and level
-  local function safe(fn, ...)
-    if type(fn) ~= "function" then return nil end
-    local ok, a, b, c, d, e, f = pcall(fn, ...)
-    if ok and not Util.IsSecret(a) then return a, b, c, d, e, f end
-  end
   local _, raceFile, raceId = safe(UnitRace, unit)
   out.race, out.raceId = raceFile, raceId
   out.sex = safe(UnitSex, unit)
   local _, classFile = safe(UnitClass, unit)
   out.class = classFile
   out.level = safe(UnitLevel, unit)
-  if unit == "player" then Gear.AddPlayerInfo(out, safe) end
+  if unit == "player" then Gear.AddPlayerInfo(out) end
   return out
 end
 
 -- Things only your own client knows: spec, professions, achievement points.
-function Gear.AddPlayerInfo(out, safe)
+function Gear.AddPlayerInfo(out)
   local SI = _G.C_SpecializationInfo
   local idx = safe(SI and SI.GetSpecialization) or safe(_G.GetSpecialization)
   if idx then
@@ -142,6 +144,13 @@ function Gear.EnchantSummary(gear)
     end
   end
   return out
+end
+
+-- My professions with the skill of this very moment: { { n = name, r = skill, m = highest } }
+function Gear:MyProfessions()
+  local out = {}
+  Gear.AddPlayerInfo(out)
+  return out.profs or self:Mine().profs or {}
 end
 
 function Gear:Mine()

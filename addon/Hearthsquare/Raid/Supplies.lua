@@ -238,15 +238,35 @@ end
 -- What the addon knows about an item
 ---------------------------------------------------------------------------
 local itemCache = {}
+-- The kinds whose own spell is the buff it gives. (Food's is the eating.)
+local OWN_SPELL = { flask = true, elixir = true, protection = true }
+local ASK_AGAIN = 5 -- seconds: the game may not have loaded the item yet
+-- The buff of an item whose data names none, from the game.
+local function askBuff(id, hit)
+  local now = GetTime()
+  if hit.asked and now - hit.asked < ASK_AGAIN then return end
+  hit.asked = now
+  local C = _G.C_Item
+  if not (C and C.GetItemSpell) then return end
+  local ok, _, spell = pcall(C.GetItemSpell, id)
+  if ok and not Util.IsSecret(spell) and type(spell) == "number" and spell > 0 then
+    hit.buff = spell
+  elseif C.RequestLoadItemDataByID then
+    pcall(C.RequestLoadItemDataByID, id)
+  end
+end
+
 -- { kind, buff, name, slot } from the data, or nil for an item the addon does not know.
 function Supplies.Item(id)
   local hit = itemCache[id]
+  if hit and not hit.buff and OWN_SPELL[hit.kind] then askBuff(id, hit) end
   if hit ~= nil then return hit or nil end
   local d = D.ITEMS[id]
   if not d then itemCache[id] = false; return nil end
   local english = d.en
   hit = { kind = d.kind, buff = d.buff, slot = d.slot or d.kind, name = english }
   itemCache[id] = hit
+  if not hit.buff and OWN_SPELL[hit.kind] then askBuff(id, hit) end
   return hit
 end
 

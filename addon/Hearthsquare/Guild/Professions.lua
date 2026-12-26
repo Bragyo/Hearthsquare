@@ -668,7 +668,9 @@ end
 -- for it. Built when first asked for and kept until professions change.
 --   key[name]     the profession a list with this name belongs to. Two names for one
 --                 profession (clients of two languages) are one: their lists share
---                 recipes. My own windows come first, so the name is in my language.
+--                 at least half their recipes. A recipe or two in common is not enough:
+--                 tailors and leatherworkers both make the Synthetic Gordok Ogre Suit.
+--                 My own windows come first, so the name is in my language.
 --   all[key]      { [recipe] = true }: the game's full list, learned by somebody or not
 --   of[recipe]    its profession (key)
 --   sharers[key]  the members whose list for it is here, by name; never a private one,
@@ -714,11 +716,25 @@ local function book(ix)
   if ix.book and ix.book.stamp == stamp then return ix.book end
   local b = { stamp = stamp, key = {}, all = {}, of = {}, sharers = {}, entry = {}, shared = {}, full = {}, standing = {} }
   ix.book = b
+  -- the profession these recipes already stand under by another name, or nil
+  local function sameAs(sets)
+    local seen, size, hits = {}, 0, {}
+    eachId(sets, function(id)
+      if type(id) ~= "number" or seen[id] or not inGameOnce(id) then return end
+      seen[id], size = true, size + 1
+      local under = b.of[id]
+      if under then hits[under] = (hits[under] or 0) + 1 end
+    end)
+    local best, most
+    for key, n in pairs(hits) do
+      if n * 2 >= math.min(size, Util.Count(b.all[key])) and (not most or n > most or n == most and key < best) then best, most = key, n end
+    end
+    return best
+  end
   local function take(prof, sets)
     local key = b.key[prof]
     if not key then
-      eachId(sets, function(id) key = b.of[id]; return key ~= nil end)
-      key = key or prof
+      key = sameAs(sets) or prof
       b.key[prof] = key
     end
     local all = b.all[key]
@@ -968,10 +984,13 @@ function Professions:RecipeOfScroll(itemName, prof)
   local bare = itemName:match("^[^:]+:%s*(.+)$") or itemName
   local hit = b.scroll[plain(bare)]
   if not hit then return nil end
-  if prof and hit.prof ~= prof and hit.more then
-    for _, other in ipairs(hit.more) do
-      if other.prof == prof then return other.id, other.prof end
+  local named = prof and (b.key[prof] or prof)
+  if named and hit.prof ~= named then
+    for _, other in ipairs(hit.more or {}) do
+      if other.prof == named then return other.id, other.prof end
     end
+    -- the scroll names another profession of this book: better nothing than a wrong line
+    if b.key[prof] then return nil end
   end
   return hit.id, hit.prof
 end
@@ -1118,16 +1137,19 @@ end
 -- recipes is nil for a profession whose window hasn't been opened yet.
 function Professions:Mine()
   local me, out, seen = HSQ.Members.me, {}, {}
+  -- the skill of right now, from the character sheet: the saved one is as old as the last
+  -- time the profession's window was open (gathering has hardly any reason to open it)
+  local sheet, now = HSQ.Gear and HSQ.Gear:MyProfessions() or {}, {}
+  for _, p in ipairs(sheet) do if type(p.n) == "string" then now[p.n] = tonumber(p.r) end end
   for name, p in pairs(mine()) do
-    local cds = {}
+    local cds, skill = {}, now[name] or p.skill
     for id, ready in pairs(p.cds or {}) do cds[#cds + 1] = { id = id, name = self:RecipeName(tonumber(id) or id), ready = ready } end
     table.sort(cds, function(a, b) return a.ready < b.ready end)
     seen[name] = true
-    out[#out + 1] = { name = name, skill = p.skill, max = self:MaxSkill(me, name, p.skill), recipes = #(p.recipes or {}), cds = cds, t = p.t }
+    out[#out + 1] = { name = name, skill = skill, max = self:MaxSkill(me, name, skill), recipes = #(p.recipes or {}), cds = cds, t = p.t }
   end
   -- professions the character sheet knows but whose window was never opened
-  local gear = HSQ.Gear and HSQ.Gear:Mine()
-  for _, p in ipairs(type(gear) == "table" and type(gear.profs) == "table" and gear.profs or {}) do
+  for _, p in ipairs(sheet) do
     if type(p.n) == "string" and not seen[p.n] then
       seen[p.n] = true
       out[#out + 1] = { name = p.n, skill = p.r, max = self:MaxSkill(me, p.n, p.r), cds = {} }

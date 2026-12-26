@@ -293,7 +293,25 @@ end
 -- May this player open a loot session or a reserve sheet for my group? The
 -- group's leader or an assistant may. When the game hides who leads (inside
 -- some instances), a guildmate with the right to run loot is taken instead.
+-- The game's master looter by name, or nil (another loot method, nobody, or a
+-- name the game hides). Only the group's leader can make somebody that.
+function Raids.MasterLooter()
+  local P = _G.C_PartyInfo
+  if not (P and P.GetLootMethod) then return nil end
+  local ok, method, inParty, inRaid = pcall(P.GetLootMethod)
+  if not ok or Util.IsSecret(method) or Util.IsSecret(inParty) or Util.IsSecret(inRaid) then return nil end
+  if method ~= 2 then return nil end -- Enum.LootMethod.Masterlooter
+  if IsInRaid() then
+    if type(inRaid) ~= "number" then return nil end
+    local okR, who = pcall(GetRaidRosterInfo, inRaid)
+    return okR and Util.FullName(who) or nil
+  end
+  if inParty == 0 then return HSQ.Members.me end
+  return type(inParty) == "number" and Util.UnitName("party" .. inParty) or nil
+end
+
 function Raids.MayLeadLoot(name)
+  if type(name) == "string" and Raids.MasterLooter() == name then return true end
   local role = Raids.GroupRole(name)
   if role == nil then return HSQ.Permissions:Has(name, "loot.run") end
   return role ~= false and role >= 1

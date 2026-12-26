@@ -51,6 +51,7 @@ Milestones.CHEER_WAIT = 20    -- cheers that arrive within this time are told in
 Milestones.ITEM_TRIES = 4     -- times an item the game has not loaded yet is looked at again
 Milestones.SEND_TRIES = 3     -- times my own moment is tried again when it could not be sent
 Milestones.RECENT_MAX = 10    -- lines in the recent moments box (the oldest go first)
+Milestones.MISSED_MAX = 40    -- the same for the new look's list, which has one line per person
 Milestones.RECENT_DAYS = 3    -- a line older than this leaves the box by itself
 Milestones.SEND_AGAIN = 30    -- seconds between those tries
 
@@ -87,7 +88,7 @@ Settings:Define({
 Settings:Define({
   key = "milestones.amount", category = "notifications", type = "choice", default = "auto",
   label = "Milestones: how many",
-  help = "Automatic: in a guild with more than 50 active members only the big moments pop up (the top level, a guild first kill, a recipe nobody else in the guild knows). The others make no notice and no sound, and wait in the recent moments box. Moments of your friends always pop up.",
+  help = "Automatic: in a guild with more than 50 active members only the big moments pop up (the top level, a guild first kill, a recipe nobody else in the guild knows). The others make no notice and no sound, and wait with the recent moments. Moments of your friends always pop up.",
   choices = {
     { value = "auto", label = "Automatic (by guild size)" },
     { value = "all", label = "Everything" },
@@ -110,8 +111,8 @@ for _, g in ipairs(Milestones.GROUPS) do
 end
 Settings:Define({
   key = "milestones.box", category = "notifications", default = true,
-  label = "Milestones: recent moments box",
-  help = "A small box at the right of the screen. It opens when a milestone notice has gone by itself and keeps those moments until you close it, so nothing is missed while you are away. A notice you click away is not listed.",
+  label = "Milestones: keep recent moments",
+  help = "Keeps the moments whose notice has gone by itself, so nothing is missed while you are away. A number on the minimap button counts them: click it to see them. In the classic look a small box opens at the right of the screen instead. A notice you click away is not kept.",
 })
 -- My own side. These two are plain switches on this computer and not privacy
 -- categories: every published build refuses a privacy record that names a
@@ -467,8 +468,10 @@ function Milestones:Icon(m)
   -- a title that changed hands showed an empty frame)
   if kind == "title" then
     local def = titleDef(m)
-    local own = def and def.skin and HSQ.Skin and HSQ.Skin.IconPath and HSQ.Skin:IconPath(def.skin)
-    if own then return own, true end
+    if def and HSQ.Skin and HSQ.Skin.TitleArt then
+      local own, whole = HSQ.Skin:TitleArt(def)
+      if whole then return own, true end
+    end
     if def and type(def.icon) == "string" then return "Interface\\Icons\\" .. def.icon end
   end
   if (kind == "wish" or kind == "loot") and _G.C_Item and _G.C_Item.GetItemIconByID then
@@ -691,7 +694,8 @@ function Milestones:Remember(m, quiet, pending)
     h = m.how, g = m.friendGuild, c = classOf(m), qt = quiet and true or nil, pn = pending and true or nil })
   liveRecent[key] = m
   awaiting[key] = pending and m or nil
-  for i = #list, self.RECENT_MAX + 1, -1 do
+  local most = HSQ.Widgets and HSQ.Widgets.Hall and HSQ.Widgets.Hall() and self.MISSED_MAX or self.RECENT_MAX
+  for i = #list, most + 1, -1 do
     liveRecent[list[i].key] = nil
     list[i] = nil
   end
@@ -723,7 +727,7 @@ function Milestones:Recent()
     -- (a line whose notice is still to come or on screen is not in the box yet)
     if not (e.pn and awaiting[e.key]) then
       e.pn = nil -- (a mark from an earlier session: that notice never ended there)
-      out[#out + 1] = { key = e.key, at = e.at, moment = liveRecent[e.key] or fromEntry(e), quiet = e.qt == true }
+      out[#out + 1] = { key = e.key, at = e.at, moment = liveRecent[e.key] or fromEntry(e), quiet = e.qt == true, looked = e.lk == true }
     end
   end
   return out
@@ -749,6 +753,14 @@ function Milestones:Settle(m, seen)
   liveRecent[key] = nil
   HSQ:Fire("MILESTONES_RECENT")
   return true
+end
+
+-- The player opened the list: its lines are not new any more (the number on the minimap
+-- button goes quiet).
+function Milestones:LookedAt()
+  for _, e in ipairs(recentList() or {}) do
+    if type(e) == "table" and not (e.pn and awaiting[e.key]) then e.lk = true end
+  end
 end
 
 -- Is this moment's notice still to come or on screen (for tests and the try-out)?
@@ -919,7 +931,7 @@ function Milestones:TellRule()
     return false
   end
   st.ruleTold = true
-  HSQ:Print(string.format(L["Your guild has more than %d active members, so only the big moments pop up now. To change this, use the gear on the recent moments box or Settings, Notifications."], self.BIG_AT))
+  HSQ:Print(string.format(L["Your guild has more than %d active members, so only the big moments pop up now. You can change this under Settings, Notifications."], self.BIG_AT))
   return true
 end
 

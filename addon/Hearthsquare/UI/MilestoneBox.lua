@@ -13,6 +13,8 @@
 -- Each line: the picture, the name in class color, how I know them (the tag),
 -- what happened, how long ago, Whisper, and Cheer while it can still be cheered.
 -- Drag the box to move it; the place is kept per character.
+-- Only Classic has this box: the new look has a number on the minimap button and a
+-- list that opens on a click (UI/MissedList.lua).
 -- A plain table, not a module.
 local _, HSQ = ...
 local Box = HSQ.MilestoneBox or {}
@@ -228,7 +230,7 @@ local function build()
   f.title:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 2, -10)
   f.title:SetTextColor(role("chromeGold"))
   -- the X: small, in the corner, one click
-  f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  f.close = HSQ.Skin:CloseButton(f)
   f.close:SetSize(26, 26)
   f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
   f.close:SetScript("OnClick", function() Box:Close() end)
@@ -286,6 +288,7 @@ end
 -- It stays so through a fight's step-aside; only the X or an empty list ends it.
 -- A list of quiet lines only (a big guild) never brings a closed box up.
 function Box:Refresh()
+  if W.Hall() then return false end -- (the new look has UI/MissedList.lua)
   local M, Settings = HSQ.Milestones, HSQ.Settings
   local on = M and M.Recent and Settings and Settings:Get("milestones") and Settings:Get("milestones.box")
   local list = on and M:Recent() or {}
@@ -337,10 +340,11 @@ end
 -- /hsq moments: open the box by hand with what it holds (quiet lines too).
 -- True when it is on screen (or will be, after a fight).
 function Box:Show()
+  if W.Hall() then return HSQ.MissedList:Open() end
   local M, Settings = HSQ.Milestones, HSQ.Settings
   local on = M and M.Recent and Settings and Settings:Get("milestones") and Settings:Get("milestones.box")
   if not on then
-    HSQ:Print(L["The recent moments box is off. Turn it on under Settings, Notifications."])
+    HSQ:Print(L["Recent moments are off. Turn them on under Settings, Notifications."])
     return false
   end
   if #M:Recent() == 0 then
@@ -481,7 +485,7 @@ function Box:ToggleMenu()
   return true
 end
 
-HSQ:RegisterSlash("moments", function() Box:Show() end, L["open the recent moments box"])
+HSQ:RegisterSlash("moments", function() Box:Show() end, L["see the recent moments"])
 
 -- The lines on screen, for tests and for code that wants to point at them.
 function Box:Rows()

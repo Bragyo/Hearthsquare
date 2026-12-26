@@ -58,6 +58,9 @@ end
 ---------------------------------------------------------------------------
 -- A row of a big card, as the rich list wants it. A guildmate's row gets their
 -- class picture and colour unless the row brings a picture of its own.
+-- (the new look's cards, UI/HubWall.lua, use the same)
+HubView.BuildingName, HubView.HoverMember, HubView.HideHover = buildingName, hoverMember, hideHover
+
 local function richRow(d)
   local row = { title = d.title, line = d.line, right = d.right, icon = d.icon, link = d.link, member = d.member, onClick = d.onClick }
   local m = d.member and HSQ.Members:Get(d.member)
@@ -419,6 +422,7 @@ end
 ---------------------------------------------------------------------------
 function HubView:Build(parent)
   if self.frame then return self.frame end
+  if HSQ.MainWindow.hall and HSQ.HubWall then return HSQ.HubWall:Build(parent) end -- the new look's page
   local f = CreateFrame("Frame", nil, parent)
   f:SetAllPoints()
   self.frame = f
@@ -508,6 +512,12 @@ function HubView:Build(parent)
 
   f:SetScript("OnSizeChanged", function() HubView:Layout() end)
   f:SetScript("OnHide", function() HubView:ClosePicker() end) -- the picker belongs to this page
+  self:Listen(f)
+  return f
+end
+
+-- Keep the page current while it is open: both looks' pages follow the same things.
+function HubView:Listen(f)
   -- the countdown to the raid moves on while the page is open
   local since = 0
   f:SetScript("OnUpdate", function(_, elapsed)
@@ -529,19 +539,19 @@ function HubView:Build(parent)
   end)
   -- First steps follows the introduction (a step ticked, a chapter taken, the card closed)
   HSQ:On("INTRO_CHANGED", function() if f:IsVisible() then HubView:Refresh() end end)
-  return f
 end
 
 -- Put the two buttons at the right of the page title.
 function HubView:Anchor(page)
   local f = self.frame
-  if not f or type(page) ~= "table" then return end
+  if not f or f.wall or type(page) ~= "table" then return end
   f.townBtn:ClearAllPoints()
   f.townBtn:SetPoint("TOPRIGHT", page, "TOPRIGHT", -4, -2)
 end
 
 function HubView:Card(id)
   local f = self.frame
+  if f.wall then return HSQ.HubWall:Card(id) end
   local card = f.cards[id]
   if card then return card end
   local def = Hub.BY_ID[id]
@@ -573,6 +583,7 @@ end
 function HubView:Refresh()
   local f = self.frame
   if not f then return end
+  if f.wall then return HSQ.HubWall:Refresh() end
   self:RefreshData()
   local shown = Hub:Shown()
   self.shown = shown
@@ -587,7 +598,12 @@ function HubView:Refresh()
   end
   for id, card in pairs(f.cards) do if not on[id] then card:Hide() end end
   f.none:SetShown(#shown == 0)
-  -- First steps sits above the cards while there is something left on it
+  self:RefreshFirst(f)
+  self:Layout()
+end
+
+-- First steps sits above the cards while there is something left on it.
+function HubView:RefreshFirst(f)
   local Intro = HSQ.Intro
   local first = Intro and Intro.FirstSteps and Intro:FirstSteps() or nil
   if first then
@@ -598,7 +614,6 @@ function HubView:Refresh()
     f.first:Hide()
   end
   f.firstOn = first ~= nil
-  self:Layout()
 end
 
 -- Two columns: the big cards on the left, the small ones on the right, each in
@@ -606,6 +621,7 @@ end
 function HubView:Layout()
   local f = self.frame
   if not f then return end
+  if f.wall then return HSQ.HubWall:Layout() end
   local w = size(f)
   if not w then return end
   w = math.max(100, w - BAR)
@@ -672,10 +688,21 @@ local ARROW = "Interface\\Buttons\\UI-ScrollBar-Scroll"
 local function arrow(parent, dir, onClick, tip)
   local b = CreateFrame("Button", nil, parent)
   b:SetSize(22, 22)
-  b:SetNormalTexture(ARROW .. dir .. "Button-Up")
-  b:SetPushedTexture(ARROW .. dir .. "Button-Down")
-  b:SetDisabledTexture(ARROW .. dir .. "Button-Disabled")
-  b:SetHighlightTexture(ARROW .. dir .. "Button-Highlight")
+  local art = W.Hall() and HSQ.Skin:Path("drop")
+  b:SetNormalTexture(art or ARROW .. dir .. "Button-Up")
+  b:SetPushedTexture(art or ARROW .. dir .. "Button-Down")
+  b:SetDisabledTexture(art or ARROW .. dir .. "Button-Disabled")
+  b:SetHighlightTexture(art or ARROW .. dir .. "Button-Highlight")
+  if art then
+    for _, get in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture", "GetHighlightTexture" }) do
+      local t = b[get] and b[get](b)
+      if t then
+        if dir == "Up" then t:SetTexCoord(0, 1, 1, 0) end
+        if get == "GetDisabledTexture" then t:SetAlpha(0.35) end
+        if get == "GetHighlightTexture" then t:SetBlendMode("ADD"); t:SetAlpha(0.35) end
+      end
+    end
+  end
   b:SetScript("OnClick", onClick)
   W.AttachHelp(b, tip)
   return b
@@ -686,7 +713,7 @@ local function pickerRow(p, i)
   if r then return r end
   r = CreateFrame("Frame", nil, p)
   r:SetHeight(PICK_ROW)
-  r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+  r.check = W.CheckBox(r)
   r.check:SetSize(24, 24)
   r.check:SetPoint("LEFT", 0, 0)
   r.check:SetHitRectInsets(0, -200, 0, 0)
@@ -709,7 +736,7 @@ function HubView:BuildPicker()
   if self.picker then return self.picker end
   local p = CreateFrame("Frame", "HearthsquareHubPicker", UIParent, "BackdropTemplate")
   self.picker = p
-  p:SetFrameStrata("DIALOG") -- above the Hearthsquare window, below dropdown lists
+  W.Stack(p, "card") -- above the Hearthsquare window, below dropdown lists
   W.Dim(p) -- the window behind it dims while it is open
   p:SetClampedToScreen(true)
   p:SetMovable(true); p:EnableMouse(true); p:RegisterForDrag("LeftButton")
@@ -721,7 +748,9 @@ function HubView:BuildPicker()
 
   p.title = W.Header(p, L["Choose cards"])
   p.title:SetPoint("TOPLEFT", 20, -16)
-  p.hint = W.Text(p, L["Tick the cards you want to see. The arrows move a card up or down on its side of the page."], "GameFontHighlightSmall")
+  local wall = HSQ.MainWindow.hall and true or false -- the new look: one list, for one wall
+  p.hint = W.Text(p, wall and L["Tick the cards you want to see. The arrows move a card forward or back on the wall."]
+    or L["Tick the cards you want to see. The arrows move a card up or down on its side of the page."], "GameFontHighlightSmall")
   p.hint:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -6)
   p.hint:SetWidth(PICK_W - 40)
   p.hint:SetWordWrap(true)
@@ -735,7 +764,7 @@ function HubView:BuildPicker()
   W.Label(p, L["Starting set"], p.set)
   W.AttachHelp(p.set, L["Starting set"], L["Raider, Crafter, Officer or Everything. Until you choose, you get the set that fits your role."])
 
-  p.bigHead = W.Text(p, L["Big cards, on the left"], "GameFontNormal")
+  p.bigHead = W.Text(p, wall and L["Your cards"] or L["Big cards, on the left"], "GameFontNormal")
   p.smallHead = W.Text(p, L["Small cards, on the right"], "GameFontNormal")
 
   p.note = W.Text(p, L["Kept for this character on this computer. Nothing is sent."], "GameFontDisableSmall")
@@ -785,7 +814,7 @@ function HubView:RefreshPicker()
     y = y + 20
     local ids = {}
     for _, id in ipairs(order) do
-      if Hub.BY_ID[id].size == cardSize and Hub:Allowed(id) then ids[#ids + 1] = id end
+      if (cardSize == nil or Hub.BY_ID[id].size == cardSize) and Hub:Allowed(id) then ids[#ids + 1] = id end
     end
     local last = 0
     for i, id in ipairs(ids) do if on[id] then last = i end end
@@ -808,8 +837,13 @@ function HubView:RefreshPicker()
     end
     y = y + 8
   end
-  group(p.bigHead, "big")
-  group(p.smallHead, "small")
+  if HSQ.MainWindow.hall then
+    p.smallHead:Hide()
+    group(p.bigHead, nil)
+  else
+    group(p.bigHead, "big")
+    group(p.smallHead, "small")
+  end
   for i = n + 1, #p.rows do p.rows[i]:Hide() end
   p:SetSize(PICK_W, y + 56)
 end

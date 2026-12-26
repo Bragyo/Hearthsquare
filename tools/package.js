@@ -314,6 +314,8 @@ function buildLootSource() {
   fs.mkdirSync(ever, { recursive: true });
   for (const f of ["import.js", "quests.js"]) fs.copyFileSync(path.join(__dirname, "import-everlook", f), path.join(ever, f));
   fs.copyFileSync(path.join(__dirname, "build-questdata.js"), path.join(src, "build-questdata.js"));
+  // and the one that writes RecipeSources.lua from all three
+  fs.copyFileSync(path.join(__dirname, "build-recipesources.js"), path.join(src, "build-recipesources.js"));
   return stage;
 }
 

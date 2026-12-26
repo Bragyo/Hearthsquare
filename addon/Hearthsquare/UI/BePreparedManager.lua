@@ -505,8 +505,7 @@ local panel
 local function buildPanel()
   local p = CreateFrame("Frame", "HearthsquareSupplyPanel", UIParent, "BackdropTemplate")
   p:SetSize(270, 150)
-  p:SetFrameStrata("HIGH")
-  p:SetToplevel(true) -- a click brings it in front of the main window, which shares its layer
+  HSQ.Widgets.Stack(p) -- a click brings it in front of the main window, which shares its layer
   p:SetClampedToScreen(true)
   p:EnableMouse(true)
   W.DialogBackdrop(p)

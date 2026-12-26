@@ -102,6 +102,7 @@ function MinimapButton:Update(on)
   if on == nil then on = Settings:Get("minimapButton") end
   if on and not self.button then self:Build() end
   if self.button then self.button:SetShown(on) end
+  if HSQ.MissedList then HSQ.MissedList:Badge() end
 end
 
 function MinimapButton:OnEnable()

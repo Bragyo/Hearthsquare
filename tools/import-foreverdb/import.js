@@ -4,7 +4,7 @@
 // the drops players saw there in Forever and the game's own encounter numbers
 // (the loot audit, docs/LOOT-AUDIT.md, found Forever adds new items to most
 // vanilla bosses and numbers its encounters differently).
-//   node tools/import-foreverdb/import.js [version]        (default 0.91.0)
+//   node tools/import-foreverdb/import.js [version]        (default 0.92.7)
 // Input:  tools/data/foreverdb-companion-<version>/companion.zip, the add-on zip
 //         from https://foreverdb.net (downloaded by hand, with the user's yes).
 // Output: addon/Hearthsquare_LootData/ForeverLoot.lua, ForeverDB-NOTICE.txt and ForeverDB-LICENSE.txt
@@ -35,7 +35,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 const root = path.join(__dirname, "..", "..");
-const version = process.argv[2] || "0.91.0";
+const version = process.argv[2] || "0.92.7";
 const SRC = path.join(root, "tools", "data", "foreverdb-companion-" + version);
 const OUT = path.join(root, "addon", "Hearthsquare_LootData");
 const lua = path.join(root, "tools", "bin", "lua51", "lua5.1.exe");
@@ -58,6 +58,10 @@ if (!credit.startsWith("-- Data: ForeverDB.net (https://foreverdb.net)")) {
 }
 
 const dump = execFileSync(lua, [path.join(__dirname, "dump.lua"), lootPath, dungeonPath, raidsPath], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+// Bosses the file names in another language than English (the client of the player
+// who saw them), by encounter number: the English name EverlookDB has for them.
+const ENGLISH = { 3597: ["Schneekralle", "Snowtalon"] };
+const english = (enc, name) => (ENGLISH[enc] && ENGLISH[enc][0] === name) ? ENGLISH[enc][1] : name;
 let built = "";
 const places = [], older = [], warnings = [];
 let place = null, boss = null;
@@ -67,7 +71,7 @@ for (const line of dump.split(/\r?\n/)) {
   else if (p[0] === "I") { place = { map: +p[1], min: +p[2], max: +p[3], name: p[4], raid: p[5] === "raid", size: +p[6] || 0, bosses: [] }; places.push(place); boss = null; }
   else if (p[0] === "W") warnings.push(p[3] + " (" + p[1] + "): Raids.lua has " + p[2] + " loot rows that are not Classic data, Loot.lua none. Nothing taken; see docs/DATA_SOURCES.md.");
   else if (p[0] === "O") { place = { map: +p[1], name: p[2], bosses: [] }; older.push(place); boss = null; }
-  else if (p[0] === "B" && place) { boss = { enc: +p[1], kills: +p[2], name: p[3], items: [] }; place.bosses.push(boss); }
+  else if (p[0] === "B" && place) { boss = { enc: +p[1], kills: +p[2], name: english(+p[1], p[3]), items: [] }; place.bosses.push(boss); }
   else if (p[0] === "T" && place) { boss = { trash: true, name: "Other drops", items: [] }; place.bosses.push(boss); }
   else if (p[0] === "R" && boss) {
     for (const row of p[1].split(" ")) {

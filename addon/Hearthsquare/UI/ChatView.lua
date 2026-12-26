@@ -841,8 +841,7 @@ local function buildWindow(key)
   else
     f:SetPoint("CENTER", 0, 0)
   end
-  f:SetFrameStrata("MEDIUM")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
   f:SetMovable(true)
@@ -861,7 +860,7 @@ local function buildWindow(key)
     Skin:MarkDark(f)
     local title = W.Text(f, L[def.label], "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 18, -14)
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    local close = HSQ.Skin:CloseButton(f)
     close:SetPoint("TOPRIGHT", -4, -4)
     bar = CreateFrame("Frame", nil, f)
     bar:SetPoint("TOPLEFT", 8, -6)
@@ -891,7 +890,7 @@ local function buildWindow(key)
   grip:SetScript("OnMouseUp", function() f:StopMovingOrSizing(); savePlace(f, key); v:UpdateBar() end)
   f.grip = grip
 
-  f:SetScript("OnShow", function() v:Shown(); v:Refresh(); v:JumpToNewest() end)
+  f:SetScript("OnShow", function() HSQ.Widgets.Front(f); v:Shown(); v:Refresh(); v:JumpToNewest() end)
   f:SetScript("OnHide", function()
     v:Left()
     -- hidden with the whole interface (Alt+Z, a cinematic) or at logout: still open

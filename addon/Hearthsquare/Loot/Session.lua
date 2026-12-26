@@ -51,6 +51,7 @@ Session.ValidAward = function(d)
   if type(d) ~= "table" or type(d.team) ~= "string" or #d.team > 40 or not isName(d.to) or not isWhole(d.item, 1e9) then return false end
   if d.price ~= nil and not (type(d.price) == "number" and d.price >= 0 and d.price < 1e6) then return false end
   if not (isText(d.raid, 40) and isText(d.link, 400) and isText(d.why, 400) and isText(d.style, 16)) then return false end
+  if not (isText(d.boss, 120) and isText(d.zone, 120)) then return false end -- (from 2.0 on, for the loot log)
   if d.plus ~= nil and type(d.plus) ~= "boolean" then return false end
   -- the price weight: a real, positive number of sane size (it steers the price level)
   if d.w ~= nil and not (type(d.w) == "number" and d.w > 0 and d.w <= 1000) then return false end
@@ -248,6 +249,7 @@ end
 ---------------------------------------------------------------------------
 local handlers = {}
 function Session:Channel()
+  if self.current and self.current.practice then return nil end -- a practice raid says nothing to anybody
   if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
 end
 
@@ -273,9 +275,13 @@ function Session:IsOwner()
   return self.current and self.current.owner == HSQ.Members.me
 end
 
-function Session:Start(teamId)
-  teamId = teamId or HSQ.Teams:Default()
-  if HSQ.DB:GuildKey() and not self:CanRun(teamId) then return nil, L["You can't run loot for this team."] end
+-- how (raid loot, Loot/RaidLoot.lua): live = the black windows run it, one roll
+-- at a time; free = a raid without the guild: no guild rule is read and no
+-- guild record is written.
+function Session:Start(teamId, how)
+  local free = how and how.free or nil
+  if free then teamId = nil else teamId = teamId or HSQ.Teams:Default() end
+  if not free and HSQ.DB:GuildKey() and not self:CanRun(teamId) then return nil, L["You can't run loot for this team."] end
   -- fairness: the loot rules read Warmarks and history, so waiting loot records
   -- are taken in now, whatever the Guild data setting (Core/DataFlow.lua)
   if HSQ.DataFlow then HSQ.DataFlow:CollectLoot() end
@@ -283,6 +289,7 @@ function Session:Start(teamId)
   self.current = {
     id = Util.NewId("s"), team = teamId, owner = HSQ.Members.me, raid = raid and raid.id,
     items = {}, roles = (HSQ.DB.char.lootRoles or {}), plusOnes = {},
+    live = how and how.live or nil, free = free, practice = how and how.practice or nil,
   }
   HSQ:Fire("LOOT_SESSION_CHANGED")
   return self.current
@@ -304,7 +311,7 @@ end
 -- middle of a raid doesn't lose the items, answers and +1 counts.
 function Session:Remember()
   local s = self.current
-  if s and s.owner == HSQ.Members.me then
+  if s and s.owner == HSQ.Members.me and not s.practice then
     -- while the game hides the guild's name, the copy keeps the guild it was saved under
     local before = HSQ.DB.char.session
     local guild = HSQ.DB:GuildKey()
@@ -380,11 +387,14 @@ local function ruleStandings(team)
   end })
 end
 
+-- Does this session follow the guild's rules and write its records?
+local function guildRun(s) return s ~= nil and not s.free and HSQ.DB:GuildKey() or nil end
+
 -- The same standings for the session I am in (the session window's Bid
 -- column), or nil when there are none, as in Context.
 function Session:RuleStandings()
   local s = self.current
-  if not s or not HSQ.DB:GuildKey() then return nil end
+  if not guildRun(s) then return nil end
   return ruleStandings(s.team)
 end
 
@@ -396,7 +406,7 @@ function Session:Context(item)
   -- who is here: a reserver who left the group can't win
   -- (only when the game named the whole group: inside an instance it can hide
   -- names, and nobody loses an item for being hidden)
-  if IsInGroup and IsInGroup() then
+  if IsInGroup and IsInGroup() and not s.practice then
     local here, sure = HSQ.Raids.GroupKnown()
     if sure and #here > 1 then
       ctx.present = {}
@@ -408,7 +418,9 @@ function Session:Context(item)
   ctx.reservers = streaks
   ctx.hardFor = sheet and sheet.hard and sheet.hard[item.id]
   ctx.hard = ctx.hardFor ~= nil
-  if HSQ.DB:GuildKey() then
+  -- raid loot: a player counts once their roll is in (see Session.Counted)
+  ctx.rolledOnly = item.live or nil
+  if guildRun(s) then
     local cfg = HSQ.Warmarks:Config(s.team)
     ctx.preset = cfg.preset
     ctx.standings = ruleStandings(s.team)
@@ -487,20 +499,37 @@ function Session:PlusCounts(cfg)
   return setmetatable(out, { __index = function(t, n) local m = main(n); return m ~= n and rawget(t, m) or nil end })
 end
 
+-- The answers that decide an item. In raid loot a player who only pressed a
+-- button and whose roll never came does not count (and does not tie at 0).
+function Session.Counted(item)
+  if not item.live or not rolls(item) then return item.responses end
+  local out = {}
+  for name, r in pairs(item.responses) do
+    if r.tier == "pass" or r.roll ~= nil then out[name] = r end
+  end
+  return out
+end
+
 -- Put an item up. Returns the item index.
-function Session:AddItem(link, boss)
+-- how (raid loot): rule = the rule to use in place of the charter's, secs = the
+-- time to roll, reservers = who reserved it (shown on the raiders' cards).
+function Session:AddItem(link, boss, how)
   local s = self.current
   if not s or s.owner ~= HSQ.Members.me then return nil end
   local desc = Items.Describe(link)
   if not desc.id then return nil end
   nextIndex = nextIndex + 1
+  if not s.practice then HSQ.LootLog.ZoneFor(s) end
+  if not boss and not s.practice then boss = HSQ.LootLog:BossFor(desc.id, s.live) end
   local item = { i = nextIndex, link = desc.link or link, id = desc.id, desc = desc, boss = boss, responses = {}, votes = {} }
+  item.live = s.live
+  if how and type(how.desc) == "table" then item.desc = how.desc; desc = how.desc end
   local ctx = self:Context(item)
-  local charter = HSQ.DB:GuildKey() and Charter:ForTeam(s.team) or Charter.BUNDLES.sr_roll
-  local rule = Charter.Evaluate(charter, desc, ctx)
+  local charter = how and how.charter or guildRun(s) and Charter:ForTeam(s.team) or Charter.BUNDLES.sr_roll
+  local rule = how and how.rule or Charter.Evaluate(charter, desc, ctx)
   -- a copy: the rule's own options belong to the charter and must not change
   item.style, item.opts = rule.style, Util.DeepCopy(rule.opts or {})
-  if item.style == "wm" then item.opts.preset = item.opts.preset or ctx.preset end
+  if item.style == "wm" then item.opts.preset = how and how.preset or item.opts.preset or ctx.preset end
   item.ruleText = Charter.Describe(rule)
   -- what it costs, so raiders see it before they answer
   if item.style == "wm" then item.price, item.minBid = ctx.price, (item.opts.preset == "bid") and ctx.minBid or nil end
@@ -510,12 +539,15 @@ function Session:AddItem(link, boss)
     item.fix = { all = true, price = ctx.price, weight = ctx.weight, minBid = ctx.minBid, osShare = ctx.osShare, osPrice = ctx.osPrice }
   end
   -- the time to answer, when I chose one and the item is one raiders answer
-  local secs = not NO_ANSWERS[item.style] and self:AnswerTime() or nil
+  local secs
+  if s.live then secs = how and Session.ValidSecs(how.secs) or nil else secs = self:AnswerTime() end
+  if NO_ANSWERS[item.style] then secs = nil end
   if secs then arm(item, secs) end
   s.items[item.i] = item
   self:Broadcast("LS", { sid = s.id, owner = s.owner, i = item.i, link = item.link, style = item.style,
     preset = item.opts.preset, rule = item.ruleText, team = s.team, price = item.price, min = item.minBid,
-    secs = item.secs })
+    secs = item.secs, lv = item.live and 1 or nil, rs = item.live and how and how.reservers or nil,
+    open = item.opts.open and 1 or nil, b = HSQ.LootLog.Name(boss) })
   self:Watch()
   self:Recompute(item.i)
   HSQ:Fire("LOOT_SESSION_CHANGED")
@@ -526,7 +558,7 @@ function Session:Recompute(i)
   local s = self.current
   local item = s and s.items[i]
   if not item or item.awarded then return end
-  item.result = Decide.Winner(item.style, item.responses, self:Context(item), item.opts)
+  item.result = Decide.Winner(item.style, Session.Counted(item), self:Context(item), item.opts)
 end
 
 -- Every open item of the session I run is worked out again. An award moves
@@ -654,7 +686,9 @@ end
 -- Award an item (the suggested winner, or the loot master's pick).
 -- charge = true: the pick is a player who did not answer a Warmarks item, and
 -- the loot master chose the item's price over free for them.
-function Session:Award(i, name, charge)
+-- how (raid loot): why = the reason in the record, plus = false for a win that
+-- is no +1 (the bank, the disenchanter, a gift).
+function Session:Award(i, name, charge, how)
   local s = self.current
   local item = s and s.items[i]
   if not item or s.owner ~= HSQ.Members.me then return false end
@@ -666,16 +700,18 @@ function Session:Award(i, name, charge)
   if not suggested and not mayGive(self, item, name) then
     return false, string.format(L["Nothing was given: %s did not answer and the game does not name them in your group."], name)
   end
-  local why = suggested and item.result.reason or L["Loot master's choice"]
+  local why = how and how.why or suggested and item.result.reason or L["Loot master's choice"]
   local price
   if suggested then price = item.result.price or 0 else price = self:ManualPrice(item, name, charge) end
   -- a +1 is a main-spec win by a player: not off spec, cosmetic, the bank or the disenchanter
   local tier = item.responses[name] and item.responses[name].tier
   local plus = item.style ~= "give" and (tier == nil or tier == "ms")
+  if how and how.plus == false then plus = false end
   local awarded = { to = name, why = why, price = price, t = Util.Now(), plus = plus or nil }
   local record = { team = s.team, raid = s.raid, item = item.id, link = (type(item.link) == "string" and #item.link <= 400) and item.link or nil,
-    to = name, style = item.style, price = price, why = type(why) == "string" and why:sub(1, 400) or nil, plus = plus and true or false }
-  if item.style == "wm" and price > 0 and HSQ.DB:GuildKey() then
+    to = name, style = item.style, price = price, why = type(why) == "string" and why:sub(1, 400) or nil, plus = plus and true or false,
+    boss = HSQ.LootLog.Name(item.boss), zone = not s.practice and HSQ.LootLog.ZoneFor(s) or nil }
+  if item.style == "wm" and price > 0 and guildRun(s) then
     -- the item's price weight, for working out the team's balanced price level
     local ctx = self:Context(item)
     local w = Util.Round((ctx.weight or 1) * ((tier == "os" and ctx.osShare) or 1), 3)
@@ -698,14 +734,14 @@ function Session:Award(i, name, charge)
   local bids
   if item.style == "wm" and item.opts.preset == "bid" then
     bids = {}
-    local standings = HSQ.DB:GuildKey() and ruleStandings(s.team) or nil
+    local standings = guildRun(s) and ruleStandings(s.team) or nil
     for who, r in pairs(item.responses) do
       if r.bid then bids[who] = Decide.CountedBid(r.bid, standings, who) end
     end
   end
   -- The guild record comes first. When it cannot be written nothing is
   -- awarded: an item handed out without its record would cost no Warmarks.
-  if HSQ.DB:GuildKey() then
+  if guildRun(s) then
     local e, err = Ledger:Add("award", record)
     if not e and err == "too large" and record.share then
       -- a rare, very large group: the award counts, the payment is not shared
@@ -721,10 +757,13 @@ function Session:Award(i, name, charge)
   end
   item.awarded = awarded
   if plus then s.plusOnes[name] = (s.plusOnes[name] or 0) + 1 end
-  HSQ.DB.char.lootLog = HSQ.DB.char.lootLog or {}
-  table.insert(HSQ.DB.char.lootLog, 1, { t = item.awarded.t, item = item.id, link = item.link, to = name, why = why, price = price })
-  while #HSQ.DB.char.lootLog > 200 do table.remove(HSQ.DB.char.lootLog) end
-  self:TryMasterLoot(item, name)
+  if not s.practice then
+    HSQ.LootLog:Add({ t = awarded.t, item = item.id, link = item.link, to = name, why = why, price = price, boss = record.boss, zone = record.zone,
+      class = HSQ.RaidLoot:ClassOf(name), sid = s.id, i = item.i, free = not guildRun(s) or nil, guild = guildRun(s) and HSQ.DB:GuildKey() or nil,
+      ref = awarded.ref and (awarded.ref.c .. ":" .. awarded.ref.s) or nil })
+  end
+  -- (raid loot hands over in a step of its own: "Give item")
+  if not item.live then self:TryMasterLoot(item, name) end
   -- (my own window keeps showing the bids as they counted at this award)
   if bids then
     for who, bid in pairs(bids) do item.responses[who].counted = bid end
@@ -742,15 +781,12 @@ function Session:Undo(i)
   local item = s and s.items[i]
   if not item or not item.awarded or s.owner ~= HSQ.Members.me then return false end
   local a = item.awarded
-  if a.ref and HSQ.DB:GuildKey() then
+  if a.ref and guildRun(s) then
     local ok, err = Ledger:Add("unaward", { team = s.team, c = a.ref.c, s = a.ref.s })
     if not ok then return false, err end
   end
   if a.plus then s.plusOnes[a.to] = math.max(0, (s.plusOnes[a.to] or 1) - 1) end
-  local log = HSQ.DB.char.lootLog or {}
-  for k, x in ipairs(log) do
-    if x.t == a.t and x.to == a.to and x.link == item.link then table.remove(log, k); break end
-  end
+  HSQ.LootLog:Remove(a.t, a.to, item.link)
   local handed = item.handed
   item.awarded, item.announced, item.handed, item.bagged = nil, nil, nil, nil
   -- the item is open again: its bids count by what the bidders have now
@@ -790,6 +826,27 @@ function Session:Skip(i)
   local item = s and s.items[i]
   if not item or s.owner ~= HSQ.Members.me or item.awarded or item.closed then return false end
   self:Broadcast("LC", { sid = s.id, i = i })
+  return true
+end
+
+-- Raid loot: the roll ends in secs seconds, for everyone. Rolls still count
+-- until then. Nothing is awarded at the end.
+function Session:CountDown(i, secs)
+  local s = self.current
+  local item = s and s.items[i]
+  if not item or s.owner ~= HSQ.Members.me or item.awarded then return false end
+  self:Broadcast("LN", { sid = s.id, i = i, secs = secs })
+  return true
+end
+
+-- Raid loot: the roll is called off. The item goes back to the loot master's
+-- list as if it had never been up, and every roll made for it is void.
+function Session:TakeDown(i)
+  local s = self.current
+  local item = s and s.items[i]
+  if not item or s.owner ~= HSQ.Members.me or item.awarded then return false end
+  self:Broadcast("LC", { sid = s.id, i = i }) -- (an older Hearthsquare only knows "closed")
+  self:Broadcast("LY", { sid = s.id, i = i })
   return true
 end
 
@@ -931,9 +988,12 @@ function Session:RollFor(s, item, sent, waited)
     return
   end
   item.myRolling = nil
+  -- (raid loot: off spec rolls 1 to 99, so everybody reads it in chat)
+  local top = (item.live and item.myResponse == "os") and 99 or 100
+  if s.practice then item.myRolled = true; HSQ.RaidLoot:PracticeRoll(item, top); return end
   local fn = RandomRoll
   if not fn then return end
-  local ok, err = pcall(fn, 1, 100)
+  local ok, err = pcall(fn, 1, top)
   if ok then
     item.myRolled = true
   elseif not s.rollErrorShown then
@@ -968,6 +1028,8 @@ local KEYWORDS = { need = "ms", ms = "ms", mainspec = "ms", ["1"] = "ms", bid = 
   ["2"] = "os", cosmetic = "cosmetic", tmog = "cosmetic", pass = "pass" }
 function Session:OnWhisper(text, sender)
   if not self:IsOwner() or Util.IsSecret(text) or Util.IsSecret(sender) or type(text) ~= "string" then return end
+  -- raid loot: words only answer an item nobody rolls for (the council, bids)
+  local live = self.current.live
   -- "need", "os 3" (item 3), or just "1" (need) / "2" (off spec)
   local word, num = text:lower():match("^%s*(%a+)%s*(%d*)%s*$")
   if not word then word, num = text:match("^%s*([12])%s*$"), "" end
@@ -986,7 +1048,7 @@ function Session:OnWhisper(text, sender)
   end
   local item = i and self.current.items[i]
   local who = Util.FullName(sender)
-  if not who or not item or not takesAnswers(item) then return end
+  if not who or not item or not takesAnswers(item) or (live and rolls(item)) then return end
   -- an answer comes from my group. When the game names the whole group, a
   -- whisper from anybody else is not an answer (a guildmate at home could
   -- otherwise win on Warmarks alone).
@@ -1022,6 +1084,7 @@ function Session:OnSystemMessage(text)
   local name = Util.FullName(who)
   roll = tonumber(roll)
   if not name or not roll then return end
+  if s.live then return end -- raid loot reads its own rolls (Loot/RaidLoot.lua)
   -- A tie-break the loot master asked for comes first: the oldest open one
   -- this player is in, and the first roll after it was asked for.
   local tie
@@ -1083,6 +1146,17 @@ local SESSION_IDLE = 1800   -- seconds without news of a session before another 
 
 local function short(v, n) return type(v) == "string" and v:sub(1, n) or nil end
 
+-- Names from a message as a set, or nil: at most 40, each of sane length.
+local function nameSet(list)
+  if type(list) ~= "table" then return nil end
+  local out, n = {}, 0
+  for _, v in ipairs(list) do
+    if n >= 40 then break end
+    if isName(v) then out[v] = true; n = n + 1 end
+  end
+  return n > 0 and out or nil
+end
+
 -- May `sender` replace the session I am following with a new one? Their own
 -- earlier session: yes. Somebody else's: only when that session is over (every
 -- item awarded, or nothing heard of it for a long while), its owner no longer
@@ -1128,8 +1202,13 @@ function Session:OnEnable()
       if sender ~= me and Util.Count(s.items) >= MAX_ITEMS then return end
       local preset = short(d.preset, 16)
       s.items[d.i] = { i = d.i, link = d.link, id = Items.IdFromLink(d.link), desc = Items.Describe(d.link),
-        style = short(d.style, 16), preset = preset, ruleText = short(d.rule, 300), responses = {}, votes = {}, opts = { preset = preset },
-        price = tonumber(d.price), minBid = tonumber(d.min) }
+        style = short(d.style, 16), preset = preset, ruleText = short(d.rule, 300), responses = {}, votes = {},
+        opts = { preset = preset, open = d.open == 1 or nil }, price = tonumber(d.price), minBid = tonumber(d.min),
+        live = d.lv == 1 or nil, boss = short(d.b, 120) }
+      if d.lv == 1 then
+        s.live = true
+        s.items[d.i].reservers = nameSet(d.rs)
+      end
       -- the time to answer, counted from now. An older loot master sends
       -- none, and anything that is not a sane number of seconds is no timer.
       -- Only a new item starts its time: the same item sent again does not.
@@ -1151,6 +1230,13 @@ function Session:OnEnable()
     if not takesAnswers(item) then return end
     local tier = d.tier
     if tier ~= "ms" and tier ~= "os" and tier ~= "cosmetic" and tier ~= "pass" then return end
+    -- raid loot: the first roll stands. After it an answer can only give way
+    -- (main spec to off spec, or pass), never climb.
+    if item.live then
+      local r = item.responses[sender]
+      if r and r.roll and tier ~= "pass" and not (r.tier == "ms" and tier == "os") then return end
+      if tier == "cosmetic" then return end
+    end
     local eq = tonumber(d.eq)
     Session:SetResponse(d.i, sender, { tier = tier, note = type(d.note) == "string" and d.note:sub(1, 60) or nil,
       resp = short(d.resp, 16), eq = (eq and eq == eq and eq >= 0 and eq < 1e5) and eq or nil })
@@ -1182,7 +1268,7 @@ function Session:OnEnable()
       item.tiebreak = {}
       for _, n in ipairs(d.names) do if type(n) == "string" then item.tiebreak[n] = true end end
     end
-    if item.tiebreak[HSQ.Members.me] then
+    if item.tiebreak[HSQ.Members.me] and not Session.current.practice then
       -- I'm in the tie: roll again (a real /roll, like the first one)
       if RandomRoll then pcall(RandomRoll, 1, 100) end
       if HSQ.Notify then HSQ.Notify:Show({ title = L["Tie!"], text = (item.link or "") .. "  " .. L["You rolled again to break it."], icon = item.desc and item.desc.icon }) end
@@ -1193,6 +1279,7 @@ function Session:OnEnable()
     local item = sameSession(d)
     if not item or sender ~= Session.current.owner or sender == HSQ.Members.me then return end
     item.awarded = nil
+    HSQ.LootLog:Untold(d.sid, d.i)
     Session:Watch()
     HSQ:Fire("LOOT_SESSION_CHANGED")
   end)
@@ -1216,6 +1303,27 @@ function Session:OnEnable()
     end
     HSQ:Fire("LOOT_SESSION_CHANGED")
   end)
+  -- The countdown of raid loot: rolls count until it is over. From the owner
+  -- only, on the group's channel.
+  register("LN", function(d, sender, channel)
+    local item = sameSession(d)
+    if not item or sender ~= Session.current.owner or item.awarded then return end
+    if sender ~= HSQ.Members.me and not GROUP_CHANNEL[channel or ""] then return end
+    local secs = d.secs
+    if Util.IsSecret(secs) or type(secs) ~= "number" or secs ~= math.floor(secs) or secs < 1 or secs > 30 then return end
+    arm(item, secs)
+    item.ending = true
+    Session:Watch()
+    HSQ:Fire("LOOT_SESSION_CHANGED")
+  end)
+  -- Called off: the item is gone from the session.
+  register("LY", function(d, sender, channel)
+    local item = sameSession(d)
+    if not item or sender ~= Session.current.owner or item.awarded then return end
+    if sender ~= HSQ.Members.me and not GROUP_CHANNEL[channel or ""] then return end
+    Session.current.items[d.i] = nil
+    HSQ:Fire("LOOT_SESSION_CHANGED")
+  end)
   HSQ.Comm:Register("LZ", function(d, sender)
     local s = Session.current
     if not s or type(d) ~= "table" or d.sid ~= s.id or sender ~= s.owner then return end
@@ -1229,6 +1337,7 @@ function Session:OnEnable()
     if sender ~= HSQ.Members.me and not GROUP_CHANNEL[channel or ""] then return end
     local to = short(d.to, Util.NAME_MAX)
     if not to or to == "" then return end
+    if sender ~= HSQ.Members.me and not item.awarded and not Session.current.practice then HSQ.LootLog:Told(d.sid, item, to, short(d.why, 400)) end
     item.awarded = item.awarded or { to = to, why = short(d.why, 400), price = tonumber(d.price) }
     -- the sealed bids, now open
     if sender ~= HSQ.Members.me and type(d.bids) == "table" then
@@ -1244,14 +1353,15 @@ function Session:OnEnable()
       end
     end
     HSQ:Fire("LOOT_SESSION_CHANGED")
-    if to == HSQ.Members.me and sender ~= HSQ.Members.me and HSQ.Notify then
+    -- (raid loot says it on the card, unless the pop-ups are off)
+    if to == HSQ.Members.me and sender ~= HSQ.Members.me and HSQ.Notify and not (item.live and HSQ.Settings:Get("lootPopup")) then
       HSQ.Notify:Show({ title = L["You won loot!"], text = (item.link or "") .. "  " .. (short(d.why, 400) or ""), icon = item.desc and item.desc.icon })
     end
   end)
   HSQ:OnWoW("CHAT_MSG_WHISPER", function(text, sender) Session:OnWhisper(text, sender) end)
   HSQ:OnWoW("CHAT_MSG_SYSTEM", function(text) Session:OnSystemMessage(text) end)
   HSQ:OnWoW("LOOT_OPENED", function()
-    if not Session:IsOwner() or not Settings:Get("lootAutoAdd") then return end
+    if not Session:IsOwner() or Session.current.live or not Settings:Get("lootAutoAdd") then return end
     local minQ = Settings:Get("lootMinQuality")
     -- how many copies of each item the corpse holds
     local onCorpse, linkOf, order = {}, {}, {}

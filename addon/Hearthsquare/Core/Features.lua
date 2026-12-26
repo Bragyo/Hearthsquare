@@ -34,7 +34,7 @@ local asleep, meterKey = HSQ.asleep, HSQ.meterKey
 -- are found by their owner).
 ---------------------------------------------------------------------------
 Features.LIST = {
-  { id = "loot", modules = { "Session", "Reserves" }, warn = true,
+  { id = "loot", modules = { "Session", "Reserves", "RaidLoot", "RaidLootSetup", "RaidLootWindows", "RaidLootRaider", "LootLog" }, warn = true,
     label = "Loot sessions and reserves",
     line = "Loot sessions in a raid, your answers, and reserves." },
   { id = "raids", modules = { "Events", "Raids", "Reminder" },
@@ -82,9 +82,9 @@ Features.LIST = {
   { id = "map", modules = { "GuildMap" },
     label = "Guild map",
     line = "Sends your position and shows where guildmates are." },
-  { id = "games", modules = { "Games", "PartyRoll" },
+  { id = "games", modules = { "Games", "PartyRoll", "Banners" },
     label = "Game Hall",
-    line = "Deathroll and Checkers with guildmates." },
+    line = "Banners over Azeroth, Chess, Checkers and Deathroll." },
   { id = "families", modules = { "Families" },
     label = "Guild families",
     line = "Chat, events and points shared with allied guilds." },

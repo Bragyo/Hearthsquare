@@ -79,8 +79,19 @@ function TownView:Build(parent)
   f.listBtn = W.Button(f, L["Hub"], 100, function() Settings:Set("homeView", "hub") end, "stone")
   f.listBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -2)
   f.listBtn:SetFrameLevel(f:GetFrameLevel() + 20)
-  HSQ.Help:Anchor("town.hub", f.listBtn)
   W.AttachHelp(f.listBtn, L["Hub"], L["Switch to the Hub: your cards with what is going on in the guild."])
+  if HSQ.MainWindow.hall and HSQ.HubWall then
+    -- the new look: the same row of buttons as over the cards, and the town under it on the wood
+    local bar = HSQ.HubWall:Bar(parent, true)
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", 0, -HSQ.HubWall.BAR_H); f:SetPoint("BOTTOMRIGHT", 0, 0)
+    f.bg:Hide()
+    f.listBtn:Hide()
+    f.bar, f.listBtn = bar, bar.hub
+    f:HookScript("OnShow", function() bar:Show() end)
+    f:HookScript("OnHide", function() bar:Hide() end)
+  end
+  HSQ.Help:Anchor("town.hub", f.listBtn)
 
   -- clicks on the town while building place the selected decoration
   f.layer:EnableMouse(false)
@@ -219,7 +230,7 @@ function TownView:Refresh()
     f.plateTex:ClearAllPoints()
     f.plateTex:SetPoint("TOPLEFT", f, "TOPLEFT", view.px, -view.py)
     f.plateTex:SetSize(view.pw, view.ph)
-    f.plateTex:SetTexture(plateFile)
+    HSQ.Skin:Paint(f.plateTex, plateFile)
     f.plateTex:SetTexCoord(0, 1, 0, plateBottom)
     f.plateTex:Show()
     f.dim:Hide()
@@ -376,6 +387,16 @@ local function setRound(e, on)
     e.mask = e:CreateMaskTexture()
     e.mask:SetAllPoints(e.tex)
     e.mask:SetTexture(DISC, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  end
+  -- (a brass ring round it: on its own the dark disc looked like a hole in the painting)
+  if on and not e.ring then
+    e.ring = e:CreateTexture(nil, "OVERLAY")
+    e.ring:SetPoint("CENTER")
+    e.ring:SetTexture(HSQ.Skin:Path("ring"))
+  end
+  if e.ring then
+    if on then e.ring:SetSize(26, 26) end
+    e.ring:SetShown(on)
   end
   if not e.mask or (e.masked or false) == on then return end
   if on then e.tex:AddMaskTexture(e.mask) else e.tex:RemoveMaskTexture(e.mask) end

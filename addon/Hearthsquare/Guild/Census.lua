@@ -185,7 +185,8 @@ function Census:ProfessionsOf(name)
   local gear = HSQ.Gear and HSQ.Gear:Get(name)
   if gear and type(gear.profs) == "table" then
     for _, p in ipairs(gear.profs) do
-      if type(p) == "table" and type(p.n) == "string" and not skills[p.n] then
+      -- (the higher of the two numbers: a gathering skill is only read when its window opens)
+      if type(p) == "table" and type(p.n) == "string" and (not skills[p.n] or (tonumber(p.r) or 0) > skills[p.n]) then
         skills[p.n] = tonumber(p.r) or false
         found = true
       end

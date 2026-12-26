@@ -390,15 +390,17 @@ local function companions(self, friends, y, width)
     r:SetSize(width, COMP_H)
     r:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, -y)
     r.bg:SetColorTexture(HSQ.Skin:Role("zebra"))
-    r.bg:SetShown(i % 2 == 1)
+    r.bg:SetShown(i % 2 == 1 and not W.Hall())
     r.line:SetColorTexture(HSQ.Skin:Role("rule", 0.25))
     r.rank:SetText(tostring(c.rank))
     r.rank:SetTextColor(HSQ.Skin:Color(r, "gold"))
     HSQ.MemberCard.ClassIcon(r.icon, c.class)
+    W.RingIcon(r.icon)
+    local wood = W.Person(r, c.class, { name = r.name, icon = r.icon, words = { r.detail, r.right } })
     r.name:SetText(HSQ.MemberCard.ClassColor(c.class) .. c.name .. "|r")
     r.detail:SetText(c.detail or "")
     r.right:SetText(c.right or "")
-    r.right:SetTextColor(HSQ.Skin:Color(r, "heading"))
+    if not wood then r.right:SetTextColor(HSQ.Skin:Color(r, "heading")) end
     y = y + COMP_H
     self.counts.companions = self.counts.companions + 1
   end
@@ -561,8 +563,7 @@ local function build(self)
   local f = CreateFrame("Frame", "HearthsquareJourney", UIParent, "BackdropTemplate")
   f:SetSize(WIN_W, WIN_H)
   f:SetPoint("CENTER")
-  f:SetFrameStrata("HIGH")
-  f:SetToplevel(true)
+  HSQ.Widgets.Stack(f)
   f:SetClampedToScreen(true)
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)
@@ -594,7 +595,7 @@ local function build(self)
     f.shade:SetVertexColor(sr, sg, sb, 0.5)
   end
 
-  local close = CreateFrame("Button", nil, head, "UIPanelCloseButton")
+  local close = HSQ.Skin:CloseButton(head)
   close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
   close:SetScript("OnClick", function() Window:Hide() end)
 

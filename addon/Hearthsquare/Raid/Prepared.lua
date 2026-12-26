@@ -666,19 +666,25 @@ end
 -- Buffs
 ---------------------------------------------------------------------------
 local spellList
--- Every lasting buff a consumable of the addon's data gives.
+-- Every lasting buff a consumable of the addon's data gives. The list is kept once
+-- the game has told the buff of every item whose data names none (Supplies.Item).
 local function buffSpells()
   if spellList then return spellList end
-  local seen, out = {}, {}
-  local D = HSQ.SupplyData
-  for _, item in pairs(D and D.ITEMS or {}) do
-    if type(item.buff) == "number" and not seen[item.buff] then
-      seen[item.buff] = true
-      out[#out + 1] = item.buff
+  local seen, out, all = {}, {}, true
+  local D, Supplies = HSQ.SupplyData, HSQ.Supplies
+  for id, item in pairs(D and D.ITEMS or {}) do
+    local buff = item.buff
+    if not buff and item.slot and item.kind ~= "food" and D.Live(id) and Supplies and Supplies.Item then
+      buff = Supplies.Item(id).buff
+      if not buff then all = false end
+    end
+    if type(buff) == "number" and not seen[buff] then
+      seen[buff] = true
+      out[#out + 1] = buff
     end
   end
   table.sort(out)
-  spellList = out
+  if all then spellList = out end
   return out
 end
 

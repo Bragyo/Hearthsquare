@@ -344,7 +344,7 @@ local function bannerChooser()
   local d = CreateFrame("Frame", "HearthsquareBannerChooser", UIParent, "BackdropTemplate")
   d:SetSize(470, 392)
   d:SetPoint("CENTER", 0, 40)
-  d:SetFrameStrata("DIALOG")
+  W.Stack(d, "card")
   d:EnableMouse(true)
   W.DialogBackdrop(d)
   W.Dim(d)
@@ -1126,8 +1126,9 @@ local function peopleTab(f)
   listCard.title:SetPoint("RIGHT", count, "LEFT", -8, 0)
   listCard.title:SetWordWrap(false)
   local list = W.RichList(listCard.body, 40)
+  local guildChars = 14 -- letters of a guild's name that a row shows; 22 once the list is wide enough
   list.rightWidth = 96
-  list.rightOneLine = true -- (a guild name in capitals is wider than its 14 letters: it ends in "...", it does not fold)
+  list.rightOneLine = true -- (a guild name in capitals is wider than its letters: it ends in "...", it does not fold)
   fill(list, listCard.body, 12)
   -- the first thing on the page, under the tabs: this book is private
   local private = wrapped(f, "GameFontDisableSmall")
@@ -1324,6 +1325,11 @@ local function peopleTab(f)
     place(detail, f, leftW + GAP, top, rightW, rest)
     fitEmpty(list, leftW - 24)
     arrangeDetail(rightW - 24)
+    local chars = leftW >= 380 and 22 or 14
+    if chars ~= guildChars then
+      guildChars, list.rightWidth = chars, chars == 22 and 144 or 96
+      if f.Refresh and f:IsVisible() then f:Refresh() end
+    end
   end
   f:SetScript("OnSizeChanged", layout)
 
@@ -1397,7 +1403,7 @@ local function peopleTab(f)
       local title = (r.presence and r.presence.online) and (ONLINE_DOT .. name) or name
       if r.black then title = BLACK_MARK .. title end -- the red cross: on my blacklist
       local row = person({
-        name = name, title = r.star and (title .. mark) or title, line = rowLine(r), right = Camp.Cut(r.guild or "", 14),
+        name = name, title = r.star and (title .. mark) or title, line = rowLine(r), right = Camp.Cut(r.guild or "", guildChars),
         selected = name == pickedName, onClick = function() pick(name) end,
       }, name, r.class, fallback)
       if r.black then row.color, row.black = BLACK_RED, true end -- (the name in red, whatever their class)
@@ -1405,7 +1411,7 @@ local function peopleTab(f)
       -- everybody else, and guildmates while hover cards are switched off, get the plain tooltip
       if HSQ.Members:Has(name) then row.member = name end
       local body = People:Summary(name) or ""
-      if r.guild and Camp.Cut(r.guild, 14) ~= r.guild then body = "<" .. r.guild .. ">\n" .. body end
+      if r.guild and Camp.Cut(r.guild, guildChars) ~= r.guild then body = "<" .. r.guild .. ">\n" .. body end
       if r.black and r.met ~= false then body = body .. "\n" .. People:BlackLine(name) end
       if r.note then body = body .. "\n" .. string.format(L["Your note: %s"], r.note) end
       row.tooltip = { title = name, body = body }
@@ -1525,15 +1531,28 @@ end
 
 local function communitiesTab(f)
   local club
-  local list = W.List(f, { { key = "name", label = "Community", width = 200 }, { key = "online", label = "Online", width = 60, align = "RIGHT" } })
+  -- (the new look: each list on its own card, with its name)
+  local hall = W.Hall()
+  local listCard = hall and W.Card(f, L["Communities"])
+  local memberCard = hall and W.Card(f, L["Members"])
+  local list = W.List(listCard and listCard.body or f, { { key = "name", label = "Community", width = 200 }, { key = "online", label = "Online", width = 60, align = "RIGHT" } })
   list:SetPoint("TOPLEFT", 0, 0)
-  list:SetPoint("BOTTOMLEFT", 0, 30)
+  list:SetPoint("BOTTOMLEFT", 0, hall and 0 or 30)
   list:SetWidth(290)
   list.emptyText = L["You're not in any communities."]
   HSQ.Help:Anchor("tavern.communities.list", list)
-  local members = W.List(f, { { key = "name", label = "Member", width = 140 }, { key = "status", label = "Status", width = 100 } })
-  members:SetPoint("TOPLEFT", list, "TOPRIGHT", 14, 0)
-  members:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 30)
+  local members = W.List(memberCard and memberCard.body or f, { { key = "name", label = "Member", width = 140 }, { key = "status", label = "Status", width = 100 } })
+  if hall then
+    listCard:SetPoint("TOPLEFT", 0, 0)
+    listCard:SetPoint("BOTTOMLEFT", 0, 34)
+    listCard:SetWidth(290 + 24)
+    memberCard:SetPoint("TOPLEFT", listCard, "TOPRIGHT", 12, 0)
+    memberCard:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 34)
+    members:SetAllPoints(memberCard.body)
+  else
+    members:SetPoint("TOPLEFT", list, "TOPRIGHT", 14, 0)
+    members:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 30)
+  end
   members.emptyText = L["Pick a community."]
   HSQ.Help:Anchor("tavern.communities.members", members)
   local open = W.Button(f, L["Open Communities"], 150, function() if _G.ToggleCommunitiesFrame then _G.ToggleCommunitiesFrame() end end)

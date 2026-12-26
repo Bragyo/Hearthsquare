@@ -1,10 +1,10 @@
 -- The game's dressing room and Hearthsquare. Two things went wrong with a
 -- Ctrl-click on an item:
 --
--- 1. Layers. The dressing room opens on the normal window layer. Hearthsquare's
---    windows sit above that layer, so it opened behind them and the click seemed
---    to do nothing. While a Hearthsquare window is open, the dressing room is
---    lifted in front of it; when it closes it gets its own layer back.
+-- 1. Layers. The dressing room shares the layer of Hearthsquare's windows, and
+--    one that is open already can lie behind them: the click seemed to do nothing.
+--    So it comes to the front. (Should a Hearthsquare window sit on a higher
+--    layer, the dressing room is lifted there and gets its own layer back after.)
 --
 -- 2. Fights. In a fight the game does not let add-on code open its panels:
 --    ShowUIPanel gives up and the chat says "Interface action failed because of
@@ -16,26 +16,28 @@
 local _, HSQ = ...
 local DressingRoom = HSQ:NewModule("DressingRoom")
 
-DressingRoom.LAYER = "DIALOG" -- above the main window ("HIGH"), level with Hearthsquare's small windows
+DressingRoom.LAYER = "DIALOG" -- only used over a Hearthsquare window above the normal layer
 DressingRoom.NAME = "DressUpFrame"
 -- the layers that cover a window on the game's normal layer ("MEDIUM")
 local ABOVE = { HIGH = true, DIALOG = true, FULLSCREEN = true, FULLSCREEN_DIALOG = true }
 
--- true while a Hearthsquare window that covers the game's own windows is shown
+-- Is a Hearthsquare window shown, and does one lie on a higher layer than the game's own?
 -- (every Hearthsquare window closes with Escape, so each one is in this list)
 function DressingRoom:WindowOpen()
   local list = _G.UISpecialFrames
   if type(list) ~= "table" then return false end
+  local open = false
   for i = 1, #list do
     local name = list[i]
     if type(name) == "string" and name:find("^Hearthsquare") then
       local f = _G[name]
-      if type(f) == "table" and f.IsShown and f.GetFrameStrata and f:IsShown() and ABOVE[f:GetFrameStrata()] then
-        return true
+      if type(f) == "table" and f.IsShown and f.GetFrameStrata and f:IsShown() then
+        open = true
+        if ABOVE[f:GetFrameStrata()] then return true, true end
       end
     end
   end
-  return false
+  return open, false
 end
 
 -- Escape closes the game's panels through its panel manager. A dressing room
@@ -64,9 +66,10 @@ function DressingRoom:Lift(frame)
   if type(frame) ~= "table" or frame ~= _G.DressUpFrame then return end -- the side ones sit in their own window
   if not (frame.SetFrameStrata and frame.GetFrameStrata) then return end
   self:Hook(frame)
-  if not self:WindowOpen() then return end
+  local open, above = self:WindowOpen()
+  if not open then return end
   local now = frame:GetFrameStrata()
-  if now ~= DressingRoom.LAYER then
+  if above and now ~= DressingRoom.LAYER then
     if not self.own then self.own = now end
     pcall(frame.SetFrameStrata, frame, DressingRoom.LAYER)
   end

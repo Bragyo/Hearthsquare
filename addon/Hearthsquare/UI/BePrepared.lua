@@ -64,6 +64,7 @@ local function tabButton(bar, def)
   local textW = fs and fs.GetStringWidth and fs:GetStringWidth()
   if type(textW) ~= "number" or textW <= 0 then textW = Util.Chars(words) * 7 end
   b.tabWidth = math.max(80, math.floor(textW + 26))
+  if W.Hall() then W.Hall():SubTab(b, def.label or def.key, textW) end
   b:SetWidth(b.tabWidth)
   b.key = def.key
   return b
@@ -181,6 +182,7 @@ function BePrepared:Build(frame)
     width = math.floor(width)
     if self.placedAt == width then return end
     self.placedAt = width
+    if W.Hall() then W.Hall():FitSubTabs(bar.buttons, width) end
     local x, row = 0, 0
     for _, b in ipairs(bar.buttons) do
       if x > 0 and x + b.tabWidth > width then x, row = 0, row + 1 end
@@ -948,7 +950,7 @@ local function shoppingTab(f)
   local toMine = W.Button(listCard, L["Change my list"], 130, function() shell:Select("mine") end, "stone")
   toMine:SetPoint("TOPRIGHT", listCard, "TOPRIGHT", -12, -7)
   W.AttachHelp(toMine, L["Change my list"], L["Opens the tab My list, where you add items of your own and change counts and levels."])
-  local list = W.RichList(listCard.body, 44)
+  local list = W.RichList(listCard.body, W.Hall() and 48 or 44)
   list.rightWidth = 44
   list.wrapLines = true -- "Everything together" and long material lines take two lines
   list.emptyText = L["Nothing to buy or craft: you have everything on this list."]

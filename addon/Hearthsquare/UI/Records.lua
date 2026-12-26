@@ -108,7 +108,7 @@ end
 -- A small check box with its words to the left of it (the kit's check box is
 -- tied to a setting). onChange(true or false).
 local function checkBox(parent, text, onChange)
-  local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  local cb = W.CheckBox(parent)
   cb:SetSize(24, 24)
   cb.label = W.Text(cb, text, "GameFontHighlightSmall", "RIGHT")
   cb.label:SetPoint("RIGHT", cb, "LEFT", -2, 1)
@@ -182,7 +182,7 @@ local function eventRows(events, filter, dateFormat)
         }
         local m = M:Get(name)
         local r, g, b = classRGB(m and m.class)
-        if r then row.color = { r, g, b } end
+        if r then row.color, row.wood = { r, g, b }, m.class end
         seen[key] = row
         rows[#rows + 1] = row
       end
@@ -212,6 +212,7 @@ local function rosterTable(parent, columns, markTexture, rowHeight)
   local headH = skinned and 22 or 18
   local t = CreateFrame("Frame", nil, parent)
   t.offset, t.data, t.rows, t.heads, t.cols, t.stamp = 0, {}, {}, {}, {}, 0
+  local nameIn = W.Hall() and 3 or 0 -- (room for the ring round the class picture)
 
   local header = CreateFrame("Frame", nil, t)
   header:SetPoint("TOPLEFT")
@@ -290,11 +291,7 @@ local function rosterTable(parent, columns, markTexture, rowHeight)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints()
     hl:SetColorTexture(HSQ.Skin:Role("highlight"))
-    if skinned and i % 2 == 0 then
-      local zebra = r:CreateTexture(nil, "BACKGROUND")
-      zebra:SetAllPoints()
-      zebra:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints()
     r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen"))
@@ -413,12 +410,13 @@ local function rosterTable(parent, columns, markTexture, rowHeight)
       local d = self.data[self.offset + i]
       r.data = d
       if d then
+        local wood = W.Hall() and W.Hall():ListRow(r, d.name, r.cells[1], r.cells, d, r.icon)
         for ci, c in ipairs(columns) do
           if self.cols[ci] then
             local fs = r.cells[ci]
             local v = d[c.key]
             fs:SetText(v ~= nil and tostring(v) or "")
-            if c.dim then
+            if c.dim and not wood then
               local color = d.offline and r.inkMuted or r.inkText
               fs:SetTextColor(color[1], color[2], color[3])
             end
@@ -430,6 +428,7 @@ local function rosterTable(parent, columns, markTexture, rowHeight)
         r.icon:ClearAllPoints()
         r.icon:SetPoint("LEFT", r, "LEFT", first.x + indent, 0)
         MemberCard.ClassIcon(r.icon, d.class)
+        W.RingIcon(r.icon)
         if d.fold then
           r.fold:ClearAllPoints()
           r.fold:SetPoint("LEFT", r, "LEFT", first.x, 0)
@@ -439,8 +438,8 @@ local function rosterTable(parent, columns, markTexture, rowHeight)
           r.fold:Hide()
         end
         name:ClearAllPoints()
-        name:SetPoint("LEFT", r, "LEFT", first.x + indent + rowHeight, 0)
-        name:SetWidth(math.max(10, first.w - indent - rowHeight - (d.mark and 14 or 0)))
+        name:SetPoint("LEFT", r, "LEFT", first.x + indent + rowHeight + nameIn, 0)
+        name:SetWidth(math.max(10, first.w - indent - rowHeight - nameIn - (d.mark and 14 or 0)))
         r.mark:ClearAllPoints()
         r.mark:SetPoint("LEFT", r, "LEFT", first.x + first.w - 12, 0)
         r.mark:SetShown(d.mark and true or false)
@@ -969,7 +968,7 @@ local function meterRows(parent, labelW, icons)
       r.tip = d.tip
       local cr, cg, cb = classRGB(d.class)
       if cr then r.meter.fill:SetColorTexture(cr, cg, cb, 0.85) end
-      if r.icon then MemberCard.ClassIcon(r.icon, d.class) end
+      if r.icon then MemberCard.ClassIcon(r.icon, d.class); W.RingIcon(r.icon) end
     end
     for i = #data + 1, #self.rows do self.rows[i]:Hide() end
     arrange()

@@ -72,11 +72,18 @@ Ledger:RegisterKind("reslock", {
 ---------------------------------------------------------------------------
 function Reserves:Sheet() return HSQ.DB.char.sheet end
 
-function Reserves:Open(teamId)
+-- how (raid loot, Loot/RaidReserves.lua): the rules of a live sheet: per,
+-- twice (the same item may be reserved twice), blocked { [id] = true }, show
+-- (everyone may see the list), grace (seconds after closing for those who have none).
+function Reserves:Open(teamId, how)
   HSQ.DB.char.sheet = {
     open = true, locked = false, team = teamId, perPlayer = Settings:Get("srPerPlayer"),
     list = {}, hard = {}, unreadable = 0, opened = Util.Now(),
   }
+  if how then
+    local s = HSQ.DB.char.sheet
+    s.live, s.perPlayer, s.twice, s.blocked, s.show, s.grace = true, how.per, how.twice or nil, how.blocked or {}, how.show ~= false, how.grace or 0
+  end
   self:Broadcast()
   HSQ:Fire("RESERVES_CHANGED")
   return HSQ.DB.char.sheet
@@ -111,37 +118,63 @@ function Reserves:OldText()
   return Util.Plural(math.floor(hours / 24), L["1 day ago"], L["%d days ago"])
 end
 
--- Add a reserve. Returns ok, message.
-function Reserves:Add(name, link)
+-- May this player still change their reserves? Until the sheet is locked, and
+-- on a live sheet for the last minute given to a player who had none.
+function Reserves:MayChange(name)
+  local s = self:Sheet()
+  if not s or not s.open then return false end
+  if not s.locked then return true end
+  local till = type(s.late) == "table" and s.late[name]
+  return type(till) == "number" and Util.Now() <= till
+end
+
+-- Add a reserve. Returns ok, message. words: what was typed, for a live sheet
+-- (an item can be reserved there by its name alone).
+function Reserves:Add(name, link, words)
   local s = self:Sheet()
   if not s or not s.open then return false, L["Reserves aren't open."] end
-  if s.locked then return false, L["Reserves are locked."] end
+  if not self:MayChange(name) then return false, L["Reserves are locked."] end
   local id = Items.IdFromLink(link)
-  if not id then return false, L["Link the item first (shift-click it)."] end
+  local byName
+  if not id and s.live then
+    local why
+    id, link, why = self:Resolve(words)
+    if why then return false, why end
+    if not id then byName = link end
+  end
+  if not id and not byName then return false, L["Link the item first (shift-click it)."] end
+  if id and s.live and s.blocked and s.blocked[id] then return false, L["That item cannot be reserved in this raid."] end
   local mine = s.list[name] or {}
-  for _, r in ipairs(mine) do if r.id == id then return false, L["You already reserved that."] end end
+  local same = 0
+  for _, r in ipairs(mine) do
+    if (id and r.id == id) or (byName and r.name and r.name:lower() == byName:lower()) then same = same + 1 end
+  end
+  if same > 0 and not (s.twice and same < 2) then return false, L["You already reserved that."] end
   if #mine >= s.perPlayer then
     return false, string.format(L["You already have the most reserves allowed (%d). Cancel one first."], s.perPlayer)
   end
   -- the link is kept for showing; an over-long one (never a real link) is not
-  mine[#mine + 1] = { id = id, link = (type(link) == "string" and #link <= 400) and link or nil }
+  mine[#mine + 1] = { id = id, link = (id and type(link) == "string" and #link <= 400) and link or nil, name = byName }
   s.list[name] = mine
   HSQ:Fire("RESERVES_CHANGED")
-  return true, string.format(L["Reserved %s (%d/%d)."], link, #mine, s.perPlayer)
+  return true, string.format(L["Reserved %s (%d/%d)."], byName or link, #mine, s.perPlayer)
 end
 
 -- Cancel one reserve (a given item, or the most recent one).
-function Reserves:Cancel(name, link)
+function Reserves:Cancel(name, link, words)
   local s = self:Sheet()
-  if not s or s.locked then return false, L["Reserves are locked."] end
+  if not s or not self:MayChange(name) then return false, L["Reserves are locked."] end
   local mine = s.list[name]
   if not mine or #mine == 0 then return false, L["You have no reserves."] end
   local id = link and Items.IdFromLink(link)
+  words = not id and s.live and type(words) == "string" and words ~= "" and words:lower() or nil
   for i = #mine, 1, -1 do
-    if not id or mine[i].id == id then
+    local hit = not id or mine[i].id == id
+    if words then hit = (self.LabelOf(mine[i]) or ""):lower():find(words, 1, true) ~= nil end
+    if hit then
       local removed = table.remove(mine, i)
       HSQ:Fire("RESERVES_CHANGED")
-      return true, string.format(L["Canceled %s."], removed.link or ("item " .. removed.id))
+      return true, string.format(L["Canceled %s."], removed.link or removed.name or ("item " .. tostring(removed.id)))
     end
   end
   return false, L["You didn't reserve that."]
@@ -224,7 +257,7 @@ function Reserves:Streaks(teamId, itemId)
   local out = {}
   if not s then return out end
   for name, list in pairs(s.list) do
-    for _, x in ipairs(list) do if x.id == itemId then out[name] = 1 end end
+    for _, x in ipairs(list) do if Reserves.Is(x, itemId) then out[name] = 1 end end
   end
   if not next(out) then return out end
   -- one locked sheet per raid: the last whole one (sheets locked outside a raid
@@ -299,14 +332,18 @@ end
 -- Group messages: tell raiders with Hearthsquare that a sheet is open
 ---------------------------------------------------------------------------
 function Reserves:GroupChannel()
+  local run = HSQ.RaidLoot and HSQ.RaidLoot.run
+  if run and run.practice then return nil end -- a practice raid says nothing to anybody
   if IsInRaid() then return "RAID" elseif IsInGroup() then return "PARTY" end
 end
 
 function Reserves:Broadcast()
   local s, channel = self:Sheet(), self:GroupChannel()
   if not channel then return end
-  HSQ.Comm:Send("SO", s and { owner = HSQ.Members.me, per = s.perPlayer, locked = s.locked, open = s.open } or { open = false },
+  HSQ.Comm:Send("SO", s and { owner = HSQ.Members.me, per = s.perPlayer, locked = s.locked, open = s.open,
+    lv = s.live and 1 or nil, tw = s.live and s.twice and 1 or nil, sh = s.live and s.show and 1 or nil } or { open = false },
     channel, nil, "ALERT")
+  if s and s.live then self:ShareList() end
 end
 
 ---------------------------------------------------------------------------
@@ -327,9 +364,11 @@ function Reserves.Parse(text, words)
     local rest = lower:match("^%s*" .. escaped .. "%s*(.*)$")
     if rest then
       local links = Items.LinksIn(text)
-      if rest:match("^list") then return "list" end
-      if rest:match("^cancel") or rest:match("^remove") then return "cancel", links[1] end
-      return "add", links[1]
+      if rest:match("^list") or rest:match("^info") then return "list" end
+      -- the third value is what was typed after the command, in its own letters
+      local typed = Util.Trim(text:sub(#lower - #rest + 1))
+      if rest:match("^cancel") or rest:match("^remove") then return "cancel", links[1], Util.Trim(typed:sub(7)) end
+      return "add", links[1], typed
     end
   end
   return nil
@@ -356,23 +395,24 @@ function Reserves:OnWhisper(text, sender)
     HSQ:Fire("RESERVES_CHANGED")
     return
   end
-  local action, link = Reserves.Parse(text, commandWords())
+  local action, link, words = Reserves.Parse(text, commandWords())
   if not action then return end
   local name = Util.FullName(sender)
+  if s.live and not self:InRaid(name) then return end
   local ok, msg
   if action == "list" then
     local mine = self:ListFor(name)
     if #mine == 0 then msg = L["You have no reserves."]
     else
       local parts = {}
-      for _, x in ipairs(mine) do parts[#parts + 1] = x.link or ("item " .. x.id) end
+      for _, x in ipairs(mine) do parts[#parts + 1] = x.link or x.name or ("item " .. tostring(x.id)) end
       msg = L["Your reserves: "] .. table.concat(parts, ", ")
     end
     ok = true
   elseif action == "cancel" then
-    ok, msg = self:Cancel(name, link)
+    ok, msg = self:Cancel(name, link, words)
   else
-    ok, msg = self:Add(name, link)
+    ok, msg = self:Add(name, link, words)
   end
   self:Reply(sender, msg)
   return ok
@@ -424,7 +464,9 @@ function Reserves:OnEnable()
     if d.open then
       local per = tonumber(d.per)
       per = (per and per == per) and math.floor(math.max(1, math.min(6, per))) or 2
-      Reserves.remote = { owner = sender, per = per, locked = d.locked and true or false, open = true }
+      local list = r and r.owner == sender and r.list or nil
+      Reserves.remote = { owner = sender, per = per, locked = d.locked and true or false, open = true,
+        live = d.lv == 1 or nil, twice = d.tw == 1 or nil, show = d.sh == 1 or nil, list = d.sh == 1 and list or nil }
     else
       Reserves.remote = nil
     end
@@ -432,8 +474,10 @@ function Reserves:OnEnable()
   end)
   HSQ.Comm:Register("SR", function(d, sender)
     if type(d) ~= "table" or type(d.l) ~= "string" or #d.l > 400 then return end
+    local s = Reserves:Sheet()
+    if s and s.live and not Reserves:InRaid(sender) then return end
     local ok, msg
-    if d.cancel then ok, msg = Reserves:Cancel(sender, d.l) else ok, msg = Reserves:Add(sender, d.l) end
+    if d.cancel then ok, msg = Reserves:Cancel(sender, d.l, d.l) else ok, msg = Reserves:Add(sender, d.l, d.l) end
     HSQ.Comm:Send("SA", { ok = ok, msg = msg, list = Reserves:ListFor(sender) }, "WHISPER", sender, "ALERT")
   end)
   -- The answer to my reserve: only from the player whose sheet I reserved on,
@@ -446,8 +490,9 @@ function Reserves:OnEnable()
     if type(d.list) == "table" then
       for _, x in ipairs(d.list) do
         if #list >= 12 then break end
-        if type(x) == "table" and type(x.id) == "number" then
-          list[#list + 1] = { id = x.id, link = (type(x.link) == "string" and #x.link <= 400) and x.link or nil }
+        if type(x) == "table" and (type(x.id) == "number" or (r.live and type(x.name) == "string" and #x.name <= Reserves.NAME_LEN)) then
+          list[#list + 1] = { id = type(x.id) == "number" and x.id or nil, link = (type(x.link) == "string" and #x.link <= 400) and x.link or nil,
+            name = type(x.id) ~= "number" and x.name or nil }
         end
       end
     end

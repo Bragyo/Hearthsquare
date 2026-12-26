@@ -18,7 +18,8 @@ HSQ.MediaData = {
     ["ornament-flourish"] = { file = "UI\\ornament-flourish", w = 256, h = 64, slice = nil },
     ["ornament-bracket"] = { file = "UI\\ornament-bracket", w = 64, h = 64, slice = nil },
   },
-  icons = { "house", "book", "shield", "people", "swords", "gear", "cross", "calendar", "megaphone", "tankard", "scroll", "chest", "coins", "hammer", "tower", "trophy", "townhall", "quill", "crown", "banner", "helmet", "map", "handshake", "crate", "key", "envelope", "star", "pin", "chat", "bell", "hourglass", "padlock", "dice", "gem", "laurel", "crowncoin", "skull", "dungeon", "castlegate", "compass", "search", "check", "cancel", "plus", "pencil", "bin", "eye", "funnel", "potion", "cauldron", "bandage", "checklist", "anvil", "float", "backpack", "phone", "warning", "familytree", "automaton", "monthgrid", "bench", "camp", "food", "scales", "help", "helplit", "guidebook", "footprints", "lantern", "pushpin", "tick", "dot", "pointer", "index", "books", "signpost", "spyglass", "flagmound", "arrow", "candle" },
+  icons = { "anvil", "automaton", "backpack", "bandage", "banner", "bell", "bench", "bin", "book", "books", "calendar", "chest", "camp", "candle", "castlegate", "cauldron", "chat", "checklist", "coins", "compass", "crate", "crown", "crowncoin", "dice", "dungeon", "envelope", "eye", "familytree", "flagmound", "float", "food", "footprints", "funnel", "gear", "gem", "guidebook", "hammer", "handshake", "helmet", "hourglass", "house", "index", "key", "lantern", "laurel", "map", "megaphone", "monthgrid", "padlock", "pencil", "people", "phone", "pin", "pushpin", "potion", "quill", "scales", "scroll", "search", "shield", "signpost", "skull", "spyglass", "star", "swords", "tankard", "tower", "townhall", "trophy", "cart", "chain", "flower", "medal", "moon", "mortar", "mountain", "palette", "sun", "tank", "healer", "damage", "arrow", "cancel", "check", "tick", "cross", "plus", "pointer", "warning", "help", "helplit", "refresh", "dot", "chevron-one", "chevron-two", "chevron-three" },
+  titles = { "lava", "corpse", "drown", "fall", "fatigue", "hyena", "floor", "careful", "exterminator", "critters", "last-hit", "honor", "duel-won", "duel-lost", "queue", "free-honor", "quests", "abandoned", "flights", "daylight", "hearth", "mounts", "fish", "points", "hoard", "copper", "auction", "need-roll", "travel-gold", "epics", "breakfast", "drinks", "red-potion", "mummy", "healthstone", "hugs", "summon", "first-stone", "bag-space", "favorite", "friend-in-need", "heart", "boss-nightmare", "unknown" }, -- pictures of the guild titles (World/Legends.lua)
   themes = {
     arcane = { pieces = {
       ["leather"] = { file = "Themes\\arcane\\leather", w = 256, h = 256, slice = nil },
@@ -168,6 +169,7 @@ HSQ.MediaData.towns = {
     everlook = "Towns\\everlook",
 }
 HSQ.MediaData.places = {
+    [30] = "Places\\alterac-valley",
     [33] = "Places\\shadowfang",
     [34] = "Places\\stockade",
     [36] = "Places\\deadmines",
@@ -191,9 +193,13 @@ HSQ.MediaData.places = {
     [409] = "Places\\molten-core",
     [429] = "Places\\dire-maul",
     [469] = "Places\\blackwing",
+    [489] = "Places\\warsong-gulch",
     [509] = "Places\\ruins-aq",
+    [529] = "Places\\arathi-basin",
     [531] = "Places\\temple-aq",
     [533] = "Places\\naxxramas",
+    [2981] = "Places\\rootspire",
+    [3052] = "Places\\barrow-deeps",
 }
 HSQ.MediaData.placeNames = {
     ["hall of thanes"] = "Places\\hall-of-thanes",
@@ -205,6 +211,13 @@ HSQ.MediaData.placeNames = {
     ["alcaz prison"] = "Places\\alcaz-prison",
     ["blackmaw hold"] = "Places\\blackmaw-hold",
     ["shaper's terrace"] = "Places\\shapers-terrace",
+    ["hyjal summit"] = "Places\\rootspire",
+    ["rootspire"] = "Places\\rootspire",
+    ["barrow deeps"] = "Places\\barrow-deeps",
+    ["alterac valley"] = "Places\\alterac-valley",
+    ["arathi basin"] = "Places\\arathi-basin",
+    ["warsong gulch"] = "Places\\warsong-gulch",
+    ["darkspear islands"] = "Places\\darkspear-islands",
 } -- by Atlas.PlaceKey of the name: the dungeons new in WoW: Forever
 HSQ.MediaData.sketches = {
     book = "Sketches\\book",

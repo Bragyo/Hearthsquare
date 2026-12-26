@@ -238,9 +238,7 @@ local function meterList(parent, rowHeight)
     r:SetPoint("RIGHT", list, "RIGHT", 0, 0)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("rowHover"))
-    if HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
-      local z = r:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); z:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints(); r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen")); r.sel:Hide()
     r.icon = r:CreateTexture(nil, "ARTWORK")
@@ -393,6 +391,10 @@ local function mapTab(f)
   blank:SetPoint("CENTER", 0, 26)
   blank:SetTexture(icon("compass", "INV_Misc_Map_01"))
   blank:SetAlpha(0.7)
+  -- inside a dungeon or raid there is no map: its painting hangs there instead
+  local painting = canvas:CreateTexture(nil, "ARTWORK", nil, 1)
+  painting:SetAllPoints()
+  painting:Hide()
   local artTiles = {}
 
   -- the frame is drawn over the map's edge: gold-trimmed in the Hearthsquare look
@@ -527,6 +529,13 @@ local function mapTab(f)
     blank:SetShown(not art)
   end
 
+  -- The painting of the place I am in, when there is no map to show.
+  local function placePainting(inside)
+    if shown.art or view or not (inside and HSQ.Skin) then return nil end
+    local name, _, map = HSQ.Atlas:Current()
+    return name and HSQ.Skin:PlacePlate(map, name) or nil
+  end
+
   -- Fit the frame to the map's own shape inside the card, then the tiles, the band and the pins.
   local function arrange(bw, bh)
     local art = shown.art
@@ -550,6 +559,9 @@ local function mapTab(f)
         tex:Show()
       end
     end
+    painting:SetShown(shown.painting ~= nil)
+    blank:SetShown(not art and not shown.painting)
+    if shown.painting then HSQ.Skin:FitPlate(painting, shown.painting, cw, ch) end
     -- the band: along the bottom of a map, in the middle of an empty frame
     band:SetShown(shown.note ~= nil)
     if shown.note then
@@ -558,7 +570,7 @@ local function mapTab(f)
       local th = bandText:GetStringHeight()
       band:ClearAllPoints()
       band:SetHeight((type(th) == "number" and th or 24) + 12)
-      if art then
+      if art or shown.painting then
         band:SetPoint("BOTTOMLEFT", canvas, "BOTTOMLEFT", 0, 0)
         band:SetPoint("BOTTOMRIGHT", canvas, "BOTTOMRIGHT", 0, 0)
       else
@@ -657,6 +669,7 @@ local function mapTab(f)
       inside = IsInInstance and IsInInstance() and true or false
     end
     setMap(mapID)
+    shown.painting = placePainting(inside)
 
     -- guildmates' positions (never of someone who asked for privacy)
     local spots, sharing = {}, 0
@@ -976,9 +989,18 @@ MainWindow:RegisterSection({
     privacyText:SetWordWrap(false)
     privacyText:SetJustifyH("LEFT")
     body.privacyLine, body.privacyLink = privacyText, privacyLink
-    body.tabs:ClearAllPoints()
-    body.tabs:SetPoint("TOPLEFT", privacy, "BOTTOMLEFT", 0, -4)
-    body.tabs:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    if W.Hall() then -- beside the two tabs, between the banners
+      privacy:ClearAllPoints()
+      privacy:SetPoint("TOPRIGHT", body, "TOPRIGHT", -54, -5)
+      privacy:SetPoint("LEFT", body.tabs.buttons[2], "RIGHT", 14, 0)
+      privacyText:SetWordWrap(true)
+      if privacyText.SetMaxLines then privacyText:SetMaxLines(2) end
+      privacyText:SetJustifyH("RIGHT")
+    else
+      body.tabs:ClearAllPoints()
+      body.tabs:SetPoint("TOPLEFT", privacy, "BOTTOMLEFT", 0, -4)
+      body.tabs:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+    end
     local tabsRefresh = body.Refresh
     body.Refresh = function()
       privacyText:SetText(HSQ.Privacy:Allows("location")
@@ -1102,13 +1124,15 @@ local function fitList(fs, prefix, entries, sep)
   local w = fs and fs.GetWidth and fs:GetWidth()
   local measure = fs and (fs.GetUnboundedStringWidth or fs.GetStringWidth)
   if type(w) ~= "number" or w < 10 or not measure then return build(#entries) end
-  for n = #entries, 0, -1 do
+  for n = #entries, 1, -1 do
     local text = build(n)
     fs:SetText(text)
     local tw = measure(fs)
     if type(tw) ~= "number" or tw <= w then return text end
   end
-  return build(0)
+  -- not even one name with its "+N more": the first name and a short +N (the game ends it in "..." at worst)
+  if #entries == 0 then return prefix end
+  return prefix .. entries[1] .. (#entries > 1 and " +" .. (#entries - 1) or "")
 end
 HSQ.WorldFitList = fitList
 
@@ -2173,6 +2197,7 @@ local function listsTab(f)
         onClick = function() selectedId = id; f:Refresh() end,
       }
       if class then
+        row.wood = false -- (the class the list is for, not a player)
         row.setIcon = function(tex) HSQ.MemberCard.ClassIcon(tex, class) end
       else
         row.icon = icon("scroll", "INV_Scroll_03")
@@ -2216,7 +2241,7 @@ MainWindow:RegisterSection({
 local Legends = HSQ.Legends
 local BAR = 24 -- room a scroll bar takes at the right of a scrolling area
 local PERIODS = { { value = "all", label = "All time" }, { value = "month", label = "This month" }, { value = "last", label = "Last month" } }
-local TITLE_W, TITLE_H, TITLE_GAP = 180, 112, 8 -- a title card: least width, height, room between two
+local TITLE_W, TITLE_H, TITLE_GAP = 180, 124, 8 -- a title card: least width, height, room between two
 local HEAD_H = 26 -- a category heading in the gallery
 
 -- What a board is called: Hearthsquare's words for its own records, the game's for a statistic.
@@ -2228,14 +2253,13 @@ end
 
 -- A title's or headline's picture: one of our own icons, or the game icon it falls back to.
 local function legendIcon(def)
-  local p = def.skin and HSQ.Skin and HSQ.Skin:IconPath(def.skin)
-  if p then return p, true end
+  if HSQ.Skin then return HSQ.Skin:TitleArt(def) end
   return ICONS .. def.icon, false
 end
 
 -- (our own icons are drawn whole; game icons lose their grey edge)
 local function showIcon(tex, path, whole)
-  tex:SetTexture(path)
+  if whole and HSQ.Skin then HSQ.Skin:Paint(tex, path) else tex:SetTexture(path) end
   if whole then tex:SetTexCoord(0, 1, 0, 1) else tex:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
 end
 
@@ -2391,12 +2415,10 @@ local function hallTable(parent, columns, rowHeight)
     r:SetPoint("RIGHT", list, "RIGHT", 0, 0)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("rowHover"))
-    if skinned and i % 2 == 0 then
-      local z = r:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); z:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints(); r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen")); r.sel:Hide()
-    r.cells = {}
+    r.cells, r.words = {}, {}
     for ci, c in ipairs(columns) do
       if c.kind == "meter" then
         r.cells[ci] = W.Meter(r, c.width, rowHeight - 8)
@@ -2404,7 +2426,9 @@ local function hallTable(parent, columns, rowHeight)
         local fs = W.Text(r, "", c.kind == "member" and "GameFontNormal" or (c.font or "GameFontHighlightSmall"), c.align)
         fs:SetWordWrap(false)
         r.cells[ci] = fs
+        if r.nameCell then r.words[#r.words + 1] = fs end -- (a place number before the name stays on the paper)
         if c.kind == "member" then
+          r.nameCell = fs
           r.icon = r:CreateTexture(nil, "ARTWORK")
           r.icon:SetSize(rowHeight - 6, rowHeight - 6)
         end
@@ -2430,8 +2454,8 @@ local function hallTable(parent, columns, rowHeight)
       if c.kind == "member" then
         r.icon:ClearAllPoints()
         r.icon:SetPoint("LEFT", r, "LEFT", xs[ci], 0)
-        cell:SetPoint("LEFT", r, "LEFT", xs[ci] + rowHeight, 0)
-        cell:SetWidth(math.max(10, ws[ci] - rowHeight))
+        cell:SetPoint("LEFT", r, "LEFT", xs[ci] + rowHeight + 2, 0)
+        cell:SetWidth(math.max(10, ws[ci] - rowHeight - 2))
       else
         cell:SetPoint("LEFT", r, "LEFT", xs[ci], 0)
         cell:SetWidth(math.max(10, ws[ci]))
@@ -2449,6 +2473,7 @@ local function hallTable(parent, columns, rowHeight)
       local d = self.data[self.offset + i]
       r.data = d
       if d then
+        local wood = W.Person(r, d.class, { name = r.nameCell, icon = r.icon, words = r.words, selected = d.selected })
         for ci, c in ipairs(columns) do
           local cell = r.cells[ci]
           if c.kind == "meter" then
@@ -2456,12 +2481,13 @@ local function hallTable(parent, columns, rowHeight)
             cell:Set(m.fraction or 0, d[c.key] ~= nil and tostring(d[c.key]) or "", m.full)
           elseif c.kind == "member" then
             HSQ.MemberCard.ClassIcon(r.icon, d.class)
+            W.RingIcon(r.icon)
             cell:SetText(W.OwnName(d[c.key] ~= nil and tostring(d[c.key]) or "", d.own))
             local cr, cg, cb = classRGB(d.class)
-            if cr then
+            if cr and not wood then
               if HSQ.Skin then cr, cg, cb = HSQ.Skin:QualityColor(r, cr, cg, cb) end
               cell:SetTextColor(cr, cg, cb)
-            else
+            elseif not wood then
               inkColor(cell, r, "accent")
             end
           else
@@ -2515,9 +2541,7 @@ local function rankList(parent, rowHeight)
     r:SetPoint("RIGHT", list, "RIGHT", 0, 0)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("rowHover"))
-    if HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
-      local z = r:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); z:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints(); r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen")); r.sel:Hide()
     r.place = W.Text(r, "", "GameFontNormal", "RIGHT")
@@ -2551,15 +2575,17 @@ local function rankList(parent, rowHeight)
       local d = self.data[self.offset + i]
       r.data = d
       if d then
-        r.place:SetText(d.place and (d.place .. ".") or "")
+        W.Place(r, r.place, d.place, d.place and (d.place .. ".") or "")
         HSQ.MemberCard.ClassIcon(r.icon, d.class)
+        W.RingIcon(r.icon)
+        local wood = W.Person(r, d.class, { name = r.title, icon = r.icon, words = { r.line }, selected = d.selected })
         r.title:SetText(W.OwnName(d.name or "", d.own))
         W.MarkOwn(r, d.own)
         local cr, cg, cb = classRGB(d.class)
-        if cr then
+        if cr and not wood then
           if HSQ.Skin then cr, cg, cb = HSQ.Skin:QualityColor(r, cr, cg, cb) end
           r.title:SetTextColor(cr, cg, cb)
-        else
+        elseif not wood then
           inkColor(r.title, r, "accent")
         end
         r.line:SetText(d.line or "")
@@ -2715,7 +2741,7 @@ local function legendsTab(f, hall, nav)
     b.more = W.Text(b, "", "GameFontDisableSmall")
     b.more:SetPoint("TOPLEFT", b.num, "BOTTOMLEFT", 0, -3)
     b.more:SetPoint("RIGHT", b, "RIGHT", -10, 0)
-    b.more:SetWordWrap(false)
+    W.SetWrap(b.more, 2) -- how long it has been held, and under it who follows
     b:SetScript("OnClick", function(self)
       local it = self.item
       if it and it.title then openBoard(hall, nav, it.title.ref) end
@@ -2946,7 +2972,8 @@ local function legendsTab(f, hall, nav)
               held = days <= 0 and L["Held since today"] or Util.Plural(days, L["Held for 1 day"], L["Held for %d days"])
             end
             if #parts > 0 then
-              b.more:SetText(fitList(b.more, (held and (held .. DOT) or "") .. L["Then:"] .. " ", parts))
+              local after = fitList(b.more, L["Then:"] .. " ", parts)
+              b.more:SetText(held and (held .. "\n" .. after) or after)
             else
               b.more:SetText(held or "")
             end
@@ -3191,6 +3218,7 @@ local SHORT_NAMES = {
   ["maraudon"] = "MAR", ["sunken temple"] = "ST", ["blackrock depths"] = "BRD", ["lower blackrock spire"] = "LRS",
   ["upper blackrock spire"] = "URS", ["dire maul"] = "DIM", ["scholomance"] = "SCH", ["stratholme"] = "STR",
   ["zul'gurub"] = "ZG", ["ruins of ahn'qiraj"] = "RAQ", ["molten core"] = "MC", ["onyxia's lair"] = "ONY",
+  ["shaper's terrace"] = "SHT", ["barrow deeps"] = "BAR", ["hyjal summit"] = "HYJ",
   ["blackwing lair"] = "BWL", ["temple of ahn'qiraj"] = "TAQ", ["naxxramas"] = "NAX",
 }
 
@@ -3245,7 +3273,13 @@ local function ledgerGrid(parent, onPick)
   W.AttachHelp(back, L["Lower-level dungeons"], L["Shows the dungeons before these. Holding Shift and turning the mouse wheel does the same."])
   W.AttachHelp(forth, L["Higher-level dungeons"], L["Shows the dungeons after these. Holding Shift and turning the mouse wheel does the same."])
   -- the picked dungeon's column is tinted from head to foot
-  local band = grid:CreateTexture(nil, "BACKGROUND")
+  local over = W.Hall() and CreateFrame("Frame", nil, grid) or grid -- (over the players' dark rows)
+  if over ~= grid then
+    over:SetAllPoints()
+    local level = grid:GetFrameLevel()
+    if type(level) == "number" then over:SetFrameLevel(level + 5) end
+  end
+  local band = over:CreateTexture(nil, "BACKGROUND")
   band:SetColorTexture(HSQ.Skin:Role("wash", 0.16))
   band:Hide()
   local footer = oneLine(grid, "GameFontDisableSmall", "RIGHT")
@@ -3341,9 +3375,7 @@ local function ledgerGrid(parent, onPick)
     r:SetPoint("RIGHT", grid, "RIGHT", 0, 0)
     local hl = r:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("rowHover"))
-    if skinned and i % 2 == 0 then
-      local z = r:CreateTexture(nil, "BACKGROUND"); z:SetAllPoints(); z:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     r.sel = r:CreateTexture(nil, "BORDER")
     r.sel:SetAllPoints(); r.sel:SetColorTexture(HSQ.Skin:Role("rowChosen")); r.sel:Hide()
     r.name = oneLine(r, "GameFontHighlightSmall")
@@ -3424,23 +3456,23 @@ local function ledgerGrid(parent, onPick)
       r.data = d
       if d then
         local m = HSQ.Members:Get(d.name)
+        for j = #r.cells + 1, cols do r.cells[j] = oneLine(r, "GameFontHighlightSmall", "CENTER") end
+        r.words = r.words or { r.last }
+        for j = #r.words, #r.cells do r.words[j + 1] = r.cells[j] end
+        local wood = W.Person(r, m and m.class, { name = r.name, words = r.words, selected = d.name == self.me })
         r.name:SetText(W.OwnName((self.offset + i) .. ". " .. d.name, W.IsMe(d.name)))
         W.MarkOwn(r, W.IsMe(d.name))
         r.name:SetWidth(math.max(20, geo.nameW - 8))
         local cr, cg, cb = classRGB(m and m.class)
-        if cr then
+        if cr and not wood then
           if HSQ.Skin then cr, cg, cb = HSQ.Skin:QualityColor(r, cr, cg, cb) end
           r.name:SetTextColor(cr, cg, cb)
-        else
+        elseif not wood then
           inkColor(r.name, r, "accent")
         end
         r.last:SetText(string.format(L["%d of %d"], d.cleared, total))
         for j = 1, cols do
           local cell = r.cells[j]
-          if not cell then
-            cell = oneLine(r, "GameFontHighlightSmall", "CENTER")
-            r.cells[j] = cell
-          end
           cell:ClearAllPoints()
           cell:SetPoint("LEFT", r, "LEFT", x0 + (j - 1) * cw - 2, 0)
           cell:SetWidth(cw + 4)
@@ -3534,7 +3566,7 @@ local function dungeonsTab(f, hall)
     hl:SetAllPoints(); hl:SetColorTexture(HSQ.Skin:Role("wash"))
     c.place = oneLine(c, "GameFontNormal", "RIGHT")
     c.place:SetPoint("LEFT", 0, 0)
-    c.place:SetWidth(22)
+    c.place:SetWidth(W.Hall() and 19 or 22) -- (clear of the ring round the class picture)
     c.icon = c:CreateTexture(nil, "ARTWORK")
     c.icon:SetSize(24, 24)
     c.icon:SetPoint("LEFT", 26, 0)
@@ -3653,14 +3685,16 @@ local function dungeonsTab(f, hall)
         c:SetSize(wide - 4, 34)
         c.row = s.row
         local m = HSQ.Members:Get(s.row.name)
-        c.place:SetText(s.place .. ".")
+        W.Place(c, c.place, s.place, s.place .. ".")
         HSQ.MemberCard.ClassIcon(c.icon, m and m.class)
+        W.RingIcon(c.icon)
+        local wood = W.Person(c, m and m.class, { name = c.name, icon = c.icon, words = { c.line } })
         c.name:SetText(s.row.name)
         local cr, cg, cb = classRGB(m and m.class)
-        if cr then
+        if cr and not wood then
           if HSQ.Skin then cr, cg, cb = HSQ.Skin:QualityColor(c, cr, cg, cb) end
           c.name:SetTextColor(cr, cg, cb)
-        else
+        elseif not wood then
           inkColor(c.name, c, "accent")
         end
         c.line:SetText(Util.Plural(s.row.value, L["1 boss"], L["%d bosses"]))
@@ -4355,7 +4389,7 @@ MainWindow:RegisterSection({
   build = function(body)
     local hall = { period = "all" }
     -- (nine tabs: they share the row when the window is narrow)
-    function hall.fit() fitTabs(body.tabs, body:GetWidth()) end
+    function hall.fit() if not W.Hall() then fitTabs(body.tabs, body:GetWidth()) end end -- (the new look's row fits itself)
     local function nav(key) body.tabs:Select(key) end
     W.TabbedSection(body, { { key = "legends", label = "Legends" }, { key = "boards", label = "Boards" },
         { key = "dungeons", label = "Dungeons" }, { key = "gear", label = "Gear" }, { key = "pvp", label = "PvP" },

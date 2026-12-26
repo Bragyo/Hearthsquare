@@ -27,6 +27,12 @@ Settings:Define({
   help = "On a recipe you can learn from (a pattern, plans, a formula), says how many guildmates with that profession know it and who still needs it. Only guildmates who shared their recipe list are counted.",
 })
 
+Settings:Define({
+  key = "recipeSources", category = "loot", default = true,
+  label = "Where a recipe comes from, in its tooltip",
+  help = "On a recipe you can learn from, adds one line with the vendor, quest or creature it comes from. Needs the Hearthsquare Loot Data add-on.",
+})
+
 local GOLD = "|cffd4af37"
 Tooltip.CRAFTERS_SHOWN = 3 -- crafters named in "Craftable by"; the rest are counted
 Tooltip.NEEDERS_SHOWN = 3 -- members named in "Still needs it"; the rest are counted
@@ -135,6 +141,20 @@ function Tooltip:WorldLine(itemId)
   return text and (text .. Tooltip.WORLD_CREDIT) or nil
 end
 
+-- Where a recipe scroll comes from: "Drop: Legashi Blackguard, Azshara (+2 more)"
+-- (Guild/RecipeSources.lua). Like WorldLine it reads the Loot Data add-on on the first
+-- ask, never in combat. nil for anything that is no recipe scroll.
+function Tooltip:SourceLine(itemId)
+  local RS = HSQ.RecipeSources
+  if type(itemId) ~= "number" or not RS or not Settings:Get("recipeSources") then return nil end
+  if type(_G.HearthsquareRecipeSources) ~= "table" then
+    local lock = _G.InCombatLockdown or (_G.C_RestrictedActions and _G.C_RestrictedActions.InCombatLockdown)
+    if type(lock) == "function" and lock() then return nil end
+  end
+  local text, seen = RS.ScrollLine(itemId)
+  return text and (seen and (text .. Tooltip.WORLD_CREDIT) or text) or nil
+end
+
 -- The Hearthsquare lines of an item's tooltip. data: the game's tooltip data (optional).
 -- lines.wrap[i] marks a line that may be long (names): it is folded, never widens the tooltip.
 function Tooltip:Lines(itemId, data)
@@ -201,8 +221,12 @@ function Tooltip:Lines(itemId, data)
       end
     end
   end
+  -- where it comes from, one line: a recipe scroll's own, else the open world's
+  local okS, source = pcall(Tooltip.SourceLine, Tooltip, itemId)
+  source = okS and source or nil
+  if source then lines[#lines + 1] = source; lines.wrap[#lines] = true end
   local okW, world = pcall(Tooltip.WorldLine, Tooltip, itemId)
-  if okW and world then lines[#lines + 1] = world end
+  if okW and world and not source then lines[#lines + 1] = world end
   return lines
 end
 

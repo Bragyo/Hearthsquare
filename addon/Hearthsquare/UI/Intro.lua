@@ -353,8 +353,7 @@ local CARD_W, CARD_ROW, CARD_TOP, CARD_FOOT = 460, 44, 88, 58
 
 local function buildCard()
   local f = CreateFrame("Frame", "HearthsquareIntro", UIParent, "BackdropTemplate")
-  f:SetFrameStrata("DIALOG")
-  f:SetFrameLevel(200)
+  HSQ.Widgets.Stack(f, "card")
   f:SetClampedToScreen(true)
   f:SetMovable(true); f:EnableMouse(true); f:RegisterForDrag("LeftButton")
   f:SetScript("OnDragStart", f.StartMoving)

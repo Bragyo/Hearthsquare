@@ -157,6 +157,7 @@ end
 -- Square, whose corner holds Choose cards and Painted town, or Hub on the painted town).
 function HelpPanel:PlaceMark(b, leftOf)
   if type(b) ~= "table" then return end
+  if HSQ.MainWindow.hall and b.main then return HSQ.HallFrame:PlaceMark(b) end
   b:ClearAllPoints()
   if type(leftOf) == "table" then
     b:SetPoint("RIGHT", leftOf, "LEFT", -8, 0)

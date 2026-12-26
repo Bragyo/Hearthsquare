@@ -290,6 +290,17 @@ function Util.Crisp(tex)
   return tex
 end
 
+-- The first letter as a capital, in our languages' alphabets (ASCII, Latin and Cyrillic).
+function Util.Capital(s)
+  local a, b = s:byte(1, 2)
+  if not a then return s end
+  if a < 128 then return s:sub(1, 1):upper() .. s:sub(2) end
+  if a == 0xC3 and b >= 0xA0 and b ~= 0xB7 and b ~= 0xBF then return "\195" .. string.char(b - 32) .. s:sub(3) end
+  if a == 0xD0 and b >= 0xB0 then return "\208" .. string.char(b - 32) .. s:sub(3) end
+  if a == 0xD1 and b <= 0x8F then return "\208" .. string.char(b + 32) .. s:sub(3) end
+  return s
+end
+
 -- A count in words that are right for exactly one: Util.Plural(n, L["1 item"], L["%d items"]).
 -- one = the whole text for 1; many = the text with %d in it, for every other number.
 function Util.Plural(n, one, many)

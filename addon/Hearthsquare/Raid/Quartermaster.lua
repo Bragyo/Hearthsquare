@@ -753,9 +753,11 @@ local function readWindow()
   local info, link = _G.GetTradePlayerItemInfo, _G.GetTradePlayerItemLink
   if type(info) ~= "function" then return counts, free, false end
   for slot = 1, tradeSlots() do
-    local ok, name, texture, count, _, _, _, _, id = pcall(info, slot)
+    local ok, _, texture, count, _, _, _, _, id = pcall(info, slot)
     if not ok then return {}, {}, false end
-    if name == nil and texture == nil and id == nil then
+    -- (the game says item 0 for an empty place, never nil)
+    local known = clean(id)
+    if known == 0 or (id == nil and texture == nil) then
       free[#free + 1] = slot
     else
       id, count = clean(id), clean(count)
@@ -1152,10 +1154,9 @@ local function call(fn, ...)
   return nil
 end
 
--- The game's own "Trade complete." notice is the only sign a trade went through.
-function Quartermaster:OnInfoMessage(kind, text)
-  local t = trade
-  if not t then return end
+-- What a notice of the game says about a trade: done, cancelled.
+-- (Also read by Loot/RaidLoot.lua, which puts won items into the trade.)
+function Quartermaster.TradeNotice(kind, text)
   local done, cancelled = false, false
   if not Util.IsSecret(text) and type(text) == "string" then
     done = _G.ERR_TRADE_COMPLETE ~= nil and text == _G.ERR_TRADE_COMPLETE
@@ -1165,6 +1166,15 @@ function Quartermaster:OnInfoMessage(kind, text)
     local id = clean(call(_G.GetGameMessageInfo, kind))
     done, cancelled = id == "ERR_TRADE_COMPLETE", id == "ERR_TRADE_CANCELLED"
   end
+  return done, cancelled
+end
+Quartermaster.ReadWindow, Quartermaster.Place = readWindow, place
+
+-- The game's own "Trade complete." notice is the only sign a trade went through.
+function Quartermaster:OnInfoMessage(kind, text)
+  local t = trade
+  if not t then return end
+  local done, cancelled = Quartermaster.TradeNotice(kind, text)
   if not done and not cancelled then return end
   trade = nil
   t.open = false

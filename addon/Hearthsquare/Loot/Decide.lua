@@ -9,7 +9,8 @@
 --          price = n, prio = {names in order}, roles = { disenchanter =, banker = },
 --          present = {name = true} (who is in the group; nil = not checked),
 --          minBid = n (sealed bidding), osPrice = n (what an off-spec win costs),
---          wonTonight = {name = true} (already bought a main-spec item tonight) }
+--          wonTonight = {name = true} (already bought a main-spec item tonight),
+--          rolledOnly = true (raid loot: a reserver counts once they rolled) }
 --   result: { winner, price, reason, ranking = { {name, score, why} }, tie = {names} }
 local _, HSQ = ...
 local Decide = {}
@@ -142,9 +143,19 @@ function styles.sr(candidates, ctx, opts)
   for n in pairs(res) do
     -- a reserver who isn't in the group (left, or never came) can't win
     local here = not ctx.present or ctx.present[n]
-    if here and (not candidates[n] or candidates[n].tier ~= "pass") then pool[#pool + 1] = n end
+    local in_ = not ctx.rolledOnly or (candidates[n] and candidates[n].roll ~= nil)
+    if here and in_ and (not candidates[n] or candidates[n].tier ~= "pass") then pool[#pool + 1] = n end
   end
   table.sort(pool)
+  -- with +1: among the reservers the fewest wins goes first, then the roll
+  local fewest
+  if opts and opts.plus then
+    local plus = ctx.plusOnes or {}
+    for _, n in ipairs(pool) do if not fewest or (plus[n] or 0) < fewest then fewest = plus[n] or 0 end end
+    local first = {}
+    for _, n in ipairs(pool) do if (plus[n] or 0) == fewest then first[#first + 1] = n end end
+    pool = first
+  end
   local bonusPer = (opts and opts.bonus) or 0
   local ranking, tie = rank(pool, function(n)
     return ((candidates[n] or {}).roll or 0) + bonusPer * math.max(0, (res[n] or 1) - 1)
@@ -152,7 +163,10 @@ function styles.sr(candidates, ctx, opts)
     local b = bonusPer * math.max(0, (res[n] or 1) - 1)
     return b > 0 and string.format("%d + %d", (candidates[n] or {}).roll or 0, b) or tostring((candidates[n] or {}).roll or 0)
   end, tieRoll(candidates))
-  return finish(ranking, tie, function(r) return string.format(L["Reserved, roll %s"], r[1].why) end)
+  return finish(ranking, tie, function(r)
+    if fewest then return string.format(L["Reserved with +%d, roll %s"], fewest, r[1].why) end
+    return string.format(L["Reserved, roll %s"], r[1].why)
+  end)
 end
 
 function styles.hard(_, ctx)

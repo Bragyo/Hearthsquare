@@ -134,6 +134,8 @@ end
 -- Bounty Board: the watch list, the picked player, and the form to add one
 ---------------------------------------------------------------------------
 local function kindIcon(cat)
+  local paint = W.Thing(cat == "ninja" and "ninja-looter" or cat == "scam" and "scammer" or cat == "toxic" and "toxic" or "other")
+  if paint then return paint end
   if cat == "ninja" then return icon("chest", "INV_Box_01") end
   if cat == "scam" then return icon("coins", "INV_Misc_Coin_01") end
   if cat == "toxic" then return icon("skull", "INV_Misc_Bone_HumanSkull_01") end

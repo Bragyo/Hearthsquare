@@ -42,7 +42,10 @@ MainWindow:RegisterSection({
     if hub and type(body.hubFrame) ~= "table" then body.hubFrame = HSQ.HubView:Build(body) end
     if type(body.townFrame) == "table" then body.townFrame:SetShown(town) end
     if type(body.hubFrame) == "table" then body.hubFrame:SetShown(hub) end
-    if page and page.header then
+    if HSQ.MainWindow.hall then
+      -- the new look: the page's name stays on its beam, whatever is under it (UI/HallFrame.lua)
+      if page.help and HSQ.HelpPanel then HSQ.HelpPanel:PlaceMark(page.help) end
+    elseif page and page.header then
       -- the town fills the whole page; the Hub sits under the page title
       page.header:SetShown(not town); page.subheader:SetShown(not town)
       if page.rule then page.rule:SetShown(not town) end

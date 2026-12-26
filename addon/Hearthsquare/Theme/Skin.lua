@@ -108,6 +108,19 @@ function Skin:IconPath(name)
   if iconSet[name] then return HSQ.MediaData.root .. "Icons\\" .. name end
 end
 
+-- The picture of a title or a guild total (World/Legends.lua): its own painting,
+-- one of our icons, or the game icon it names. Second value: true for one
+-- of ours, which is drawn whole (a game icon loses its grey edge).
+function Skin:TitleArt(def)
+  if type(def) ~= "table" then return nil end
+  for _, n in ipairs(def.art and HSQ.MediaData and HSQ.MediaData.titles or {}) do
+    if n == def.art then return HSQ.MediaData.root .. "Titles\\" .. n, true end
+  end
+  local sign = def.skin and self:IconPath(def.skin)
+  if sign then return sign, true end
+  if type(def.icon) == "string" then return "Interface\\Icons\\" .. def.icon, false end
+end
+
 ---------------------------------------------------------------------------
 -- Fonts: ink versions of the game's font objects for parchment pages
 ---------------------------------------------------------------------------
@@ -161,6 +174,13 @@ local function paintFonts()
         local file, size, flags = f:GetFont()
         if type(file) == "string" and type(size) == "number" then f:SetFont(file, size + delta, flags or "") end
       end
+      -- a theme may write its light text in its own hand and warm inks (the new look, on wood)
+      local def = INK_MAP[game]
+      local warm = Skin.theme and Skin.theme.darkFonts and Skin.theme.darkInk and Skin.theme.darkInk[def[4]]
+      if warm and f.SetTextColor and f.SetFont then
+        f:SetFont(BODY_FONT, (def[3] < 12 and 10.5 or math.min(def[3], 16)) + delta, "")
+        f:SetTextColor(warm[1], warm[2], warm[3])
+      end
     end
   end
   for _, def in pairs(INK_MAP) do
@@ -194,6 +214,12 @@ local function paintFonts()
       d:SetTextColor(c[1], c[2], c[3])
     end
   end
+  local number = made.HSQNumberFont -- the numbers on the new look's stat tiles
+  if number and number.SetFont then
+    number:SetFont(BODY_FONT, 17 + delta, "")
+    local c = Skin.INK.heading
+    number:SetTextColor(c[1], c[2], c[3])
+  end
   local page = made.HSQPageTitleFont
   if page and page.SetFont then
     page:SetFont(TITLE_FONT, 26 + delta, "")
@@ -209,6 +235,7 @@ local function makeFonts()
   for _, def in pairs(BUTTON_FONTS) do made[def[1]] = CreateFont(def[1]); made[def[3]] = CreateFont(def[3]) end
   made.HSQTitleFont = CreateFont("HSQTitleFont")
   made.HSQPageTitleFont = CreateFont("HSQPageTitleFont")
+  made.HSQNumberFont = CreateFont("HSQNumberFont")
   paintFonts()
 end
 
@@ -428,12 +455,51 @@ function Skin:Card(frame)
   return frame
 end
 
+-- Brass nails in a card's corners (the new look; other themes have none).
+-- small = closer to the corner, for cards whose content comes near it.
+function Skin:Nails(frame, small)
+  local path = self:Path("nail")
+  if not path then return end
+  frame.nails = {}
+  local d, size = small and 3 or 6, small and 11 or 13
+  for i, p in ipairs({ { "TOPLEFT", d, -d }, { "TOPRIGHT", -d, -d }, { "BOTTOMLEFT", d, d }, { "BOTTOMRIGHT", -d, d } }) do
+    local t = frame:CreateTexture(nil, "BORDER", nil, 3)
+    t:SetTexture(path)
+    t:SetSize(size, size)
+    t:SetPoint(p[1], p[2], p[3])
+    frame.nails[i] = t
+  end
+end
+
+-- The X that closes a window: the game's own, or the new look's red plate. It
+-- hides its window by itself, as the game's does.
+function Skin:CloseButton(parent)
+  if not (HSQ.NewLook and HSQ.NewLook:On()) then return CreateFrame("Button", nil, parent, "UIPanelCloseButton") end
+  local b = CreateFrame("Button", nil, parent)
+  b:SetSize(26, 26)
+  b.plate = self:NineSlice(b, "plate-crimson", 7, "BACKGROUND", 0)
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetPoint("TOPLEFT", 7, -7); b.icon:SetPoint("BOTTOMRIGHT", -7, 7)
+  b.icon:SetTexture(self:IconPath("cancel"))
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetPoint("TOPLEFT", 2, -2); hl:SetPoint("BOTTOMRIGHT", -2, 2)
+  hl:SetColorTexture(self:Role("buttonHover"))
+  b:SetScript("OnClick", function() parent:Hide() end)
+  return b
+end
+
 -- Dark leather panel with the gold-trimmed frame (pop-ups, dialogs).
+-- opts.bare: no shade over the new look's wooden boards.
 function Skin:Dialog(frame, opts)
   opts = opts or {}
   self:MarkDark(frame)
   frame.leather = self:Tile(frame, "leather", "BACKGROUND", 0)
   frame.border = self:NineSlice(frame, "frame", opts.corner or 28, "BORDER", 0, true)
+  if self.theme and self.theme.darkFonts and not opts.bare then -- (small text stands on calm wood, not across the seams)
+    frame.shade = frame:CreateTexture(nil, "BACKGROUND", nil, 1)
+    frame.shade:SetPoint("TOPLEFT", 4, -4); frame.shade:SetPoint("BOTTOMRIGHT", -4, 4)
+    frame.shade:SetColorTexture(self:Role("panel", 0.72))
+  end
   return frame
 end
 
@@ -524,7 +590,7 @@ function Skin:Window(f, opts)
   end
   parts:SetSubtitle(opts.subtitle)
 
-  local close = CreateFrame("Button", nil, bar, "UIPanelCloseButton")
+  local close = self:CloseButton(bar)
   close:SetPoint("RIGHT", -14, 0) -- clear of the corner bracket
   close:SetScript("OnClick", function() f:Hide() end)
   parts.close = close
@@ -696,13 +762,21 @@ function Skin:PortraitFrame()
   end
 end
 
--- Fill a texture with a 2:1 plate, cropped to the texture's own shape.
+-- A painting is much larger than most places it hangs in: the game must use its
+-- smaller copies there ("TRILINEAR", as the game does for its maps), or it flickers.
+function Skin:Paint(tex, path) tex:SetTexture(path, nil, nil, "TRILINEAR") end
+
+-- Fill a texture with a 2:1 plate, cropped to the texture's own shape. A thin strip
+-- shows the middle, or the height where the painting has its subject.
+local PLATE_FOCUS = { naxxramas = 0.36 }
 function Skin:FitPlate(tex, path, w, h)
-  tex:SetTexture(path)
+  self:Paint(tex, path)
   local aspect = (w and h and h > 0) and (w / h) or 2
   if aspect >= 2 then
-    local v = (1 - 2 / aspect) / 2
-    tex:SetTexCoord(0, 1, v, 1 - v)
+    local part = 2 / aspect
+    local focus = type(path) == "string" and PLATE_FOCUS[path:match("([^\\]+)$") or ""] or 0.5
+    local v = math.max(0, math.min(1 - part, focus - part / 2))
+    tex:SetTexCoord(0, 1, v, v + part)
   else
     local u = (1 - aspect / 2) / 2
     tex:SetTexCoord(u, 1 - u, 0, 1)

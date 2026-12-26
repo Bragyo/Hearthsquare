@@ -26,6 +26,65 @@ end
 
 HSQ.WhatsNewData = {
   {
+    version = "2.0.0", date = "2026-12-26",
+    cards = {
+      {
+        id = "newlook", icon = "Interface\\Icons\\INV_Misc_Map_01",
+        title = L["A new look, and the old one is one click away"],
+        text = L["Hearthsquare is wood, brass and parchment now, with every hall in a menu along the top. What does not fit is under More. Nothing you saved has changed. If you like the old look better, press the button at the foot of this window, or use the settings under Appearance."],
+        open = function() page("square") end,
+      },
+      {
+        id = "paintings", icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
+        title = L["New paintings and icons everywhere"],
+        text = L["Every town, dungeon and raid has a new painting, and the halls have new painted icons. Raids and battlegrounds that had no picture have one now. They show in both looks."],
+        open = function() page("townhall", "town") end,
+      },
+      {
+        id = "banners", icon = "Interface\\Icons\\INV_BannerPVP_02",
+        title = L["Banners over Azeroth: a war game on the world map"],
+        text = L["Pick one of eight armies and fight over 43 lands of Kalimdor and the Eastern Kingdoms, with dice, boats and zeppelins. Play the computer alone, or invite up to three guildmates. Your war is saved, so you can go on later. It closes by itself when a fight begins."],
+        open = function() HSQ.BannersWar:Open() end,
+      },
+      {
+        id = "gamehall", icon = "Interface\\Icons\\INV_Misc_Dice_01",
+        title = L["A new Game Hall"],
+        text = L["Every game has its own painting now, and one click picks it. In Chess and Checkers you choose how good the computer is: Easy, Normal or Hard."],
+        open = function() page("games", "play") end,
+      },
+      {
+        id = "raidloot", icon = "Interface\\Icons\\INV_Box_02",
+        title = L["Raid loot: one black window for the loot master"],
+        text = L["Pick the rules first: main spec and off spec, +1, soft reserves, or your guild's own rules. Then run every drop from one small window: roll, check the rolls, confirm the winner, hand it over. Nothing is given before the loot master confirms. Try it alone with a practice raid."],
+        settings = { "raidLootAsk" },
+        open = function() HSQ.HandleSlash("raidloot") end,
+      },
+      {
+        id = "lootlog", icon = "Interface\\Icons\\INV_Misc_Book_09",
+        title = L["Loot log: who got what, and when"],
+        text = L["Every item from your raids, by raid night and boss: who got it, when, and how it was won. It also keeps the blue and better items you saw in raids other people lead. Those stay on your own PC."],
+        open = function() HSQ.HandleSlash("lootlog") end,
+      },
+      {
+        id = "notices", icon = "Interface\\Icons\\INV_Misc_Bell_01",
+        title = L["One small notice at a time"],
+        text = L["In the new look, news shows as one small line at the top of the screen and leaves by itself. Pop-ups no longer pile up. What you missed waits behind a number on the minimap button: click it to see who did what."],
+        settings = { "milestones", "milestones.box" },
+      },
+      {
+        id = "auction", icon = "Interface\\Icons\\INV_Misc_Bag_10",
+        title = L["Shopping list at the auction house"],
+        text = L["At the auction house your shopping list is now made of the game's own window parts, so it looks like it belongs beside the auction window."],
+      },
+      {
+        id = "screenshot", icon = "Interface\\Icons\\INV_Misc_Spyglass_02",
+        title = L["No more text over your screenshots"],
+        text = L["The game's message that the screen was captured is hidden now. If a screenshot fails, the game still says so. Switch this off to get the message back."],
+        settings = { "hideScreenshotText" },
+      },
+    },
+  },
+  {
     version = "1.1.2", date = "2026-12-23",
     cards = {
       {

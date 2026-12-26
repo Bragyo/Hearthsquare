@@ -337,11 +337,14 @@ end
 -- it still finishes its chains, though it may stop); otherwise a
 -- move that crowns; otherwise one that cannot be captured at once; otherwise any.
 -- `random(n)` gives a whole number from 1 to n (math.random by default).
-function Checkers.Choose(state, seat, random)
+-- level "easy": every second move is any move at all. "hard" thinks ahead (Checkers.Think).
+Checkers.levels = true
+function Checkers.Choose(state, seat, random, level)
   if type(state) ~= "table" or seat ~= state.turn then return nil end
   random = random or math.random
   local moves = Checkers.Moves(state, seat)
   if #moves == 0 then return nil end
+  if level == "easy" and random(2) == 1 then return Checkers.Encode(moves[floor(clampInt(random(#moves), 1, #moves))]) end
   local pool = moves
   -- it takes a capture whenever there is one, also when captures are a choice
   local capturing = #moves[1].caps > 0
@@ -356,6 +359,77 @@ function Checkers.Choose(state, seat, random)
   pool = narrow(pool, function(m) return not exposed(state, m) end)
   local pick = pool[floor(clampInt(random(#pool), 1, #pool))]
   return Checkers.Encode(pick)
+end
+
+-- The hard computer looks up to six moves ahead, a few positions a frame (Games' thinkTurn).
+local WORTH = { 10, 10, 17, 17 }
+local function after(state, m) -- Checkers.Apply without the checks: the move comes from Checkers.Moves
+  local board = copyList(state.board)
+  local piece = board[m.from]
+  local wasMan = not isKing(piece)
+  board[m.from] = 0
+  for _, s in ipairs(m.caps) do board[s] = 0 end
+  local land = m.path[#m.path]
+  if wasMan and rowCol(land) == (state.turn == 1 and 8 or 1) then piece = piece + 2 end
+  board[land] = piece
+  return { board = board, turn = 3 - state.turn, quiet = (#m.caps > 0 or wasMan) and 0 or (state.quiet or 0) + 1, free = state.free, stop = state.stop }
+end
+local function worth(state) -- for the player whose turn it is
+  local sum = 0
+  for s = 1, 32 do
+    local p = state.board[s]
+    if p ~= 0 then
+      local v = WORTH[p]
+      if not isKing(p) then local row = rowCol(s); v = v + (owner(p) == 1 and row or 9 - row) * 0.2 end
+      sum = sum + (owner(p) == state.turn and v or -v)
+    end
+  end
+  return sum
+end
+local function look(S, state, depth, alpha, beta)
+  S.nodes = S.nodes + 1
+  if S.nodes % 40 == 0 and coroutine.running() then coroutine.yield() end
+  if (state.quiet or 0) >= Checkers.DRAW_AFTER then return 0 end
+  local moves = Checkers.Moves(state, state.turn)
+  if #moves == 0 then return -1000 - depth end
+  if depth <= 0 and (#moves[1].caps == 0 or depth < -4) then return worth(state) end
+  for _, m in ipairs(moves) do
+    local v = -look(S, after(state, m), depth - 1, -beta, -alpha)
+    if v > alpha then alpha = v end
+    if alpha >= beta then break end
+  end
+  return alpha
+end
+function Checkers.Think(state, seat, random, level)
+  if level ~= "hard" or type(state) ~= "table" or seat ~= state.turn then return nil end
+  local moves = Checkers.Moves(state, seat)
+  if #moves == 0 then return nil end
+  random = random or math.random
+  for i = #moves, 2, -1 do local j = floor(clampInt(random(i), 1, i)); moves[i], moves[j] = moves[j], moves[i] end
+  local S = { nodes = 0, best = moves[1] }
+  local job = { calls = 0 }
+  local co = coroutine.create(function()
+    if #moves == 1 then return end
+    for depth = 2, 6 do
+      local alpha, best = -1e9, nil
+      for _, m in ipairs(moves) do
+        local v = -look(S, after(state, m), depth - 1, -1e9, -alpha)
+        if v > alpha then alpha, best = v, m end
+      end
+      S.best = best
+      for i, m in ipairs(moves) do if m == best then table.remove(moves, i); break end end
+      table.insert(moves, 1, best)
+      if S.nodes > 2500 or math.abs(alpha) >= 900 then return end
+    end
+  end)
+  function job:Work(hurry)
+    self.calls = self.calls + 1
+    if hurry or coroutine.status(co) == "dead" then return Checkers.Encode(S.best) end
+    local ok = coroutine.resume(co)
+    if not ok or coroutine.status(co) == "dead" then return Checkers.Encode(S.best) end
+    return nil
+  end
+  return job
 end
 
 if HSQ.Games and HSQ.Games.Register then HSQ.Games:Register(Checkers) end

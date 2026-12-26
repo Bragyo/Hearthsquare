@@ -45,6 +45,8 @@ local function labelled(control, text)
   return control
 end
 
+local RAID_ICON, BOSS_ICON = "Interface\\Icons\\INV_Misc_Head_Dragon_01", "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01"
+
 -- A smaller heading inside a card.
 local function subHead(parent, text) return W.Text(parent, text, "GameFontNormal") end
 
@@ -396,6 +398,12 @@ local function masterTab(f)
   -- loot session
   local sesCard = W.Card(f, L["Loot session"])
   HSQ.Help:Anchor("loot.master.session", sesCard)
+  -- the live loot of a raid, in its own black windows (UI/RaidLootSetup.lua)
+  local raidBtn = W.Button(sesCard, L["Raid loot"], 130, function()
+    if HSQ.RaidLoot:Active() then HSQ.RaidLootWindows:ShowList() else HSQ.RaidLootSetup:Open() end
+  end, "stone")
+  raidBtn:SetPoint("TOPRIGHT", sesCard, "TOPRIGHT", -12, -7)
+  W.AttachHelp(raidBtn, L["Raid loot"], L["Set up and run the loot of a raid: soft reserves, rolls, winners and handing out. You can also try it alone."])
   local sb = sesCard.body
   local sesInfo = W.Text(sb, "", "GameFontHighlightSmall")
   sesInfo:SetPoint("TOPLEFT", 0, 0)
@@ -808,11 +816,7 @@ local function charterTab(f)
     r:SetHeight(ROW)
     r:SetPoint("TOPLEFT", scroll.child, "TOPLEFT", 0, -(i - 1) * ROW)
     r:SetPoint("TOPRIGHT", scroll.child, "TOPRIGHT", 0, -(i - 1) * ROW)
-    if HSQ.Skin and HSQ.Skin:Enabled() and i % 2 == 0 then
-      local zebra = r:CreateTexture(nil, "BACKGROUND")
-      zebra:SetAllPoints()
-      zebra:SetColorTexture(HSQ.Skin:Role("zebra"))
-    end
+    W.Stripe(r, i)
     -- the rule picked for changing
     r.mark = r:CreateTexture(nil, "BORDER")
     r.mark:SetAllPoints()
@@ -1234,7 +1238,8 @@ local function warmarksTab(f)
     local mine = HSQ.Alts and HSQ.Alts:MainOf(me) or me
     local rows = {}
     for name, r in pairs(Warmarks:Standings(team)) do
-      rows[#rows + 1] = { name = name, bal = r.bal, ep = math.floor(r.ep + 0.5), gp = math.floor(r.gp + 0.5),
+      local m = HSQ.Members:Get(name)
+      rows[#rows + 1] = { name = name, wood = m and m.class, bal = r.bal, ep = math.floor(r.ep + 0.5), gp = math.floor(r.gp + 0.5),
         pr = string.format("%.2f", r.pr), sort = cfg.preset == "ratio" and r.pr or r.bal, selected = name == mine }
     end
     table.sort(rows, function(a, b) if a.sort ~= b.sort then return a.sort > b.sort end return a.name < b.name end)
@@ -1391,11 +1396,12 @@ local function howTab(f)
 end
 
 ---------------------------------------------------------------------------
--- History: every award, newest first, with a search
+-- History: the loot log (Loot/LootLog.lua): raid nights, their bosses, who got what
 ---------------------------------------------------------------------------
 local function historyTab(f)
-  local query, picked, pickedKey = "", nil, nil
-  local search = W.SearchBox(f, 240, L["Search by player or item"], function(text) query = text; f:Refresh() end)
+  local query, picked, pickedKey, open = "", nil, nil, {}
+  local Log = HSQ.LootLog
+  local search = W.SearchBox(f, 240, L["Player, item, boss or raid"], function(text) query = text; f:Refresh() end)
   search:SetPoint("TOPLEFT", 0, -1)
   HSQ.Help:Anchor("loot.history.search", search)
   local export = W.Button(f, L["Export"], 90, function() HSQ.Export:Show("loot") end, "stone")
@@ -1408,6 +1414,9 @@ local function historyTab(f)
     end)
   end, "stone")
   dispute:SetPoint("RIGHT", export, "LEFT", -6, 0)
+  local window = W.Button(f, L["Own window"], 110, function() HSQ.RaidLootWindows:ShowLog() end, "stone")
+  window:SetPoint("RIGHT", dispute, "LEFT", -6, 0)
+  W.AttachHelp(window, L["Loot log"], L["The same list in a small window of its own, for the raid."])
   HSQ.Help:Anchor("loot.history.dispute", dispute)
   HSQ.Help:Anchor("loot.history.export", export)
 
@@ -1432,7 +1441,7 @@ local function historyTab(f)
   local function layout()
     local w = f:GetWidth()
     if type(w) ~= "number" or w < 10 then return end
-    search:SetWidth(clamp(w - 170 - 90 - 6 - 16, 140, 260))
+    search:SetWidth(clamp(w - 170 - 90 - 110 - 12 - 16, 140, 260))
     card:ClearAllPoints()
     card:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(24 + SPACE))
     card:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
@@ -1443,17 +1452,32 @@ local function historyTab(f)
     layout()
     picked = nil
     local rows = {}
-    for _, x in ipairs(Session:History(query)) do
-      local row = itemRow(x.link)
-      row.line = (x.to or "") .. DOT .. date("%d %b %H:%M", x.t) .. ((x.why or "") ~= "" and (DOT .. x.why) or "")
-      row.right = (x.price and x.price > 0) and tostring(x.price) or ""
-      row.item, row.to = x.link or "", x.to
-      row.key = tostring(x.t) .. ":" .. (x.link or "") .. ":" .. tostring(x.to)
-      row.onClick = pick
-      if row.key == pickedKey then row.selected, picked = true, row end
+    local list_, total = Log:Rows(query, open)
+    for _, d in ipairs(list_) do
+      local row
+      if d.night then
+        local g = d.night
+        row = { icon = RAID_ICON, title = Log.NightTitle(g),
+          line = Util.Plural(g.n, L["1 item"], L["%d items"]) .. (g.owed > 0 and DOT .. string.format(L["%d to hand out"], g.owed) or ""),
+          right = d.open and L["Close"] or L["Open"], onClick = function() open[g.key] = not d.open; f:Refresh() end }
+      elseif d.boss then
+        row = { icon = BOSS_ICON, title = Log.BossTitle(d.boss), line = Util.Plural(#d.boss.items, L["1 item"], L["%d items"]) }
+      else
+        local x = d.e
+        row = itemRow(x.link or x.item)
+        row.line = (x.to or "") .. DOT .. date("%H:%M", x.t) .. ((x.why or "") ~= "" and (DOT .. x.why) or "")
+        row.right = x.owed and L["To hand out"] or (x.price and x.price > 0) and tostring(x.price) or ""
+        row.item, row.to = x.link or "", x.to
+        row.key = tostring(x.t) .. ":" .. (x.link or "") .. ":" .. tostring(x.to)
+        -- (only a record of the guild can be disputed)
+        if x.guild then
+          row.onClick = pick
+          if row.key == pickedKey then row.selected, picked = true, row end
+        end
+      end
       rows[#rows + 1] = row
     end
-    countText:SetText(HSQ.Util.Plural(#rows, L["1 item"], L["%d items"]))
+    countText:SetText(HSQ.Util.Plural(total, L["1 item"], L["%d items"]))
     list:SetData(rows)
     -- (greyed until an award is picked, and it says why)
     dispute:SetEnabledWhy(picked ~= nil, L["Click an award first."])
@@ -1478,10 +1502,15 @@ local function build(body)
   body.frames = frames
   tabs:SetPoint("TOPLEFT", 0, 0)
   tabs:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+  local kit = W.Hall()
+  if kit then kit:PlaceTabs(tabs, body) end
   for _, t in ipairs(TABS) do
     local fr = CreateFrame("Frame", nil, body)
-    fr:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", 0, -10)
-    fr:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
+    if kit then kit:PlaceTab(fr, body)
+    else
+      fr:SetPoint("TOPLEFT", tabs, "BOTTOMLEFT", 0, -10)
+      fr:SetPoint("BOTTOMRIGHT", body, "BOTTOMRIGHT", 0, 0)
+    end
     if t.key == "master" then
       -- the loot master's desk is taller than the window, so it scrolls
       -- (the tab sets its own height from its cards)
@@ -1507,7 +1536,7 @@ local function build(body)
     end
   end)
   -- each registered once, for the whole page: only the tab that is showing is refreshed
-  for _, ev in ipairs({ "LEDGER_CHANGED", "RESERVES_CHANGED", "LOOT_SESSION_CHANGED", "LOOT_PRACTICE_CHANGED", "ATLAS_NAMES" }) do
+  for _, ev in ipairs({ "LEDGER_CHANGED", "RESERVES_CHANGED", "LOOT_SESSION_CHANGED", "LOOT_PRACTICE_CHANGED", "LOOT_LOG_CHANGED", "ATLAS_NAMES" }) do
     HSQ:On(ev, function() if body:IsVisible() then body.Refresh() end end)
   end
 end

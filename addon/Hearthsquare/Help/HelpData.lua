@@ -762,13 +762,16 @@ Help:Add("loot.how", {
 
 Help:Add("loot.master", {
   title = L["Loot master"],
-  purpose = L["Start and run a loot session."],
+  purpose = L["Set up and run the loot of a raid."],
   can = {
+    L["Press Raid loot to choose the rules and run every drop from one window."],
     L["Open a reserve sheet for the raid."],
     L["Add hard reserves and priority lists."],
-    L["Start a loot session and hand out items."],
   },
-  tips = { L["Lock the sheet before the pull so nobody changes a reserve."] },
+  tips = {
+    L["Lock the sheet before the pull so nobody changes a reserve."],
+    L["Type /hsq raidloot to open Raid loot, and /hsq lootlog to see who got what."],
+  },
   needs = L["Officers and the team's raid leaders only."],
   waits = L["this page fills when a reserve sheet or a loot session is open."],
   steps = {
@@ -824,18 +827,18 @@ Help:Add("loot.warmarks", {
 
 Help:Add("loot.history", {
   title = L["History"],
-  purpose = L["Every item given out, to whom and why."],
+  purpose = L["Every item from your raids: who got it, from which boss, when and why."],
   can = {
-    L["Search by player or item."],
-    L["Click an award to pick it."],
+    L["Search by player, item, boss or raid."],
+    L["Click a raid night to open or close it."],
     L["Dispute an award that looks wrong."],
   },
   tips = { L["A dispute goes to the officers with the item and the player."] },
   waits = L["this page fills when loot has been given out."],
   steps = {
-    { at = "loot.history.search", text = L["Type a player or an item."] },
-    { at = "loot.history.list", text = L["Each award. Click one to pick it."] },
-    { at = "loot.history.dispute", text = L["Tell the officers what went wrong with the picked award."] },
+    { at = "loot.history.search", text = L["Type a player, an item, a boss or a raid."] },
+    { at = "loot.history.list", text = L["Raid nights, their bosses, and who got what. Items you saw in other people's raids are only on your PC."] },
+    { at = "loot.history.dispute", text = L["Click an award of the guild to pick it, then tell the officers what went wrong."] },
     { at = "loot.history.export", text = L["Copy the history out as text."] },
   },
 })
@@ -1140,6 +1143,7 @@ Help:Add("artisans.book", {
     L["Find the recipe scrolls you carry that a guildmate needs."],
   },
   tips = {
+    L["See where a recipe comes from: press \"Where to get it\"."],
     L["Only guildmates who shared a profession's list are counted."],
     L["The same count shows in a recipe scroll's tooltip."],
   },
@@ -1158,15 +1162,19 @@ Help:Add("artisans.mine", {
   purpose = L["Your professions, and every recipe of them: the ones you know and the ones you do not."],
   can = {
     L["See your professions and which cooldowns are ready."],
-    L["See which recipes you do not know yet."],
+    L["See which recipes you do not know yet, and where to get them."],
     L["Mark a recipe you want, so guildmates who find it think of you."],
   },
-  tips = { L["Open each profession window once so Hearthsquare remembers it."] },
+  tips = {
+    L["Open each profession window once so Hearthsquare remembers it."],
+    L["Shift-click a source to put it into your chat."],
+    L["The sources come with the Hearthsquare Loot Data add-on. Point at one to see whether players saw it in Forever."],
+  },
   waits = L["this page fills when you have opened a profession window."],
   steps = {
     { at = "artisans.mine.tiles", text = L["Your professions, the recipes you know, ready cooldowns and the recipes you do not know."] },
     { at = "artisans.mine.cards", text = L["One card for each profession you share."] },
-    { at = "artisans.mine.recipes", text = L["Every recipe of the picked profession, with a tick or a cross."] },
+    { at = "artisans.mine.recipes", text = L["Every recipe of the picked profession, with a tick or a cross, and where to get the picked one."] },
   },
 })
 
@@ -1539,12 +1547,13 @@ Help:Add("games.play", {
   purpose = L["Play a quick game with a guildmate or a friend who is online."],
   can = {
     L["Pick a game and a player."],
-    L["Invite someone, or answer an invite."],
     L["Play the computer on your own."],
+    L["Lead an army in Banners over Azeroth."],
   },
   tips = { L["Both players need Hearthsquare. Games are free and nothing is staked."] },
   waits = L["this page fills when guildmates or friends with Hearthsquare are online."],
   steps = {
+    { at = "games.play.banners", text = L["Banners over Azeroth, the war game: against the computer or with up to three guildmates."] },
     { at = "games.play.game", text = L["Pick Deathroll, Checkers or Chess."] },
     { at = "games.play.players", text = L["Pick someone who is online."] },
     { at = "games.play.invite", text = L["Sends the invite. They get a pop-up."] },
@@ -1592,7 +1601,7 @@ Help:Add("games.rules", {
   purpose = L["The rules of each game, in plain words."],
   can = {
     L["Pick a game at the top."],
-    L["Read the rules of Deathroll, Checkers and Chess."],
+    L["Read the rules of every game."],
     L["Learn what the sealed dice are."],
   },
   tips = { L["A king is a piece that reached the far row. It moves backward too."] },
@@ -1652,8 +1661,8 @@ Help:Add("settings", {
   tips = {
     L["Point at any setting to read what it does. Under Help you can start the tutorials again."],
     L["Milestones: Notifications has a switch for each kind of big moment you want to see. Privacy decides whether your own are announced."],
-    L["In a guild with more than 50 active members only the big moments pop up. The gear on the recent moments box changes it."],
-    L["A milestone notice shows above the middle of the screen for five seconds. Let it go and the moment waits in the recent moments box. Click it away and it does not."],
+    L["In a guild with more than 50 active members only the big moments pop up. Settings, Notifications changes it."],
+    L["A milestone notice shows for a few seconds. Let it go and the moment is kept: click the number on the minimap button to see it. Click the notice away and it is not."],
   },
   steps = {
     { at = "settings.search", text = L["Type a word to find a setting in any group."] },

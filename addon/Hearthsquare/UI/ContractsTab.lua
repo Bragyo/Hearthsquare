@@ -291,7 +291,7 @@ local function contractsTab(f)
   -- what you can offer, beside the button (over two lines on a narrow card)
   local spare = W.Text(fb, "", "GameFontDisableSmall")
   spare:SetPoint("LEFT", post, "RIGHT", 8, 0)
-  spare:SetPoint("RIGHT", fb, "RIGHT", 0, 0)
+  if W.Hall() then spare:SetWidth(170) else spare:SetPoint("RIGHT", fb, "RIGHT", 0, 0) end
   spare:SetWordWrap(true)
   if spare.SetMaxLines then spare:SetMaxLines(2) end
 

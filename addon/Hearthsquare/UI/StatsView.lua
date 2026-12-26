@@ -101,7 +101,7 @@ local function makeHead(parent)
   h.rule:SetPoint("BOTTOMLEFT", 0, 3)
   h.rule:SetPoint("BOTTOMRIGHT", 0, 3)
   -- (the roster's tick box: "Group alts under mains")
-  local cb = CreateFrame("CheckButton", nil, h, "UICheckButtonTemplate")
+  local cb = W.CheckBox(h)
   cb:SetSize(22, 22)
   cb:SetPoint("RIGHT", -1, 1)
   cb.label = W.Text(cb, "", "GameFontHighlightSmall", "RIGHT")
@@ -173,7 +173,8 @@ local function rowsOf(self, rows, y, width, pins)
     r:SetWidth(width)
     r:SetPoint("TOPLEFT", self.content, "TOPLEFT", 0, -y)
     r.bg:SetColorTexture(HSQ.Skin:Role("zebra"))
-    r.bg:SetShown(i % 2 == 1)
+    r.bg:SetShown(i % 2 == 1 and not W.Hall())
+    if W.Hall() and not r.hallLine then r.hallLine = W.Hall():RowLine(r) end
     r.key, r.pinned = row.key, row.pinned and true or false
     local right = pins and PIN_W or 4
     r.place:ClearAllPoints()

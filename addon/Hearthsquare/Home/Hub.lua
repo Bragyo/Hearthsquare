@@ -146,6 +146,9 @@ SOURCES.raid = function(me, now)
   local toWarRoom = open("warroom")
   out.headline = plain(tostring(nextEv.title or "")) .. ": " .. whenText(nextEv.when, now)
   out.urgent = nextEv.when - now < 3600
+  -- where it goes, for the card's picture (the new look)
+  local okPlace, place = pcall(function() return HSQ.Atlas and HSQ.Atlas:PictureOf(tostring(nextEv.title or "")) end)
+  if okPlace and type(place) == "table" then out.place = place end
 
   local signups = Events.Signups and Events:Signups(nextEv.id) or {}
   local mine = signups[me]
@@ -805,8 +808,23 @@ function Hub:Toggle(id, on)
   return true
 end
 
+-- Fold a card up to its name, or open it again (the new look). Kept with my cards.
+function Hub:Folded(id)
+  local s = store()
+  return s ~= nil and type(s.folded) == "table" and s.folded[id] == true
+end
+function Hub:Fold(id, on)
+  local s = store()
+  if not s or not self.BY_ID[id] then return false end
+  if type(s.folded) ~= "table" then s.folded = {} end
+  s.folded[id] = on and true or nil
+  HSQ:Fire("HUB_CHANGED")
+  return true
+end
+
 -- Move a card up (-1) or down (+1) among the cards of its own size: big cards
 -- share the left column and small ones the right, so that is the order seen.
+-- (The new look has one wall for all of them, so there it moves past any card.)
 function Hub:Move(id, delta)
   local card = self.BY_ID[id]
   if not card or (delta ~= 1 and delta ~= -1) then return false end
@@ -814,7 +832,8 @@ function Hub:Move(id, delta)
   for i, shown in ipairs(list) do if shown == id then at = i end end
   if not at then return false end
   local other = at + delta
-  while list[other] and not (self.BY_ID[list[other]].size == card.size and self:Allowed(list[other])) do other = other + delta end
+  local wall = HSQ.NewLook and HSQ.NewLook:On()
+  while list[other] and not ((wall or self.BY_ID[list[other]].size == card.size) and self:Allowed(list[other])) do other = other + delta end
   if not list[other] then return false end
   list[at], list[other] = list[other], list[at]
   self:SetShown(list)

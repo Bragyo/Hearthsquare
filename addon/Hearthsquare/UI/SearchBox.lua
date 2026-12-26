@@ -222,6 +222,7 @@ end
 function SearchBox:Place()
   local parts, box = self.parts, self.box
   if not (parts and box) then return end
+  if parts.hall then return HSQ.HallFrame:PlaceSearch(self) end
   local function sw(fs) return fs and fs.GetStringWidth and num(fs:GetStringWidth()) or 0 end
   local widths = {
     title = sw(parts.title), subtitle = sw(parts.subtitle), online = sw(parts.online),
