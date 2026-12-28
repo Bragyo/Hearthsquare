@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.2 (2026-12-28)
+
+### Changed
+- **Banners over Azeroth, attacking:** every land you can attack is red now and shows your chance to take it. Click it, choose how many armies go, and press Attack.
+  - **Your armies:** the armies you send fight until the land is yours or none of them is left, and those who are left move in. The question how many move in is gone. "One throw only" throws the dice once.
+  - **Who attacks:** your strongest army beside the land is picked for you. Click a land of your own to choose another one.
+  - **A list of attacks:** the panel beside the map lists every attack you can make, the best chance on top, each with its own Attack button.
+  - **The game says why:** a click on a land you cannot attack tells you the reason. In the first round only wild lands can be attacked, and the game says so now.
+
+### Fixed
+- **Banners over Azeroth:** the picture of a battle stayed on the map after a throw that did not take the land, and you could not click the lands under it. It goes away by itself now, or with a click.
+
 ## 2.0.1 (2026-12-28)
 
 ### New

@@ -6,6 +6,7 @@
 --   local b = HSQ.BannersBoard.New(parent, scale)   b.frame: D.W x D.H times scale
 --   b:Show(view, races)          the state of the war (game.view())
 --   b:Mark(from, targets, to)    the land picked, the lands it can go to ({ [id] = "attack"|"march" }), the one chosen
+--   b:Chances({ [id] = percent } or nil)   a plate under the banner of a land: the chance to take it
 --   b:March(from, to, race, seconds, done)   soldiers on the real road (through `through`, own lands)
 --   b.onClick(id), b.onHover(id or nil); b:Tick(dt)
 local _, HSQ = ...
@@ -17,6 +18,7 @@ local D, K, Stage = HSQ.BannersData, HSQ.WarKit, HSQ.BannersStage
 local MEDIA = "Interface\\AddOns\\Hearthsquare\\Media\\War\\"
 local SPOT_X, SPOT_Y = -14, 18 -- where a figure stands, from the middle of its land
 local BANNER_X, BANNER_Y = { soldier = 19, rider = 24, machine = 30 }, 2 -- its banner hangs clear of it
+local PLATE_Y, PLATE_W, PLATE_H = 31, 46, 20 -- the chance to take a land, under its banner
 
 -- The color of each army, far enough apart to tell on the map
 Board.COLOR = {
@@ -307,6 +309,11 @@ function Board:At(x, y)
       local dx, dy = x - e.x, y - e.y
       local d = dx * dx + dy * dy
       if d < 24 * 24 and (not near or d < near) then best, near = id, d end
+      if e.plate and e.plate.on then
+        dy = dy - PLATE_Y
+        d = dx * dx + dy * dy
+        if math.abs(dx) < PLATE_W / 2 and math.abs(dy) < PLATE_H / 2 and (not near or d < near) then best, near = id, d end
+      end
       if e.kind then
         dx, dy = x - (e.z.x + SPOT_X), y - (e.z.y + SPOT_Y - 20)
         d = dx * dx + dy * dy
@@ -332,17 +339,32 @@ function Board:Hover(id)
   if self.onHover then self.onHover(id) end
 end
 
+local HALO = { { -1.6, 0 }, { 1.6, 0 }, { 0, 1.6 }, { 0, -1.6 } }
 -- A land's bright border: pointed at, picked, or somewhere the picked army can go.
 function Board:Glow(id)
   local e = self.tokens[id]
   local kind = id == self.from and "from" or id == self.to and "to" or self.targets and self.targets[id] or id == self.over and "over" or nil
+  if kind == "to" and self.targets and self.targets[id] == "march" then kind = "march" end
+  local aim = kind == "attack" or kind == "to"
+  if e.halo then for _, t in ipairs(e.halo) do t:SetShown(aim) end end
   if not kind then if e.glow then e.glow:Hide(); e.pulse = nil end return end
+  if aim and not e.halo then
+    -- a light border alone is lost on the yellow map: a broad red one lies under it
+    e.halo = {}
+    for i, at in ipairs(HALO) do
+      local t = border(self.ground, e.z, 2)
+      t:ClearAllPoints()
+      t:SetPoint("TOPLEFT", self.ground, "TOPLEFT", e.z.border[6] + at[1], -e.z.border[7] + at[2])
+      t:SetVertexColor(0.92, 0.05, 0.02) -- fixed color: the red of lands that can be attacked, on the map
+      e.halo[i] = t
+    end
+  end
   if not e.glow then
     e.glow = border(self.ground, e.z, 3)
     e.glow:SetBlendMode("ADD")
   end
   local r, g, bl = 1, 0.93, 0.70 -- fixed color: marks on the map: white gold picked, red to attack, green to march
-  if kind == "attack" or kind == "to" then r, g, bl = 1, 0.32, 0.18 elseif kind == "march" then r, g, bl = 0.45, 1, 0.45 end
+  if aim then r, g, bl = 1, 0.32, 0.18 elseif kind == "march" then r, g, bl = 0.45, 1, 0.45 end
   e.glow:SetVertexColor(r, g, bl)
   e.glow:SetAlpha(1)
   e.glow:Show()
@@ -353,6 +375,35 @@ function Board:Mark(from, targets, to)
   self.from, self.targets, self.to = from, targets, to
   for id in pairs(self.tokens) do self:Glow(id) end
   self:Arrow(from, to)
+end
+
+-- The chance to take a land, on a small plate under its banner: green is good, gold is
+-- a gamble, red is bad.
+function Board:Chances(list)
+  for id, e in pairs(self.tokens) do
+    local p, n = e.plate, list and e.on and list[id]
+    if n and not p then
+      p = { rim = K.Fill(self.top, "dark", 1, "OVERLAY", 1), fill = K.Fill(self.top, "dark", 1, "OVERLAY", 2), text = K.Text(self.top, 14, "white", nil, "CENTER") }
+      p.rim:SetSize(PLATE_W, PLATE_H); p.fill:SetSize(PLATE_W - 4, PLATE_H - 4)
+      p.fill:SetPoint("CENTER", p.rim); p.text:SetPoint("CENTER", p.rim, 0, 0)
+      p.text:SetDrawLayer("OVERLAY", 3)
+      e.plate = p
+    end
+    if p then
+      p.on = n and true or nil
+      for _, k in ipairs({ "rim", "fill", "text" }) do p[k]:SetShown(p.on == true) end
+      if n then
+        p.rim:ClearAllPoints()
+        p.rim:SetPoint("CENTER", self.top, "TOPLEFT", e.x, -(e.y + PLATE_Y))
+        p.fill:SetColorTexture(Board.Odds(n))
+        p.text:SetText(n .. "%")
+      end
+    end
+  end
+end
+function Board.Odds(percent)
+  if percent >= 75 then return 0.17, 0.50, 0.15, 1 elseif percent >= 50 then return 0.70, 0.47, 0.06, 1 end -- fixed color: the plates of the odds
+  return 0.66, 0.13, 0.09, 1
 end
 
 -- A thick line along the road from one land to the other

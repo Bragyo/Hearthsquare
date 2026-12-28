@@ -2,7 +2,7 @@
 ## Title: Hearthsquare
 ## Notes: Your guild's home: roster, chat, raids, loot, points, events and more, for any guild.
 ## Author: Hearthsquare
-## Version: 2.0.1
+## Version: 2.0.2
 ## X-License: GPL-3.0
 ## SavedVariables: HSQ_DB
 ## OptionalDeps: Hearthsquare_LootData
@@ -124,6 +124,7 @@ Games/Chess.lua
 Games/PartyRoll.lua
 Games/BannersData.lua
 Games/BannersRules.lua
+Games/BannersOdds.lua
 Games/BannersFair.lua
 Games/BannersTable.lua
 Games/Banners.lua

@@ -26,6 +26,17 @@ end
 
 HSQ.WhatsNewData = {
   {
+    version = "2.0.2", date = "2026-12-28",
+    cards = {
+      {
+        id = "bannersattack", icon = "Interface\\Icons\\INV_BannerPVP_02",
+        title = L["Banners over Azeroth: attacking is easy now"],
+        text = L["Every land you can attack is red and shows your chance to take it. Click it, choose how many armies go, and press Attack. Those who are left of them move in. Click a land of your own first when you want to say who attacks, or pick from the new list beside the map."],
+        open = function() HSQ.BannersWar:Open() end,
+      },
+    },
+  },
+  {
     version = "2.0.1", date = "2026-12-28",
     cards = {
       {

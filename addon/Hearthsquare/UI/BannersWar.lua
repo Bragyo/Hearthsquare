@@ -8,6 +8,7 @@
 local _, HSQ = ...
 local War = HSQ:NewModule("BannersWar")
 local K, B, Board, D = HSQ.WarKit, HSQ.Banners, HSQ.BannersBoard, HSQ.BannersData
+local Odds = HSQ.BannersOdds
 local L, Util, W = HSQ.L, HSQ.Util, HSQ.Widgets
 local fmt = string.format
 
@@ -202,8 +203,8 @@ end
 function War.Rules()
   return {
     L["Two to four armies fight over the 43 lands of Kalimdor and the Eastern Kingdoms. Your army starts in its capital. Lands nobody holds have their own defenders."],
-    L["Your turn has three steps. Muster: place your fresh armies on your lands. Attack: as often as you like, from a land with two armies or more into a land beside it. March: move armies once between your own lands, and your turn ends."],
-    L["You throw up to three dice, the defender up to two, or three in a city. The highest dice are compared, then the next. The lower one loses an army; a tie goes to the defender."],
+    L["Your turn has three steps. Muster: place your fresh armies on your lands. Attack: as often as you like. Click a red land, choose how many armies attack, and those who are left of them move in. March: move armies once between your own lands, and your turn ends."],
+    L["You throw up to three dice, the defender up to two, or three in a city. The highest dice are compared, then the next. The lower one loses an army; a tie goes to the defender. The number under a land is your chance to take it."],
     L["Fresh armies come from your lands, your cities and whole realms. Take at least one land in your turn and you get a spoil. Three spoils bring more armies."],
     L["Roads, boats, zeppelins and the Deeprun Tram join lands that do not touch. There are five ways to play, each with its own goal."],
   }
@@ -262,7 +263,10 @@ function War:BuildWar()
   p.text = K.Text(p, 14, "ink", nil, "CENTER")
   p.text:SetPoint("TOP", 0, -46); p.text:SetWidth(w - 40); p.text:SetHeight(52)
   p.text:SetWordWrap(true); p.text:SetJustifyV("MIDDLE")
-  p.step = K.Stepper(p, w - 48, L["All"], function() War:Panel() end)
+  p.step = K.Stepper(p, w - 48, L["All"], function(n)
+    if War.to and War.view.phase == "attack" and War.mode == "attack" then War.force = n end
+    War:Panel()
+  end)
   p.step:SetPoint("TOP", 0, -104)
   p.dice = {}
   for n = 1, 3 do
@@ -279,6 +283,7 @@ function War:BuildWar()
   p.third = K.Button(p, w - 48, 38, "stone", "", function() War:Press("third") end)
   p.third:SetPoint("TOP", 0, -248)
   self.panel = p
+  self:BuildList(p, w)
   -- how the armies stand
   local t = K.Paper(war, L["The war table"])
   t:SetPoint("TOPLEFT", p, "BOTTOMLEFT", 0, -6); t:SetSize(w, 304)
@@ -312,6 +317,7 @@ function War:ShowWar()
   if self.onGame ~= B.game then -- another war than the one drawn last
     self.onGame = B.game
     self.log, self.from, self.to, self.mode, self.keep, self.seen, self.throw = {}, nil, nil, "attack", nil, nil, 3
+    self.own, self.force, self.left, self.moveIn, self.said = nil, nil, nil, nil, nil
     self.happened.at = 0
     self.battle:Hide()
     self.resultSeen = nil
@@ -319,8 +325,9 @@ function War:ShowWar()
   local g = B.game
   f.title:SetText(B.ModeName(g.mode))
   f.board:Halt()
-  self.busy = 0
+  self.busy = self.moveIn and 0.01 or 0 -- (closed in the middle: the winners still move in)
   self:Sync()
+  if self:Turn() == "me" and self.view.phase == "attack" then self:Pick(nil) end
 end
 
 -- Everything as it stands now, without any movement.
@@ -382,6 +389,7 @@ local function fill(p, what)
       p.step:Range(what.step[1], what.step[2], what.step[3])
     end
   end
+  War:FillList(what.list)
   for n, b in ipairs(p.dice) do
     b:SetShown(what.dice ~= nil)
     if what.dice then b:SetOn(n <= what.dice); b:SetLook(n == War.throw and "gold" or "stone") end
@@ -448,6 +456,8 @@ function War:Panel()
   elseif s.phase == "occupy" then
     local b = s.battle
     local most = pos[b.from].armies - 1
+    if self.moveIn then return fill(p, { title = fmt(L["%s is yours!"], where(b.to)), text = fmt(L["%s move in."], War.Armies(self.moveIn)) }) end
+    -- (only after a reload in between: how many attacked is not known any more)
     return fill(p, { title = fmt(L["%s is yours!"], where(b.to)), text = fmt(L["How many armies move in? At least %d must."], b.minimum),
       step = { b.minimum, most, most, key = "occupy" .. s.seq },
       main = { L["Move in"], function() War:Order({ kind = "occupy", n = p.step.value }) end, playing } })
@@ -464,31 +474,128 @@ function War:Panel()
       second = { ready and L["End the turn, no march"] or L["End the turn"], function() War:Order({ kind = "pass" }) end },
       third = { L["Back to attacks"], function() War:Mode("attack") end } })
   end
-  local ready = from and to
-  local most = from and math.min(3, pos[from].armies - 1) or 0
-  if ready then self.throw = math.max(1, math.min(self.throw or 3, most)) end
   if self.keep then
-    return fill(p, { title = L["Attack"], text = fmt(L["From %s to %s, %d against %d."], where(self.keep.from), where(self.keep.to), pos[self.keep.from].armies, pos[self.keep.to].armies),
+    return fill(p, { title = fmt(L["Attack %s"], where(self.keep.to)), text = fmt(L["From %s, %d against %d."], where(self.keep.from), self.left or 0, pos[self.keep.to].armies),
       main = { L["Stop"], function() War.keep = nil; War:Panel() end } })
   end
-  return fill(p, { title = L["Attack"], text = not from and (self:CanAny() and L["Pick a land of yours with two armies or more. The red lands are the ones it can attack."] or L["None of your lands can attack now."])
-      or not to and fmt(L["From %s to where? The red lands can be attacked."], where(from))
-      or fmt(L["From %s to %s, %d against %d."], where(from), where(to), pos[from].armies, pos[to].armies) .. "\n" .. L["Pick how many dice you throw."],
-    dice = ready and most or nil,
-    main = ready and { L["Throw the dice"], function() War:Throw() end, playing } or nil,
-    second = ready and { L["Attack until it ends"], function() War.keep = { from = from, to = to }; War:Throw() end, playing,
-      tip = L["Throws again and again until the land is yours or you have 3 armies left. You can stop it at any time."] } or nil,
+  if from and to then
+    local n, most = self:Force(), pos[from].armies - 1
+    return fill(p, { title = fmt(L["Attack %s"], where(to)),
+      text = fmt(L["From %s, %d against %d."], where(from), n, pos[to].armies) .. "\n" .. fmt(L["Your chance to take it: %d%%"], Odds.Percent(n, pos[to].armies, D.ZONES[to].city)),
+      step = { 1, most, n, key = "attack" .. from .. ":" .. to .. ":" .. s.seq },
+      main = { fmt(L["Attack with %d"], n), function() War:Attack() end, playing,
+        tip = L["The armies you send fight until the land is yours or none of them is left. Those who are left move in. You can stop at any time."] },
+      second = { L["One throw only"], function() War:Throw() end, playing },
+      third = { L["Back to the list"], function() War:Pick(nil) end, playing } })
+  end
+  local list = self:Attacks(self.own and from or nil)
+  local text = #list == 0 and L["None of your lands can attack now."]
+    or self.own and from and fmt(L["%s attacks. Which land?"], where(from))
+    or self:Truce() and L["First round: only wild lands can be attacked."]
+    or L["Click a red land, or pick one here."]
+  return fill(p, { title = L["Attack"], list = { text = text, rows = list },
     third = { L["End attacks, march"], function() War:Mode("march") end, playing } })
 end
 
-function War:CanAny()
-  local g, s = B.game, self.view
+-- In the first round of the Eight Cities nobody attacks another army yet.
+function War:Truce() return B.game.mode == "cities" and self.view.round == 1 end
+
+-- Every land I can attack (or that one land of mine can), the best chance first:
+-- { to, from (my strongest land beside it), n (armies that can go), d (defenders), p (chance) }
+function War:Attacks(only)
+  local g, s, best = B.game, self.view, {}
   for a, c in pairs(s.pos) do
-    if c.owner == s.seat and c.armies > 1 then
-      for b in pairs(Board.Roads()[a] or {}) do if s.pos[b] and g.canAttack(a, b, mySeat()) then return true end end
+    if c.owner == s.seat and c.armies > 1 and (not only or a == only) then
+      for b in pairs(Board.Roads()[a] or {}) do
+        local e = best[b]
+        if s.pos[b] and (not e or c.armies - 1 > e.n or c.armies - 1 == e.n and a < e.from) and g.canAttack(a, b, mySeat()) then
+          best[b] = { to = b, from = a, n = c.armies - 1, d = s.pos[b].armies }
+        end
+      end
     end
   end
-  return false
+  local list = {}
+  for b, e in pairs(best) do e.p = Odds.Percent(e.n, e.d, D.ZONES[b].city); list[#list + 1] = e end
+  table.sort(list, function(x, y) if x.p ~= y.p then return x.p > y.p end return x.to < y.to end)
+  return list
+end
+
+-- How many armies go: what I chose, else all but the one that stays.
+function War:Force()
+  local c = self.from and self.view.pos[self.from]
+  local most = c and c.armies - 1 or 1
+  return math.max(1, math.min(self.force or most, most))
+end
+
+---------------------------------------------------------------------------
+-- The attacks I can make, as a list
+---------------------------------------------------------------------------
+local ROWS = 5
+function War:BuildList(p, w)
+  local l = CreateFrame("Frame", nil, p)
+  l:SetPoint("TOPLEFT", 24, -42); l:SetSize(w - 48, 202)
+  l.text = K.Text(l, 14, "ink", nil, "CENTER")
+  l.text:SetPoint("TOP"); l.text:SetSize(w - 48, 18)
+  l.at, l.rows = 0, {}
+  for i = 1, ROWS do
+    local r = CreateFrame("Button", nil, l)
+    r:SetSize(w - 48, 34)
+    r:SetPoint("TOPLEFT", 0, -22 - (i - 1) * 36)
+    K.Fill(r, "wine", 0.92):SetAllPoints()
+    r.edge = K.Edge(r, "dark", 1)
+    r.plate = K.Fill(r, "dark", 1, "ARTWORK")
+    r.plate:SetPoint("LEFT", 5, 0); r.plate:SetSize(46, 24)
+    r.odds = K.Text(r, 14, "white", nil, "CENTER")
+    r.odds:SetPoint("CENTER", r.plate)
+    r.name = K.Text(r, 14, "cream"); r.name:SetPoint("TOPLEFT", 58, -3); r.name:SetPoint("RIGHT", -88, 0)
+    r.line = K.Text(r, 11, "soft"); r.line:SetPoint("BOTTOMLEFT", 58, 4); r.line:SetPoint("RIGHT", -88, 0)
+    r.go = K.Button(r, 78, 26, "crimson", L["Attack"], function() War:PickRow(r.attack, true) end, 13)
+    r.go:SetPoint("RIGHT", -5, 0)
+    r:SetScript("OnClick", function() HSQ.PlaySound(856); War:PickRow(r.attack) end)
+    local function point(on) return function() r.edge:Tone(on and "bright" or "dark"); War:Preview(on and r.attack or nil) end end
+    r:SetScript("OnEnter", point(true)); r:SetScript("OnLeave", point(false))
+    r.go:HookScript("OnEnter", point(true)); r.go:HookScript("OnLeave", point(false))
+    r.go.tipBody = L["All armies that can go attack at once. To send fewer, click the line."]
+    l.rows[i] = r
+  end
+  l:EnableMouseWheel(true)
+  l:SetScript("OnMouseWheel", function(_, d) l.at = l.at - d; War:Panel() end)
+  l:Hide()
+  p.list = l
+end
+function War:FillList(what)
+  local l = self.panel.list
+  l:SetShown(what ~= nil)
+  self.panel.text:SetShown(what == nil)
+  if not what then return end
+  local all = #what.rows
+  l.at = math.max(0, math.min(all - ROWS, l.at))
+  l.text:SetText(what.text .. (all > ROWS and "   " .. fmt(L["%d to %d of %d"], l.at + 1, math.min(all, l.at + ROWS), all) or ""))
+  K.Fit(l.text, l:GetWidth(), 10)
+  for i, r in ipairs(l.rows) do
+    local e = what.rows[i + l.at]
+    r.attack = e
+    r:SetShown(e ~= nil)
+    if e then
+      local rival = self.view.pos[e.to].owner
+      r.plate:SetColorTexture(Board.Odds(e.p))
+      r.odds:SetText(e.p .. "%")
+      r.name:SetText(B.Place(e.to)); K.Fit(r.name, l:GetWidth() - 146, 10)
+      r.line:SetText(fmt(L["%s, %d against %d from %s"], rival > 0 and B.Who(rival) or L["Wild"], e.n, e.d, B.Place(e.from))); K.Fit(r.line, l:GetWidth() - 146, 8)
+      r.go.tip = fmt(L["Attack with %d"], e.n)
+    end
+  end
+end
+-- Pointed at in the list: the map shows who would attack whom.
+function War:Preview(e)
+  if (self.busy or 0) > 0 or self.keep or self.to or self.view.phase ~= "attack" or self:Turn() ~= "me" then return end
+  f.board:Mark(e and e.from or self.from, f.board.targets, e and e.to or nil)
+end
+function War:PickRow(e, go)
+  if not e or (self.busy or 0) > 0 or self.keep or self:Turn() ~= "me" or self.view.phase ~= "attack" then return end
+  self.battle:Close(0)
+  self:Pick(e.from, e.to, self.own)
+  if go and self.to == e.to then self:Attack() end
 end
 
 ---------------------------------------------------------------------------
@@ -548,15 +655,26 @@ function War:History()
   end
 end
 
--- The land under the mouse, in words
+-- The land under the mouse, in words; or for a moment why a click did nothing
 function War:Point(id)
   local tag, s = self.tag, self.view
+  self.pointed = id
+  if self.said then
+    tag:Show()
+    tag.text:SetText(self.said); K.Tone(tag.text, "bright"); K.Fit(tag.text, 600, 11)
+    return
+  end
   local c = id and s and s.pos[id]
   tag:SetShown(c ~= nil)
   if not c then return end
   local name = B.City(id) and B.City(id) .. ", " .. B.Land(id) or B.Land(id)
+  K.Tone(tag.text, "cream")
   tag.text:SetText(fmt("%s   %s%s|r   %s", name, hex(B.game.races[c.owner]), c.owner > 0 and B.Who(c.owner) or L["Nobody"], War.Armies(c.armies)))
   K.Fit(tag.text, 600, 11)
+end
+function War:Say(text)
+  self.said, self.saidFor = text, 4
+  self:Point(self.pointed)
 end
 
 ---------------------------------------------------------------------------
@@ -564,6 +682,7 @@ end
 ---------------------------------------------------------------------------
 function War:Order(order)
   if (self.busy or 0) > 0 then return false end
+  if self.said then self.said = nil; self:Point(self.pointed) end
   local ok, why = B:Play(order)
   if not ok then
     self.keep = nil
@@ -578,62 +697,105 @@ function War:Mode(mode)
   self:Pick(nil)
 end
 
--- The land the next order goes out from, with everything it can reach.
-function War:Pick(from, to)
+-- The land the next order goes out from, and the one it goes to. own: I chose the land
+-- it goes out from myself; else it is my strongest one beside the target.
+function War:Pick(from, to, own)
   local g, s = B.game, self.view
-  local targets
-  if from and s.phase == "attack" then
+  local targets, odds
+  local attack = s.phase == "attack" and self.mode == "attack"
+  if attack then
+    local list = self:Attacks(own and from or nil)
+    if own and #list == 0 then from, to, own = nil, nil, nil; list = self:Attacks() end
+    targets, odds = {}, {}
+    for _, e in ipairs(list) do targets[e.to], odds[e.to] = "attack", e.p end
+  elseif from and s.phase == "attack" then
     targets = {}
-    if self.mode == "march" then
-      for id, c in pairs(s.pos) do if id ~= from and c.owner == s.seat and g.canMarch(from, id, mySeat()) then targets[id] = "march" end end
-    else
-      for id in pairs(Board.Roads()[from] or {}) do if s.pos[id] and g.canAttack(from, id, mySeat()) then targets[id] = "attack" end end
-    end
+    for id, c in pairs(s.pos) do if id ~= from and c.owner == s.seat and g.canMarch(from, id, mySeat()) then targets[id] = "march" end end
     if not next(targets) then from, targets = nil, nil end
   end
-  self.from, self.to = from, to
+  if from ~= self.from or to ~= self.to then self.force, self.age = nil, 0 end
+  if own ~= self.own then self.panel.list.at = 0 end
+  self.from, self.to, self.own = from, to, own
   f.board:Mark(from or (s.phase == "muster" and to or nil), targets, from and to or nil)
+  f.board:Chances(odds)
   self:Panel()
   return from ~= nil
+end
+
+-- Why a land cannot be attacked, in words.
+function War:WhyNot(id)
+  local s, c = self.view, self.view.pos[id]
+  if s.teams and c.owner > 0 and s.teams[c.owner] == s.teams[s.seat] then return fmt(L["%s fights on your side."], B.Who(c.owner)) end
+  if c.owner > 0 and self:Truce() then return L["First round: only wild lands can be attacked."] end
+  for b in pairs(Board.Roads()[id] or {}) do
+    if s.pos[b] and s.pos[b].owner == s.seat then return fmt(L["Your lands beside %s have only one army each. An attack needs two: one always stays."], B.Place(id)) end
+  end
+  return fmt(L["%s does not lie beside a land of yours."], B.Place(id))
 end
 
 function War:Click(id)
   local s = self.view
   if not s or (self.busy or 0) > 0 or self.keep or self:Turn() ~= "me" then return end
+  self.battle:Close(0)
+  if self.said then self.said = nil; self:Point(self.pointed) end
   if id == "back" then return self:Pick(nil) end
   local c = id and s.pos[id]
   if not c then return end
   local mine = c.owner == s.seat
   if s.phase == "muster" then
-    if not mine then return end
+    if not mine then return self:Say(L["First place your fresh armies on your own lands. Then you attack."]) end
     if self.to == id then return self:Place() end
     HSQ.PlaySound(856)
     return self:Pick(nil, id)
-  elseif s.phase == "attack" then
+  elseif s.phase ~= "attack" then return end
+  if self.mode == "march" then
     local t = self.from and f.board.targets and f.board.targets[id]
-    if t then
-      if self.to == id then
-        if t == "attack" then return self:Throw() end
-        return self:Order({ kind = "march", from = self.from, to = id, n = self.panel.step.value })
-      end
-      HSQ.PlaySound(856)
-      if t == "attack" and self.to ~= id then self.throw = 3 end
-      return self:Pick(self.from, id)
-    elseif mine and c.armies > 1 then
-      HSQ.PlaySound(856)
-      self:Pick(id)
-    end
+    if t and self.to == id then return self:Order({ kind = "march", from = self.from, to = id, n = self.panel.step.value }) end
+    if t then HSQ.PlaySound(856); return self:Pick(self.from, id) end
+    if not mine then return self:Say(L["Armies march only between your own lands."]) end
+    if c.armies < 2 then return self:Say(fmt(L["%s has only one army, and one always stays."], B.Place(id))) end
+    HSQ.PlaySound(856)
+    if not self:Pick(id) then self:Say(L["No way over your own lands leads from there."]) end
+    return
   end
+  if mine then
+    if c.armies < 2 then return self:Say(fmt(L["%s has only one army, and one always stays."], B.Place(id))) end
+    if self.own and self.from == id and not self.to then return self:Pick(nil) end
+    HSQ.PlaySound(856)
+    -- with a target picked: this land attacks it, when it can
+    local to = self.to and B.game.canAttack(id, self.to, mySeat()) and self.to or nil
+    if not self:Pick(id, to, true) then self:Say(fmt(L["There is nothing to attack beside %s."], B.Place(id))) end
+    return
+  end
+  if self.to == id then
+    if (self.age or 1) > 0.4 then return self:Attack() end -- (the second half of a double click starts no battle)
+    return
+  end
+  local from, own = self.from, self.own
+  if not (own and from and B.game.canAttack(from, id, mySeat())) then
+    from, own = nil, nil
+    for _, e in ipairs(self:Attacks()) do if e.to == id then from = e.from end end
+  end
+  if not from then return self:Say(self:WhyNot(id)) end
+  HSQ.PlaySound(856)
+  self:Pick(from, id, own)
 end
 
 function War:Place()
   if self.to and self.view.phase == "muster" then self:Order({ kind = "place", to = self.to, n = self.panel.step.value }) end
 end
+-- The armies I chose fight on until the land is taken or none of them is left.
+function War:Attack()
+  if not self.from or not self.to then return end
+  self.left = self:Force()
+  self.keep = { from = self.from, to = self.to }
+  self:Throw()
+end
 function War:Throw()
   local a = self.keep or self
   if not a.from or not a.to then return end
-  local c = self.view.pos[a.from]
-  self:Order({ kind = "attack", from = a.from, to = a.to, n = math.min(self.keep and 3 or self.throw or 3, c.armies - 1) })
+  if not self.keep then self.left = self:Force() end
+  self:Order({ kind = "attack", from = a.from, to = a.to, n = math.min(3, self.left, self.view.pos[a.from].armies - 1) })
 end
 
 function War:GiveUp()
@@ -665,6 +827,7 @@ function War:OnMove()
   local me = mySeat()
   local races = g.races
   local function settle() f.board:Show(s, races); self:Table() end
+  f.board:Chances(nil)
   if last.kind ~= "resolve" then self:Tell(story(last)) end
 
   if last.kind == "attack" then
@@ -675,6 +838,12 @@ function War:OnMove()
   elseif last.kind == "resolve" then
     self.busy = (last.seat == me and 1.25 or 1.7) * k
     self:Battle(last)
+    if last.seat == me and self.left then
+      -- those who attacked are fewer now; when the land falls, those who are left move in
+      self.left = self.left - last.attackLoss
+      self.force = self.left > 0 and self.left or nil
+      if s.phase == "occupy" then self.moveIn = self.left end
+    end
     if last.seat ~= me then f.board:Mark(last.from, nil, last.to) end
     self:Fight(old, last, k)
     if k > 0 then later(0.75 * k, settle) else settle() end
@@ -699,9 +868,9 @@ function War:OnMove()
   self.busy = math.max(self.busy, 0.01) -- (without moving armies too: the next frame puts the marks and the buttons right)
   -- whose move it is next
   if last.kind == "occupy" and last.seat == me and s.phase == "attack" then
-    self.keep, self.from, self.to = nil, last.to, nil -- the winner goes on from the new land
+    self.keep, self.from, self.to, self.own, self.force, self.left, self.moveIn = nil, nil, nil, nil, nil, nil, nil -- every land that can be attacked now shows again
   elseif s.seat ~= me or s.phase ~= "attack" or (old and old.seat ~= s.seat) then
-    self.from, self.to = nil, nil
+    self.from, self.to, self.own = nil, nil, nil
     if s.phase ~= "attack" then self.mode = "attack" end
   end
   if s.seat == me and old and old.seat ~= me then
@@ -739,6 +908,11 @@ function War:Tick(dt)
   if not self.war or not self.war:IsShown() then return end
   f.board:Tick(dt)
   self.battle:Tick(dt)
+  self.age = (self.age or 0) + dt
+  if self.said then
+    self.saidFor = self.saidFor - dt
+    if self.saidFor <= 0 then self.said = nil; self:Point(self.pointed) end
+  end
   for i = #jobs, 1, -1 do
     local j = jobs[i]
     j.t = j.t - dt
@@ -775,16 +949,21 @@ function War:Tick(dt)
     self.busy = self.busy - dt
     if self.busy > 0 then return end
     self.busy = 0
+    if self.moveIn and self:Turn() == "me" and self.view.phase == "occupy" then
+      local b = self.view.battle
+      local n = math.max(b.minimum, math.min(self.moveIn, self.view.pos[b.from].armies - 1))
+      self.moveIn = nil
+      return self:Order({ kind = "occupy", n = n })
+    end
     if self.keep then
       local a = self.keep
-      local mine, theirs = self.view.pos[a.from], self.view.pos[a.to]
-      if self.view.phase == "attack" and theirs.owner ~= self.view.seat and mine.armies > 3 then return self:Throw() end
+      if self.view.phase == "attack" and (self.left or 0) > 0 and g.canAttack(a.from, a.to, mySeat()) then return self:Throw() end
       self.keep = nil
     end
     if self:Turn() == "me" and self.view.phase == "attack" then
       local a, t = self.from, self.to
       if a and t and not (self.mode == "march" or g.canAttack(a, t, mySeat())) then t = nil end
-      if a then self:Pick(a, t) else self:Pick(nil) end
+      if a and (t or self.own or self.mode == "march") then self:Pick(a, t, self.own) else self:Pick(nil) end
     elseif self:Turn() ~= "computer" then
       f.board:Mark(nil)
       self:Panel()
@@ -844,6 +1023,7 @@ function War:BuildBattle(over)
   c:SetSize(570, 262)
   c:SetFrameLevel(over:GetFrameLevel() + 5)
   c:EnableMouse(true)
+  c:SetScript("OnMouseDown", function(self) if not self.rolling then self:Close(0) end end) -- a click puts it away
   c.back = c:CreateTexture(nil, "BACKGROUND", nil, -6)
   c.back:SetAllPoints()
   K.Fade(c, "VERTICAL", 0.95, 0.25, "shade", "BORDER"):SetAllPoints()
@@ -959,7 +1139,7 @@ function War:Fight(old, last, k)
     if self.last.defenseLoss > 0 then self.stage:Act("d2", now[self.last.to].armies == 0 and "fall" or "hit") else self.stage:Act("d2", "attack") end
     if self.last.attackLoss > 0 then self.stage:Act("a2", "hit") elseif now[self.last.to].armies == 0 then self.stage:Act("a2", "cheer") end
     if k > 0 then HSQ.RollFx.Sound("land") end
-    if self.last.seat ~= mySeat() then self:Close(1.1) end
+    self:Close(self.last.seat ~= mySeat() and 1.1 or 1.6) -- (the next throw keeps it up)
   end
   if k == 0 and last.kind == "resolve" then c:Land() end
 end
