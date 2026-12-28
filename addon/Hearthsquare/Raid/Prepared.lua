@@ -48,7 +48,7 @@ Prepared.STATES = { "ready", "short", "unknown" }
 Settings:Define({
   key = "prepared.readyCheck", category = "notifications", default = true,
   label = "Ready check reminder",
-  help = "When a ready check starts in a raid and a Required item or buff from your list is missing, a small card names it. It goes away when the ready check ends.",
+  help = "When a ready check starts in a raid and a Required item or buff from your list is missing, a small card names it. It goes away when you press Ready, or when the ready check ends.",
 })
 Settings:Define({
   key = "prepared.pull", category = "notifications", default = true,
@@ -909,6 +909,15 @@ function Prepared:OnReadyCheckEnd()
   if Page and Page.HideCard then HSQ.SafeCall(Page.HideCard, Page) end
 end
 
+-- I answered the ready check. With Ready the card has done its job and goes at
+-- once (the end of the check comes only when everybody has answered). With Not
+-- ready it stays: that player is about to fetch what it names.
+function Prepared:OnMyAnswer(ready)
+  if not self.checking or Util.IsSecret(ready) or not ready then return end
+  local Page = HSQ.BePreparedRecords
+  if Page and Page.HideCard then HSQ.SafeCall(Page.HideCard, Page) end
+end
+
 function Prepared:OnPull(encounterID, encounterName)
   if not inRaid() then return end
   local name = (not Util.IsSecret(encounterName) and type(encounterName) == "string" and encounterName ~= "") and encounterName or nil
@@ -1413,6 +1422,11 @@ end
 function Prepared:OnEnable()
   HSQ:OnWoW("READY_CHECK", function(_, timeLeft) Prepared:OnReadyCheck(timeLeft) end)
   HSQ:OnWoW("READY_CHECK_FINISHED", function() Prepared:OnReadyCheckEnd() end)
+  -- the game's Ready and Not ready buttons (and the old global) all go through this one
+  local party = _G.C_PartyInfo
+  if type(_G.hooksecurefunc) == "function" and type(party) == "table" and type(party.ConfirmReadyCheck) == "function" then
+    hooksecurefunc(party, "ConfirmReadyCheck", function(ready) HSQ.SafeCall(Prepared.OnMyAnswer, Prepared, ready) end)
+  end
   HSQ:OnWoW("ENCOUNTER_START", function(id, name) Prepared:OnPull(id, name) end)
   HSQ:OnWoW("GROUP_ROSTER_UPDATE", function() rosterCache = nil end)
   HSQ:OnWoW("GROUP_LEFT", function()

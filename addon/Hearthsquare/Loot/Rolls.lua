@@ -1,92 +1,52 @@
 -- Group loot rolls: the game's own Need, Greed and Pass rolls in a party or a
--- raid (docs/ROLLS-PLAN.md). This file keeps what is open: the item of each
--- roll, its clock, what I chose, and what the others chose. UI/RollFrames.lua
--- draws it. It is not the guild loot session (Loot/Session.lua) and shares
--- nothing with it.
+-- raid (docs/ROLLS-PLAN.md). The game keeps its cards and every click on them;
+-- this file only follows what is rolled: the item of each roll, its clock, what
+-- I chose, and what the others chose. UI/RollLine.lua draws it. It is not the
+-- guild loot session (Loot/Session.lua) and shares nothing with it.
 --
 -- Rules this file keeps (the user, 2026-12-11: "it must not bug them out
 -- because loot is important"):
---   * A roll is made only by Rolls:Choose, and only a button the player
---     clicked calls it. Nothing here rolls by itself.
---   * Nothing of the game's own roll code is called or changed. The game's roll
---     frames are silenced by telling the game's one event frame to stop
---     listening to START_LOOT_ROLL, and given back by telling it to listen
---     again. That changes no value of the game, so it leaves no taint.
+--   * Nothing here can roll, and nothing of the game's own roll code is called
+--     or changed. (Until 2.0.0 there was a window of our own that took the rolls
+--     over; players did not like it, and it is gone since 2.0.1.)
 --   * The core (a roll's item, its clock, my choice) is kept apart from the
 --     extras (what the others chose, read from the loot history or the loot
 --     chat). An error in an extra switches the extras off; an error in the core
---     stands the whole feature down for the session and gives the game's
---     frames back (Rolls:StandDown).
+--     ends the following for the session. The game's cards do not notice.
 --   * A roll that still asks me leaves that state only through the game's own
 --     events for its number (CANCEL_LOOT_ROLL, MAIN_SPEC_NEED_ROLL) or through
 --     its own clock. What is known by an item's name alone (a line in chat, a
 --     won item, the loot history) never answers for me and never ends such a
---     roll: with two of the same item up it may speak of the other one, and a
---     card that left too early would cost the item.
---   * Every roll that waits for my answer has exactly one way to answer on
---     screen (Rolls:Sync): a card here, or the game's own frame where the game
---     put that up again itself (it does after every loading screen). A roll
---     whose item the game does not know yet gets a card all the same.
+--     roll: with two of the same item up it may speak of the other one.
 --
 --   Rolls.open[id]        a roll: { id, name, link, itemId, icon, count, quality,
---                         bop, canNeed, canGreed, canTransmog, whyNeed, whyGreed,
 --                         bare, started, total, pending, pendingAt, askedAt, mine,
 --                         myRoll, myRollSure, closed, closedAt, over, overAt,
---                         handle, doneAt, enc, key, lines, counts, leader, tied,
---                         winner, allPassed, src }
+--                         handle, doneAt, enc, key, lines, seats, counts, leader,
+--                         tied, winner, allPassed, src }
 --   Rolls.order           the ids, oldest first
---   Rolls:List()          the rolls, oldest first
+--   Rolls:Watch(on)       follow the game's rolls, or stop
+--   Rolls:Watched()       the followed rolls, oldest first
 --   Rolls:TimeLeft(roll)  seconds left on its clock
 --   Rolls:Phase(roll)     "ask" (I can still choose), "wait" (the others), "over"
---   Rolls:Waiting()       how many I can still answer, and the least seconds left
---   Rolls:Choose(id, what)  "need", "greed", "pass" or "transmog": from a click only
---   Rolls:Activate() / Rolls:Release()  take the rolls over, give them back
---   Rolls:Sync()          one way to answer for every roll that waits (see above)
---   Rolls:Watch(on)       only follow the rolls the game's own cards hold (since
---                         2026-12-14, for the line on those cards, UI/RollLine.lua):
---                         nothing is taken from the game, nothing can be chosen
---                         here. Such a roll carries `watched`; the window never
---                         sees it.
---   Rolls:Watched()       the followed rolls, oldest first
--- Events for the window: ROLLS_NEW (roll), ROLLS_CHANGED, ROLLS_TICK,
--- ROLLS_MYROLL (roll), ROLLS_FIGHT (inFight), ROLLS_DOWN, ROLLS_UNWATCHED.
+-- Events: ROLLS_NEW (roll), ROLLS_CHANGED, ROLLS_MYROLL (roll),
+-- ROLLS_FIGHT (inFight), ROLLS_UNWATCHED.
 local _, HSQ = ...
 local Rolls = HSQ:NewModule("Rolls")
-local Settings, Util, L = HSQ.Settings, HSQ.Util, HSQ.L
+local Util = HSQ.Util
 
--- Off until the player switches it on (since 1.1.1; 1.1.0 had it on). A player
--- who set the switch by hand keeps what they set: only a switch never touched
--- follows this default.
-Settings:Define({
-  key = "rollWindow", category = "loot", default = false,
-  label = "Roll window",
-  help = "Shows Hearthsquare's own window for the game's Need, Greed and Pass rolls in a party or a raid, in place of the game's small roll frames. Switch it off and the game's own frames are back at once.",
-})
-Settings:Define({
-  key = "rollSound", category = "loot", default = true,
-  label = "Roll window sound",
-  help = "Plays a short sound when the roll window comes up with a new item.",
-})
-
-Rolls.URGENT = 15       -- seconds left at which the window comes up in a fight (after the X: the strip turns to its warning color)
-Rolls.URGENT_MANY = 30  -- the same when more than Rolls.MANY items wait for my answer: they take longer
-Rolls.MANY = 3
 Rolls.RESULT_TIME = 8   -- seconds a finished roll stays on screen
 Rolls.GRACE = 5         -- seconds after the clock's end before a roll with no result is closed
-Rolls.PENDING = 3       -- seconds a click waits for the game's answer before the buttons come back
+Rolls.PENDING = 3       -- seconds a click waits for the game's answer before it is forgotten
 Rolls.DONE_WAIT = 2     -- seconds the result may take to arrive once the game says all rolls are made
 Rolls.DEFAULT_TIME = 60 -- a roll's time when the game gives none
-Rolls.PARTY_MAX = 5     -- more people than this: the card shows counts, not lines
+Rolls.PARTY_MAX = 5     -- more people than this: counts instead of names
 Rolls.TICK = 0.25
 
 -- What the game calls each choice (RollOnLoot's second value).
-local CODE = { pass = 0, need = 1, greed = 2, transmog = 4 }
 local WHAT = { [0] = "pass", [1] = "need", [2] = "greed", [4] = "transmog" }
-Rolls.CODE = CODE
 
 Rolls.open, Rolls.order = {}, {}
-Rolls.active = false -- the rolls are Hearthsquare's (the game's frames are silenced)
-Rolls.down = false   -- stood down for this session after an error in the core
 Rolls.watching = false -- the game's own rolls are followed (Rolls:Watch)
 -- Drops of the loot history, as "encounter:key": `loose` ones were taken from a
 -- roll they could not belong to, `spent` ones belonged to a roll that is gone.
@@ -127,13 +87,6 @@ local function inRaid()
   return type(_G.IsInRaid) == "function" and _G.IsInRaid() and true or false
 end
 
-local function gamepad()
-  local I = _G.InputUtil
-  if type(I) ~= "table" or type(I.IsGamepadUIEnabled) ~= "function" then return false end
-  local ok, on = pcall(I.IsGamepadUIEnabled)
-  return ok and on and true or false
-end
-
 local function itemIdOf(link)
   if not link then return nil end
   local Items = HSQ.Items
@@ -143,7 +96,7 @@ end
 
 local function me() return Util.UnitName("player") end
 
--- The extras: one error switches them off for the session, the cards stay.
+-- The extras: one error switches them off for the session, the names stay.
 local function extra(fn, ...)
   if Rolls.noExtras then return end
   local ok, err = pcall(fn, ...)
@@ -153,148 +106,32 @@ local function extra(fn, ...)
   end
 end
 
--- Does any open roll need a card here? (Not one that is only followed.)
-local function anyOwn()
-  for _, id in ipairs(Rolls.order) do
-    if not Rolls.open[id].watched then return true end
-  end
-  return false
-end
-
--- The core: one error stands the feature down. While the rolls are only
--- followed the game's own cards do all the work, so there is nothing to give
--- back: the following stops, without a word and without the emergency box.
+-- The core: one error ends the following for the session. The game's own cards
+-- do all the work, so there is nothing to give back and nothing to say.
 local function core(fn)
   return function(...)
-    if Rolls.down then return end
+    if Rolls.noWatch then return end
     local ok, err = pcall(fn, ...)
     if ok then return end
-    if Rolls.watching and not Rolls.active and not anyOwn() then
-      Rolls.noWatch = true
-      Rolls:Watch(false)
-      report(err)
-    else
-      Rolls:StandDown(err)
-    end
+    Rolls.noWatch = true
+    Rolls:Watch(false)
+    report(err)
   end
 end
 
 ---------------------------------------------------------------------------
--- The game's own roll frames
+-- Follow the game's own rolls, or stop
 ---------------------------------------------------------------------------
--- The game hands START_LOOT_ROLL to its roll frames through one private event
--- frame (Blizzard_Game, EventRouting.lua). It has no name; it is known by the
--- other events it listens to, which no addon frame listens to together.
-local FINGERPRINT = {
-  "START_LOOT_ROLL", "CONFIRM_LOOT_ROLL", "CHANNEL_PASSWORD_REQUEST",
-  "INSTANCE_BOOT_START", "DUEL_OUTOFBOUNDS", "TRADE_REQUEST_CANCEL",
-}
-
-local function isGameFrame(f)
-  if type(f) ~= "table" then return false end
-  if f:IsForbidden() or f:GetName() ~= nil then return false end
-  for _, event in ipairs(FINGERPRINT) do
-    if not f:IsEventRegistered(event) then return false end
-  end
-  return true
-end
-
-local function pack(ok, ...) return ok, select("#", ...), { ... } end
-
--- The game's event frame, only when exactly one frame fits.
-local function findGameFrame()
-  local get = _G.GetFramesRegisteredForEvent
-  if type(get) ~= "function" then return nil end
-  local ok, n, list = pack(pcall(get, "START_LOOT_ROLL"))
-  if not ok then return nil end
-  local found
-  for i = 1, n do
-    local f = list[i]
-    local okF, fits = pcall(isGameFrame, f)
-    if okF and fits then
-      if found then return nil end -- two fit: not certain, leave the game alone
-      found = f
-    end
-  end
-  return found
-end
-
--- The rolls the game's own frames hold right now: its four frames on screen
--- and the rolls that wait for one of the four. Read only, nothing of the
--- game's is changed. `blind`: a frame is up and does not say which roll it holds.
-local function gameHolds()
-  local held, blind = {}, false
-  for i = 1, 4 do
-    local f = _G["GroupLootFrame" .. i]
-    if type(f) == "table" and type(f.IsShown) == "function" then
-      local ok, shown = pcall(f.IsShown, f)
-      if ok and shown then
-        local id = plain(f.rollID, "number")
-        if id then held[id] = true else blind = true end
-      end
-    end
-  end
-  local box = _G.GroupLootContainer
-  local waiting = type(box) == "table" and box.waitingRolls or nil
-  if type(waiting) == "table" then
-    for _, w in ipairs(waiting) do
-      local id = type(w) == "table" and plain(w.rollID, "number") or nil
-      if id then held[id] = true end
-    end
-  end
-  return held, blind
-end
-Rolls.GameHolds = gameHolds
-
--- Take the rolls over. Only when the switch is on (it is off by default), the window was built
--- without an error and the game's event frame was found for certain.
-function Rolls:Activate()
-  if self.active then return true end
-  self.why = nil
-  if self.down then self.why = "down"; return false end
-  if not Settings:Get("rollWindow") then self.why = "off"; return false end
-  if gamepad() then self.why = "gamepad"; return false end
-  local Frames = HSQ.RollFrames
-  if not (Frames and Frames.ready) then self.why = "window"; return false end
-  local f = findGameFrame()
-  if not f then self.why = "frame"; return false end
-  if not pcall(f.UnregisterEvent, f, "START_LOOT_ROLL") then self.why = "frame"; return false end
-  self.gameFrame, self.active = f, true
-  -- Rolls that wait already (the switch was turned on in the middle of a
-  -- roll): a card for each one the game's own frames do not hold. Not at
-  -- login: there the game puts its own frames up by itself a moment later
-  -- (PLAYER_ENTERING_WORLD), and Sync runs after that.
-  if self.entered then self:Sync() end
-  return true
-end
-
--- Give the rolls back to the game. Rolls that are open here stay here until
--- they are over, so none is lost; new ones go to the game's frames.
-function Rolls:Release()
-  local f = self.gameFrame
-  self.gameFrame, self.active = nil, false
-  if f then pcall(f.RegisterEvent, f, "START_LOOT_ROLL") end
-end
-
--- Follow the game's own rolls, or stop. The game keeps its cards and every
--- click on them; this only keeps what is rolled. Where the roll window has
--- taken the rolls (Rolls.active) it wins: a roll is never in both.
 function Rolls:Watch(on)
-  on = on and not self.noWatch and not self.down and true or false
+  on = on and not self.noWatch and true or false
   if on == self.watching then return on end
   self.watching = on
   if on then
     if self.entered then self:Sync() end
     return true
   end
-  for i = #self.order, 1, -1 do
-    local roll = self.open[self.order[i]]
-    if roll.watched then
-      self.open[roll.id] = nil
-      table.remove(self.order, i)
-    end
-  end
-  if #self.order == 0 then self:StopTicker() end
+  self.open, self.order, self.loose = {}, {}, {}
+  self:StopTicker()
   HSQ:Fire("ROLLS_UNWATCHED")
   return false
 end
@@ -302,23 +139,9 @@ end
 function Rolls:Watched()
   local out = {}
   for _, id in ipairs(self.order) do
-    local roll = self.open[id]
-    if roll.watched then out[#out + 1] = roll end
+    out[#out + 1] = self.open[id]
   end
   return out
-end
-
--- An error in the core: off for this session, the game's frames are back for
--- the next rolls, and the window shows a plain box for the rolls that are open.
-function Rolls:StandDown(err)
-  if self.down then return end
-  self.down = true
-  self:Watch(false)
-  self:Release()
-  self:StopTicker()
-  if err then report(err) end
-  HSQ:Print(L["Hearthsquare's roll window had a problem and switched itself off until you log in again. The game's own roll frames are back."])
-  HSQ:Fire("ROLLS_DOWN")
 end
 
 ---------------------------------------------------------------------------
@@ -340,18 +163,11 @@ local function gameTotal(id)
   return ms and ms > 0 and ms / 1000 or nil
 end
 
--- The game's own words for why a choice is not allowed.
-local function reasonText(reason)
-  reason = plain(reason, "number")
-  local text = reason and _G["LOOT_ROLL_INELIGIBLE_REASON" .. reason]
-  return plain(text, "string")
-end
-
 -- Fill a roll from the game. False when the game knows no such roll.
 local function readItem(roll)
   local fn = _G.GetLootRollItemInfo
   if type(fn) ~= "function" then return false end
-  local ok, texture, name, qty, quality, bop, canNeed, canGreed, _, whyNeed, whyGreed, _, _, canTransmog = pcall(fn, roll.id)
+  local ok, texture, name, qty, quality = pcall(fn, roll.id)
   if not ok or name == nil then return false end
   local linkFn = _G.GetLootRollItemLink
   local okL, link = false, nil
@@ -362,13 +178,6 @@ local function readItem(roll)
   roll.icon = plain(texture, "number") or plain(texture, "string")
   roll.count = plain(qty, "number") or 1
   roll.quality = plain(quality, "number")
-  roll.bop = flag(bop, false)
-  -- hidden or missing: the button stays; the game itself refuses a roll it does not allow
-  roll.canNeed = flag(canNeed, true)
-  roll.canGreed = flag(canGreed, true)
-  roll.canTransmog = flag(canTransmog, false)
-  roll.whyNeed = not roll.canNeed and reasonText(whyNeed) or nil
-  roll.whyGreed = not roll.canGreed and reasonText(whyGreed) or nil
   return true
 end
 
@@ -381,7 +190,7 @@ local function count(lines)
 end
 
 -- Without the loot history: the party as lines that wait. In a raid nobody
--- can say from here who may roll, so a raid card starts empty.
+-- can say from here who may roll, so a raid starts empty.
 local function partyLines()
   local lines = {}
   if inRaid() then return lines end
@@ -400,16 +209,6 @@ local function partyLines()
   return lines
 end
 
--- (the window's rolls: one that is only followed has the game's own card)
-function Rolls:List()
-  local out = {}
-  for _, id in ipairs(self.order) do
-    local roll = self.open[id]
-    if not roll.watched then out[#out + 1] = roll end
-  end
-  return out
-end
-
 function Rolls:TimeLeft(roll)
   return math.max(0, roll.started + roll.total - GetTime())
 end
@@ -418,20 +217,6 @@ function Rolls:Phase(roll)
   if roll.over then return "over" end
   if roll.mine or roll.closed then return "wait" end
   return "ask"
-end
-
--- The rolls I can still answer: how many, and the least seconds left.
-function Rolls:Waiting()
-  local n, least = 0, nil
-  for _, id in ipairs(self.order) do
-    local roll = self.open[id]
-    if not roll.watched and self:Phase(roll) == "ask" then
-      n = n + 1
-      local left = self:TimeLeft(roll)
-      if not least or left < least then least = left end
-    end
-  end
-  return n, least
 end
 
 function Rolls:StartTicker()
@@ -443,20 +228,15 @@ function Rolls:StopTicker()
   if self.ticker then self.ticker:Cancel(); self.ticker = nil end
 end
 
--- A new roll. `quiet`: one that was open already (no sound). `watched`: the
--- game's own card holds it, it is only followed here.
-function Rolls:Add(id, rollTime, quiet, watched)
+-- A new roll.
+function Rolls:Add(id, rollTime)
   id = plain(id, "number")
   if not id then return nil end
   if self.open[id] then return self.open[id] end
-  local roll = { id = id, watched = watched and true or nil }
+  local roll = { id = id }
   if not readItem(roll) then
-    -- The game does not know the item yet. The card comes up all the same,
-    -- with the three choices (the game itself refuses one it does not allow),
-    -- and Tick fills it in as soon as the item is known: a roll that waits for
-    -- an answer is never without a card.
-    roll.bare = true
-    roll.count, roll.bop, roll.canNeed, roll.canGreed, roll.canTransmog = 1, false, true, true, false
+    -- the game does not know the item yet: Tick fills it in as soon as it does
+    roll.bare, roll.count = true, 1
   end
   local total = plain(rollTime, "number")
   total = total and total > 0 and total / 1000 or gameTotal(id)
@@ -467,15 +247,13 @@ function Rolls:Add(id, rollTime, quiet, watched)
   roll.lines = partyLines()
   roll.counts = count(roll.lines)
   roll.src = "party"
-  if watched then
-    -- who stands where on the line under the card: it never changes while the roll runs
-    roll.seats = {}
-    for i, line in ipairs(roll.lines) do roll.seats[i] = { name = line.name, class = line.class, me = line.me } end
-  end
+  -- who stands where on the line under the card: it never changes while the roll runs
+  roll.seats = {}
+  for i, line in ipairs(roll.lines) do roll.seats[i] = { name = line.name, class = line.class, me = line.me } end
   self.open[id] = roll
   self.order[#self.order + 1] = id
   self:StartTicker()
-  HSQ:Fire("ROLLS_NEW", roll, quiet and true or false)
+  HSQ:Fire("ROLLS_NEW", roll)
   return roll
 end
 
@@ -491,41 +269,18 @@ local function remove(self, id)
   end
 end
 
--- Exactly one way to answer for every roll that waits for me.
---   * The game puts its own roll frames up again by itself after every loading
---     screen (and when a gamepad is put away), whoever listens to
---     START_LOOT_ROLL. For a roll one of them holds, the card here steps back.
---     With the gamepad interface on, the game shows every roll itself.
---   * A roll that waits and has neither a card nor a frame of the game gets a
---     card (`yieldOnly` leaves that out: inside the event of a loading screen
---     the game may not have put its frames up yet).
-function Rolls:Sync(yieldOnly)
-  if self.down then return end
-  local held, blind = gameHolds()
-  local all = gamepad()
-  local changed = false
-  local watch = self.watching and not (self.active and not all)
-  for i = #self.order, 1, -1 do
-    local roll = self.open[self.order[i]]
-    if not roll.example and not roll.watched and (all or held[roll.id]) and self:Phase(roll) == "ask" then
-      remove(self, roll.id)
-      changed = true
-    end
-  end
-  if not yieldOnly and (watch or (self.active and not all and not blind)) then
-    local fn = _G.GetActiveLootRollIDs
-    local ok, ids = false, nil
-    if type(fn) == "function" then ok, ids = pcall(fn) end
-    if ok and type(ids) == "table" then
-      for _, id in ipairs(ids) do
-        id = plain(id, "number")
-        if id and (watch or not held[id]) and not self.open[id] then self:Add(id, nil, true, watch) end
-      end
-    end
-  end
-  if changed then
-    if #self.order == 0 then self:StopTicker() end
-    HSQ:Fire("ROLLS_CHANGED")
+-- The rolls the game holds that are not followed yet (after a loading screen, or
+-- when the following begins in the middle of a roll).
+function Rolls:Sync()
+  if not self.watching then return end
+  local fn = _G.GetActiveLootRollIDs
+  local ok, ids = false, nil
+  if type(fn) == "function" then ok, ids = pcall(fn) end
+  if not ok or type(ids) ~= "table" then return end
+  for _, id in ipairs(ids) do
+    id = plain(id, "number")
+    if not self.watching then return end -- (an error on screen ended the following)
+    if id and not self.open[id] then self:Add(id) end
   end
 end
 
@@ -568,10 +323,9 @@ function Rolls:Tick()
     self.loose = {}
   end
   if changed then HSQ:Fire("ROLLS_CHANGED") end
-  HSQ:Fire("ROLLS_TICK")
 end
 
--- All rolls gone at once (the game cancelled them, or the window's last resort).
+-- All rolls gone at once (the game cancelled them).
 function Rolls:Clear()
   for _, id in ipairs(self.order) do
     local roll = self.open[id]
@@ -585,36 +339,6 @@ end
 ---------------------------------------------------------------------------
 -- My choice
 ---------------------------------------------------------------------------
-function Rolls:Can(roll, what)
-  if not roll or roll.over or roll.closed or roll.mine or roll.pending then return false end
-  if what == "need" then return roll.canNeed end
-  if what == "greed" then return roll.canGreed end
-  if what == "transmog" then return roll.canTransmog end
-  return what == "pass"
-end
-
--- Roll. Called from the player's own click on a button, never from anywhere else.
-function Rolls:Choose(id, what)
-  local roll = self.open[id]
-  if not CODE[what] or not self:Can(roll, what) then return false end
-  --@dev@
-  if roll.example then return Rolls.ExampleChoose(roll, what) end
-  --@end-dev@
-  local fn = _G.RollOnLoot
-  if type(fn) ~= "function" then return false end
-  -- The choice is noted before the game is told. The game answers inside the
-  -- call (its events for rolls are synchronous): CONFIRM_LOOT_ROLL when the
-  -- item binds, which takes the note back, or CANCEL_LOOT_ROLL when the roll
-  -- is made, which makes the note my choice. Both must find it.
-  roll.pending, roll.pendingAt = what, GetTime()
-  self.choosing = id
-  local ok = pcall(fn, id, CODE[what])
-  self.choosing = nil
-  if not ok then roll.pending = nil end
-  HSQ:Fire("ROLLS_CHANGED")
-  return ok
-end
-
 local function setMine(roll, what)
   if not what or what == "wait" or roll.mine == what then return false end
   roll.mine, roll.pending = what, nil
@@ -632,17 +356,16 @@ local function softMine(roll, what)
   return setMine(roll, what)
 end
 
--- A choice the game was handed from somewhere else than Rolls:Choose (the
--- game's own "this binds to you" question, or anything else): it counts once
--- the game closes the roll for me. This runs after the game's function, so the
--- game's answer may be here already. `asking`: the function was RollOnLoot,
--- which the game may answer with its question; ConfirmLootRoll is the yes to it.
+-- A choice the game was handed (its own card's button, its "this binds to you"
+-- question, or anything else): it counts once the game closes the roll for me.
+-- This runs after the game's function, so the game's answer may be here already.
+-- `asking`: the function was RollOnLoot, which the game may answer with its
+-- question; ConfirmLootRoll is the yes to it.
 local function noteChoice(id, code, asking)
   id = plain(id, "number")
   local roll = Rolls.open[id or false]
   local what = WHAT[plain(code, "number") or false]
   if not roll or not what or roll.mine or roll.over then return end
-  if Rolls.choosing == id then return end -- my own click: Rolls:Choose keeps the note
   local now = GetTime()
   if roll.closed then
     -- closed inside this very call, before the note: the choice is this one
@@ -1066,25 +789,20 @@ end
 ---------------------------------------------------------------------------
 function Rolls:OnEnable()
   HSQ:OnWoW("START_LOOT_ROLL", core(function(id, rollTime, handle)
-    -- (with the gamepad interface on, the game shows every roll itself)
-    local mine = Rolls.active and not gamepad()
-    if not mine and not Rolls.watching then return end
-    local roll = Rolls:Add(id, rollTime, false, not mine)
+    if not Rolls.watching then return end
+    local roll = Rolls:Add(id, rollTime)
     if roll then roll.handle = plain(handle, "number") end
   end))
-  -- A loading screen is over. The game has put its own roll frames up again
-  -- for every roll that waits (or does so in its own handler for this event,
-  -- which may run after this one): see Rolls:Sync.
+  -- a loading screen is over: rolls may wait that nobody told of
   HSQ:OnWoW("PLAYER_ENTERING_WORLD", core(function()
     Rolls.entered = true
-    Rolls:Sync(true)
     if _G.C_Timer and _G.C_Timer.After then
       _G.C_Timer.After(0, core(function() Rolls:Sync() end))
       _G.C_Timer.After(1, core(function() Rolls:Sync() end))
     end
   end))
   -- every roll on one enemy's loot is made: the results follow at once, so a
-  -- card does not wait for its clock
+  -- roll does not wait for its clock
   HSQ:OnWoW("LOOT_ROLLS_COMPLETE", function(handle)
     extra(function()
       handle = plain(handle, "number")
@@ -1105,7 +823,7 @@ function Rolls:OnEnable()
   end))
   HSQ:OnWoW("CANCEL_ALL_LOOT_ROLLS", core(function() Rolls:Clear() end))
   -- the game's "this will bind to you" question is up: my click is not a
-  -- choice yet, the buttons stay
+  -- choice yet
   HSQ:OnWoW("CONFIRM_LOOT_ROLL", core(function(id)
     local roll = Rolls.open[plain(id, "number") or false]
     if not roll then return end
@@ -1158,109 +876,4 @@ function Rolls:OnEnable()
       end
     end
   end
-  HSQ:On("SETTING_CHANGED", function(key)
-    if key ~= "rollWindow" and key ~= "*" then return end
-    if Settings:Get("rollWindow") then Rolls:Activate() else Rolls:Release() end
-  end)
 end
-
---@dev@
----------------------------------------------------------------------------
--- Development builds only (the release packager removes this block): example
--- rolls, to see the window without a real drop. Nothing here touches the game:
--- an example roll never calls RollOnLoot.
---   /hsq rolltest          three example rolls (one of them already answered)
---   /hsq rolltest raid     the same with a raid's counts
---   /hsq rolltest status   why the window is, or is not, taking the game's rolls
----------------------------------------------------------------------------
-local EXAMPLES = {
-  { name = "Example Greatsword", icon = "Interface\\Icons\\INV_Sword_04", quality = 4, bop = true },
-  { name = "Example Ring", icon = "Interface\\Icons\\INV_Jewelry_Ring_03", quality = 3 },
-  { name = "Example Cloth", icon = "Interface\\Icons\\INV_Fabric_Linen_01", quality = 2, count = 3, canNeed = false },
-}
-local OTHERS = {
-  { name = "Neo Andersons", class = "WARRIOR" }, { name = "Guildie A", class = "MAGE" },
-  { name = "Guildie B", class = "DRUID" }, { name = "Guildie C", class = "PRIEST" },
-}
-local exampleId = 0
-
-local function exampleLines(raid)
-  local lines = { { name = me() or "You", class = "ROGUE", me = true, state = "wait" } }
-  for i = 1, raid and 19 or #OTHERS do
-    local o = OTHERS[(i - 1) % #OTHERS + 1]
-    lines[#lines + 1] = { name = raid and (o.name .. " " .. i) or o.name, class = o.class, me = false, state = "wait" }
-  end
-  return lines
-end
-
--- The others choose one after the other; the roll is decided when all have.
-local function exampleStep(roll)
-  if not Rolls.open[roll.id] or roll.over then return end
-  local waiting = {}
-  for _, line in ipairs(roll.lines) do
-    if line.state == "wait" and not line.me then waiting[#waiting + 1] = line end
-  end
-  if #waiting > 0 then
-    local line = waiting[1]
-    local pick = ({ "need", "greed", "pass", "greed" })[math.random(4)]
-    line.state = pick
-    if pick ~= "pass" then line.roll = math.random(100) end
-    roll.counts = count(roll.lines)
-  end
-  local best
-  for _, line in ipairs(roll.lines) do
-    if line.roll and (not best or (line.state == "need" and best.state ~= "need")
-      or (line.state == best.state and line.roll > best.roll)) then best = line end
-  end
-  roll.leader = best
-  if #waiting <= 1 and roll.mine then
-    if best then best.win = true; roll.winner = best else roll.allPassed = true end
-    Rolls:Finish(roll)
-  else
-    _G.C_Timer.After(1.5, function() exampleStep(roll) end)
-  end
-  HSQ:Fire("ROLLS_CHANGED")
-end
-
-function Rolls.ExampleChoose(roll, what)
-  roll.mine, roll.closed = what, true
-  for _, line in ipairs(roll.lines) do
-    if line.me then
-      line.state = what
-      if what ~= "pass" then line.roll = math.random(100) end
-      if line.roll then setMyRoll(roll, line.roll) end
-    end
-  end
-  roll.counts = count(roll.lines)
-  HSQ:Fire("ROLLS_CHANGED")
-  exampleStep(roll)
-  return true
-end
-
-function Rolls:Example(raid)
-  for i, ex in ipairs(EXAMPLES) do
-    exampleId = exampleId - 1
-    local roll = {
-      id = exampleId, example = true, name = ex.name, icon = ex.icon, quality = ex.quality,
-      count = ex.count or 1, bop = ex.bop or false, canNeed = ex.canNeed ~= false, canGreed = true,
-      canTransmog = false, whyNeed = ex.canNeed == false and "Your class cannot use this item." or nil,
-      total = 60, started = GetTime() - (i - 1) * 12, lines = exampleLines(raid), src = raid and "history" or "party",
-    }
-    roll.counts = count(roll.lines)
-    self.open[roll.id] = roll
-    self.order[#self.order + 1] = roll.id
-    self:StartTicker()
-    HSQ:Fire("ROLLS_NEW", roll, i > 1)
-    if i == 2 then Rolls.ExampleChoose(roll, "greed") else _G.C_Timer.After(1.5, function() exampleStep(roll) end) end
-  end
-end
-
-HSQ:RegisterSlash("rolltest", function(arg)
-  if arg == "status" then
-    HSQ:Print("roll window: active=" .. tostring(Rolls.active) .. " down=" .. tostring(Rolls.down)
-      .. " why=" .. tostring(Rolls.why) .. " extras=" .. tostring(not Rolls.noExtras) .. " open=" .. #Rolls.order)
-    return
-  end
-  Rolls:Example(arg == "raid")
-end, "dev: show the roll window with example rolls (raid, status)")
---@end-dev@

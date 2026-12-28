@@ -1,4 +1,4 @@
--- Be Prepared: the reminder card of the ready check, and three sub-tabs of the
+-- Be Prepared: the reminder of the ready check, and three sub-tabs of the
 -- War Room's Be Prepared tab (the shell is UI/BePrepared.lua):
 --   "My record"      my own raid nights, what I missed, my streak, my reminders
 --                    and who else may see how prepared I was (everyone),
@@ -18,7 +18,7 @@ local ICONS = "Interface\\Icons\\"
 local READY, NOT_READY, WAITING = "Interface\\RaidFrame\\ReadyCheck-Ready", "Interface\\RaidFrame\\ReadyCheck-NotReady",
   "Interface\\RaidFrame\\ReadyCheck-Waiting"
 local LIVE = "\1live"
-local CARD_W, CARD_LINES = 280, 4
+local CARD_LINES = 4
 
 ---------------------------------------------------------------------------
 -- Small helpers (the same shapes as the other sub-tabs)
@@ -108,94 +108,172 @@ local function missingText(tokens, most)
 end
 
 ---------------------------------------------------------------------------
--- The reminder card: small, near the ready check window, gone when the ready
--- check ends or its time is up. Clicking it opens My list.
+-- The reminder: a drawer that slides out from under the game's ready check
+-- window (the user, 2026-12-28), made of the game's own window parts. It goes
+-- when I press Ready, when the ready check ends or when its time is up. When
+-- the game's window goes first (I pressed Not ready), or when there is none
+-- (I started the check, or a preview), it stands alone and shows its title.
+-- Clicking it opens My list.
 ---------------------------------------------------------------------------
 local card
+local WIDE, HEAD, ROW, TOP = 289, 24, 22, 34       -- its width, its title bar, one line, what is above the lines
+local SLIDE_OUT, SLIDE_IN, FADE = 0.28, 0.18, 0.15 -- seconds
 
-local function anchorCard()
-  if not card then return end
+-- The game's ready check window, when I can see it. The window is the listener
+-- frame inside ReadyCheckFrame: for the one who started the check only the
+-- empty outer frame is up, and a click on an answer hides only the outer one.
+local function gameWindow()
+  local frame = _G.ReadyCheckListenerFrame
+  if type(frame) ~= "table" or type(frame.IsVisible) ~= "function" then return nil end
+  local ok, seen = pcall(frame.IsVisible, frame)
+  return ok and seen == true and frame or nil
+end
+
+-- Where the drawer hangs. Under the game's window its title bar is cut off;
+-- when that window goes, the drawer stays where it is and the title comes out.
+local function anchorCard(win)
+  card.win = win
+  card.home = win or card.home
   card:ClearAllPoints()
-  -- under the game's own ready check window when it is up, else where it would be
-  for _, name in ipairs({ "ReadyCheckListenerFrame", "ReadyCheckFrame" }) do
-    local frame = _G[name]
-    if type(frame) == "table" and type(frame.IsShown) == "function" then
-      local ok, shown = pcall(frame.IsShown, frame)
-      if ok and shown == true then
-        card:SetPoint("TOP", frame, "BOTTOM", 0, -8)
-        return
-      end
-    end
+  if card.home then card:SetPoint("TOP", card.home, "BOTTOM", 0, 2) else card:SetPoint("TOP", UIParent, "TOP", 0, -230) end
+  card:SetClipsChildren(win ~= nil)
+end
+
+-- at: 0 = in, 1 = out. Fast first, then it settles.
+local function placeCard(at)
+  local e = 1 - (1 - at) ^ 3
+  local travel = card.win and card.tall or 8 -- (alone it only drops a little and fades in)
+  if card.fading then travel = 0 end
+  card.panel:ClearAllPoints()
+  card.panel:SetPoint("TOP", card, "TOP", 0, HEAD + (1 - e) * travel)
+  card:SetAlpha((card.win and not card.fading) and 1 or at)
+end
+
+local function moveCard(self, elapsed)
+  if self.shown and self.ends and GetTime() >= self.ends then Page:HideCard() end
+  local win = gameWindow()
+  if win ~= self.win then
+    -- on its way out while the game's window goes too: it fades where it is
+    if not self.shown and not win then self.fading = true end
+    anchorCard(win)
+    placeCard(self.at)
   end
-  card:SetPoint("TOP", UIParent, "TOP", 0, -230)
+  elapsed = tonumber(elapsed) or 0
+  if self.shown and self.at < 1 then
+    self.at = math.min(1, self.at + elapsed / SLIDE_OUT)
+    placeCard(self.at)
+  elseif not self.shown then
+    self.at = math.max(0, self.at - elapsed / ((self.win and not self.fading) and SLIDE_IN or FADE))
+    if self.at <= 0 then self:Hide() else placeCard(self.at) end
+  end
 end
 
 local function buildCard()
-  local f = CreateFrame("Button", nil, UIParent, "BackdropTemplate")
-  f:SetSize(CARD_W, 90)
-  f:SetFrameStrata("DIALOG")
+  local f = CreateFrame("Frame", nil, UIParent) -- (only a window to look through: what slides is in it)
+  f:SetFrameStrata("HIGH") -- behind the game's ready check window
   f:SetClampedToScreen(true)
-  W.DialogBackdrop(f, 14)
-  f.icon = f:CreateTexture(nil, "ARTWORK")
-  f.icon:SetSize(30, 30)
-  f.icon:SetPoint("TOPLEFT", 14, -14)
-  f.icon:SetTexture(icon("crate", ICONS .. "INV_Crate_01"))
-  f.title = W.Text(f, L["Be Prepared"], "GameFontNormal")
-  f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 10, 0)
-  f.sub = W.Text(f, "", "GameFontDisableSmall")
-  f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
-  f.body = W.Text(f, "", "GameFontHighlightSmall")
-  f.body:SetPoint("TOPLEFT", f.icon, "BOTTOMLEFT", 0, -8)
-  f.body:SetWidth(CARD_W - 28)
-  f.body:SetJustifyH("LEFT")
-  f.body:SetJustifyV("TOP")
-  f.body:SetSpacing(4)
-  f.body:SetWordWrap(false)
-  f:SetScript("OnClick", function()
+  local p = CreateFrame("Frame", nil, f, "DefaultPanelTemplate")
+  f.panel = p
+  local base = p:GetFrameLevel()
+  for i, part in ipairs({ p.NineSlice or false, p.TitleContainer or false }) do
+    if type(part) == "table" and type(base) == "number" then part:SetFrameLevel(base + 5 + i) end
+  end
+  local bar = p.TitleContainer
+  if type(bar) == "table" and type(bar.TitleText) == "table" then bar.TitleText:SetText(L["Be Prepared"]) end
+  -- the dark inside of the ready check window, in place of the panel's rock
+  if type(p.Bg) == "table" then p.Bg:Hide() end
+  local dark = p:CreateTexture(nil, "BACKGROUND", nil, -5)
+  dark:SetPoint("TOPLEFT", 4, -20)
+  dark:SetPoint("BOTTOMRIGHT", -3, 3)
+  dark:SetColorTexture(0, 0, 0, 0.87) -- fixed color: the game's own
+  -- the shadow the window above throws on it
+  local shade = p:CreateTexture(nil, "ARTWORK")
+  shade:SetPoint("TOPLEFT", 4, -HEAD)
+  shade:SetPoint("TOPRIGHT", -3, -HEAD)
+  shade:SetHeight(12)
+  shade:SetColorTexture(1, 1, 1, 1)
+  if shade.SetGradient and _G.CreateColor then
+    pcall(shade.SetGradient, shade, "VERTICAL", _G.CreateColor(0, 0, 0, 0), _G.CreateColor(0, 0, 0, 0.9)) -- fixed color: a shadow
+  else
+    shade:Hide()
+  end
+  local hit = CreateFrame("Button", nil, p)
+  f.hit = hit
+  hit:SetAllPoints(p)
+  if type(base) == "number" then hit:SetFrameLevel(base + 3) end
+  local glow = hit:CreateTexture(nil, "HIGHLIGHT")
+  glow:SetPoint("TOPLEFT", 6, -HEAD)
+  glow:SetPoint("BOTTOMRIGHT", -5, 5)
+  glow:SetColorTexture(1, 0.82, 0, 0.05) -- fixed color: the game's gold, faint
+  f.sub = W.Text(hit, "", "GameFontNormal")
+  f.sub:SetPoint("TOPLEFT", p, "TOPLEFT", 20, -HEAD - 12)
+  f.lines = {}
+  for i = 1, CARD_LINES + 1 do
+    local line, y = {}, -HEAD - TOP - (i - 1) * ROW
+    line.edge = hit:CreateTexture(nil, "BORDER")
+    line.edge:SetSize(20, 20)
+    line.edge:SetPoint("TOPLEFT", p, "TOPLEFT", 20, y)
+    line.edge:SetColorTexture(0.42, 0.33, 0.22, 1) -- fixed color: the bronze of the frame
+    line.icon = hit:CreateTexture(nil, "ARTWORK")
+    line.icon:SetSize(18, 18)
+    line.icon:SetPoint("CENTER", line.edge, "CENTER", 0, 0)
+    line.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    line.text = W.Text(hit, "", "GameFontHighlight")
+    line.text:SetPoint("LEFT", line.edge, "RIGHT", 8, 0)
+    line.text:SetWidth(WIDE - 66)
+    line.text:SetJustifyH("LEFT")
+    line.text:SetWordWrap(false)
+    f.lines[i] = line
+  end
+  hit:SetScript("OnClick", function()
     Page:HideCard()
     local inFight = _G.InCombatLockdown and _G.InCombatLockdown()
     if not inFight and HSQ.BePrepared and HSQ.BePrepared.Open then HSQ.BePrepared:Open("mine") end
   end)
-  f:SetScript("OnUpdate", function(self)
-    if self.ends and GetTime() >= self.ends then Page:HideCard() end
-  end)
-  W.AttachHelp(f, L["Be Prepared"], L["These Required items or buffs are missing. Click to open your list."])
+  W.AttachHelp(hit, L["Be Prepared"], L["These Required items or buffs are missing. Click to open your list."])
+  f:SetScript("OnUpdate", moveCard)
   f:Hide()
   return f
 end
 
--- Show the card naming what is missing: a list of { text, id } (Prepared:MyMissing).
+-- Show the drawer naming what is missing: a list of { text, id } (Prepared:MyMissing).
 -- It hides itself after `seconds`.
 function Page:ShowCard(missing, seconds, preview)
   if type(missing) ~= "table" or #missing == 0 then return false end
   card = card or buildCard()
   self.card = card
   local Supplies = HSQ.Supplies
-  local lines = {}
-  for i = 1, math.min(CARD_LINES, #missing) do
-    local m = missing[i]
-    local tex = Supplies and Supplies.ItemIcon and m.id and Supplies.ItemIcon(m.id) or (ICONS .. "INV_Misc_QuestionMark")
-    lines[i] = "|T" .. tostring(tex) .. ":14:14|t " .. tostring(m.text or "")
+  local rows = {}
+  for i, line in ipairs(card.lines) do
+    local m = i <= CARD_LINES and missing[i] or nil
+    if m then
+      rows[i] = tostring(m.text or "")
+      line.icon:SetTexture(Supplies and Supplies.ItemIcon and m.id and Supplies.ItemIcon(m.id) or (ICONS .. "INV_Misc_QuestionMark"))
+    elseif i == CARD_LINES + 1 and #missing > CARD_LINES then
+      rows[i] = string.format(L["and %d more"], #missing - CARD_LINES)
+    end
+    line.edge:SetShown(m ~= nil)
+    line.icon:SetShown(m ~= nil)
+    line.text:SetText(rows[i] or "")
   end
-  if #missing > CARD_LINES then lines[#lines + 1] = string.format(L["and %d more"], #missing - CARD_LINES) end
-  card.sub:SetText(preview and L["This is how the reminder looks"] or L["Ready check: still missing"])
-  card.body:SetText(table.concat(lines, "\n"))
-  card:SetHeight(62 + #lines * 18)
+  card.sub:SetText(preview and L["This is how the reminder looks"] or L["You are missing:"])
+  card.tall = TOP + #rows * ROW + 10
+  card:SetSize(WIDE + 40, card.tall + 14) -- (room for the frame's edges)
+  card.panel:SetSize(WIDE, HEAD + card.tall)
   seconds = tonumber(seconds) or 35
   card.ends = GetTime() + math.max(2, math.min(seconds, 120))
-  card.shown, card.missing, card.rows = true, missing, lines
-  anchorCard()
-  card:SetAlpha(1)
+  -- up already (the game says a check twice, or the next one comes): no second slide
+  if not card.shown then card.at, card.home = card.at or 0, nil end
+  card.shown, card.missing, card.rows, card.fading = true, missing, rows, nil
+  anchorCard(gameWindow())
+  placeCard(card.at)
   card:Show()
-  -- the game's own window may come up a moment after the event
-  C_Timer.After(0.2, function() if card and card.shown then anchorCard() end end)
   return true
 end
 
 function Page:HideCard()
   if not (card and card.shown) then return false end
-  card.shown, card.ends = false, nil
-  card:Hide()
+  card.shown, card.ends = false, nil -- (moveCard slides it in, or fades it)
   return true
 end
 

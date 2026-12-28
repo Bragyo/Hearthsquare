@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.1 (2026-12-28)
+
+### New
+- **See what your party rolls:** the game's own loot roll cards show everybody in your party while the roll runs: two dice for Need, a coin for Greed, a red X for Pass, and the number. In a raid they show how many chose what, and the best roll.
+  - **Who won:** one thin line at the top of the screen names the item, the winner and the number for a few seconds. Point at it to see everybody. When you win, the line stands under the game's own "You won!".
+  - **Your way:** in the settings under Loot you can put the names beside the card, show the results with all names, only for your own rolls or only for blue items and better, or switch it all off.
+
+### Changed
+- **Be Prepared at a ready check:** the reminder is now a drawer that slides out from under the game's ready check window, in the same frame, with a picture for everything you miss. It slides back in when it is done.
+- **The old roll window is gone:** the names on the game's own cards take its place. If you had it switched on, the game's roll cards are back.
+
+### Fixed
+- **Be Prepared:** the ready check reminder goes away as soon as you press Ready. It used to stay until everybody had answered. If you press Not ready it stays, so you can see what you are missing.
+
 ## 2.0.0 (2026-12-26)
 
 ### New

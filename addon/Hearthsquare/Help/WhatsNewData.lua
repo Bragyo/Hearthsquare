@@ -26,6 +26,17 @@ end
 
 HSQ.WhatsNewData = {
   {
+    version = "2.0.1", date = "2026-12-28",
+    cards = {
+      {
+        id = "rollnames", icon = "Interface\\Icons\\INV_Misc_Dice_01",
+        title = L["See what your party rolls"],
+        text = L["The game's own loot roll cards now show everybody in your party: two dice for Need, a coin for Greed, a red X for Pass, and the number. When an item is won, one thin line at the top of the screen says who got it. Hearthsquare's own roll window is gone. More choices are in the settings under Loot."],
+        settings = { "rollLine" },
+      },
+    },
+  },
+  {
     version = "2.0.0", date = "2026-12-26",
     cards = {
       {
@@ -127,12 +138,6 @@ HSQ.WhatsNewData = {
   {
     version = "1.1.0", date = "2026-12-13",
     cards = {
-      {
-        id = "rolls", icon = "Interface\\Icons\\INV_Misc_Dice_01",
-        title = L["Loot rolls: a window for Need, Greed and Pass"],
-        text = L["Every item that drops gets a small card with the time left and one line of counts. Point at a card to see who chose what. In a fight only a thin strip shows, and the window comes up by itself when a roll is about to run out. You roll only with your own click. The window is off until you switch it on, here or in the settings under Loot."],
-        settings = { "rollWindow" },
-      },
       {
         -- (this card is the notice the talents wait for: Guild/Talents.lua, Talents:Noticed)
         id = "talents", icon = "Interface\\Icons\\Ability_Marksmanship",

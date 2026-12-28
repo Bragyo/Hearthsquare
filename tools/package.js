@@ -29,8 +29,8 @@ const WOW_ADDONS = "C:\\Program Files (x86)\\World of Warcraft\\_forever_\\Inter
 const mode = process.argv[2] || "dev";
 
 // Files a release leaves out: the dev tools, and what is built but held back until the
-// user says it is ready (UI/RollLine.lua, docs/ROLLS-PLAN.md; the toc lists both between dev marks).
-const RELEASE_EXCLUDE = new Set([path.join("Core", "Sandbox.lua"), path.join("UI", "RollLine.lua")]);
+// user says it is ready (nothing right now; the toc lists both between dev marks).
+const RELEASE_EXCLUDE = new Set([path.join("Core", "Sandbox.lua")]);
 
 function stripDev(text, isToc) {
   const out = [];
