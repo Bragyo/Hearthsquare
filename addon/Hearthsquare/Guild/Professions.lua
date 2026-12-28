@@ -75,6 +75,80 @@ function Professions.ValidName(name)
   return type(name) == "string" and #name <= 40 and name:find("%S") ~= nil
 end
 
+---------------------------------------------------------------------------
+-- Which profession is which. The game has a number for each (its skill line). A
+-- character has at most two main ones; the others (cooking, fishing, first aid, a
+-- rogue's poisons) come on top. The character sheet says which are really there.
+---------------------------------------------------------------------------
+local MAIN = { [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [182] = "Herbalism", [186] = "Mining",
+  [197] = "Tailoring", [202] = "Engineering", [333] = "Enchanting", [393] = "Skinning" }
+local SIDE = { [129] = "First Aid", [185] = "Cooking", [356] = "Fishing" }
+Professions.MAIN, Professions.MAX_MAIN = MAIN, 2
+
+-- [name] = number: the game's own words in my language, and the English ones
+local lines
+local function lineByName(name)
+  if not lines then
+    local T = C_TradeSkillUI
+    local get, made = T and T.GetTradeSkillDisplayName, {}
+    for _, set in ipairs({ MAIN, SIDE }) do
+      for id, english in pairs(set) do
+        made[english] = id
+        local own = call(get, id)
+        if type(own) == "string" and not Util.IsSecret(own) and own ~= "" then made[own] = id end
+      end
+    end
+    if type(get) ~= "function" then return made[name] end -- (asked again once the game can answer)
+    lines = made
+  end
+  return lines[name]
+end
+
+-- The number of a shared or saved profession: by its name, else (a name in another
+-- language) by what the game says about its recipes. nil when neither is known.
+function Professions.LineOf(name, recipes)
+  local line = lineByName(name)
+  if line then return line end
+  local T = C_TradeSkillUI
+  local ask = T and T.GetTradeSkillLineForRecipe
+  if type(ask) ~= "function" or type(recipes) ~= "table" then return nil end
+  for i = 1, math.min(#recipes, 3) do
+    local id, _, parent = call(ask, tonumber(recipes[i]))
+    if not Util.IsSecret(id) and not Util.IsSecret(parent) then
+      for _, n in ipairs({ parent or 0, id or 0 }) do
+        if MAIN[n] or SIDE[n] then return n end
+      end
+    end
+  end
+  return nil
+end
+
+-- My professions of right now, from the character sheet: { { name, line } }. nil while
+-- the game does not say (the first moments after login, or a hidden value).
+function Professions.Sheet()
+  local slots = { pcall(_G.GetProfessions or error) }
+  if not slots[1] then return nil end
+  local out = {}
+  for i = 2, 8 do -- two main ones, then up to five others
+    local slot = slots[i]
+    if slot ~= nil then
+      if Util.IsSecret(slot) then return nil end
+      local name, _, _, _, _, _, line = call(_G.GetProfessionInfo, slot)
+      if Util.IsSecret(name) or Util.IsSecret(line) or not Professions.ValidName(name) then return nil end
+      out[#out + 1] = { name = name, line = tonumber(line) or lineByName(name) }
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+-- Is this profession on a sheet?
+local function onSheet(sheet, name, line)
+  for _, s in ipairs(sheet) do
+    if s.name == name or (line and s.line == line) then return true end
+  end
+  return false
+end
+
 -- A member under the full name ("Neo Andersons"), whichever way it was written or kept
 -- (old saved data and some senders have the first name alone).
 local function fullName(name)
@@ -95,6 +169,23 @@ local function cache()
   if type(c.known) ~= "table" then c.known = {} end
   if type(c.names) ~= "table" then c.names = {} end
   if type(c.need) ~= "table" then c.need = {} end -- [recipe] = the skill its scroll asks for, where one was seen
+  -- 2.0.2 and older only ever added to a profession's list of all recipes, so one reading
+  -- while the window changed from Alchemy to Enchanting left both in both lists. Started
+  -- again once, from my own windows; the others come back when they are opened.
+  if c.knownFix ~= 1 then
+    c.knownFix = 1
+    c.known = {}
+    for prof, p in pairs(mine()) do
+      if type(p) == "table" and type(p.unlearned) == "table" then
+        local all = {}
+        for _, list in ipairs({ p.recipes or {}, p.unlearned }) do
+          for _, id in ipairs(list) do all[tonumber(id) or id] = true end
+        end
+        for id in pairs(type(p.outputs) == "table" and p.outputs or {}) do all[tonumber(id) or id] = true end
+        c.known[prof] = all
+      end
+    end
+  end
   local stamp = HSQ.Members and HSQ.Members.version
   if type(c.people) == "table" and rekeyed ~= stamp then
     rekeyed = stamp
@@ -190,15 +281,36 @@ function Professions.OwnWindow()
   return true
 end
 
+-- Is the window changing from one profession to another right now? Then the name and the
+-- recipes may belong to two different ones (the game's own window waits here as well).
+function Professions.Changing()
+  local T = C_TradeSkillUI
+  if not T then return false end
+  if type(T.IsDataSourceChanging) == "function" and call(T.IsDataSourceChanging) == true then return true end
+  return type(T.IsTradeSkillReady) == "function" and call(T.IsTradeSkillReady) == false
+end
+
 -- Read the open profession window (only my own: see OwnWindow).
-function Professions:Scan()
+Professions.SCAN_TRIES = 5 -- a window that is still changing is read again a second later, this often
+function Professions:Scan(try)
   local T = C_TradeSkillUI
   if not (T and T.GetAllRecipeIDs) then return end
   if not Professions.OwnWindow() then return end
-  local profName, skill
+  if Professions.Changing() then
+    try = tonumber(try) or 0
+    if try < Professions.SCAN_TRIES and not self.scanAgain then
+      self.scanAgain = true
+      C_Timer.After(1, function()
+        Professions.scanAgain = nil
+        pcall(Professions.Scan, Professions, try + 1)
+      end)
+    end
+    return
+  end
+  local profName, skill, line
   if T.GetBaseProfessionInfo then
     local info = call(T.GetBaseProfessionInfo)
-    if type(info) == "table" then profName, skill = info.professionName, info.skillLevel end
+    if type(info) == "table" then profName, skill, line = info.professionName, info.skillLevel, tonumber(info.professionID) end
   end
   if not Professions.ValidName(profName) and T.GetTradeSkillLine then
     local _, name, rank = call(T.GetTradeSkillLine)
@@ -207,6 +319,10 @@ function Professions:Scan()
   -- the game answers with an empty name while the window is still filling in
   if not Professions.ValidName(profName) then return end
   local ids = call(T.GetAllRecipeIDs) or {}
+  -- a main profession that is not on my character sheet is not mine, whatever window this is
+  line = (MAIN[line] or SIDE[line]) and line or Professions.LineOf(profName, ids)
+  local sheet = MAIN[line] and Professions.Sheet()
+  if sheet and not onSheet(sheet, profName, line) then return end
   -- rest: the recipes not learned that make no item (an enchant); the others not
   -- learned are the keys of outputs. Together with learned: the game's full list.
   local learned, all, outputs, cds, rest = {}, {}, {}, {}, {}
@@ -256,7 +372,8 @@ function Professions:Scan()
   if HSQ.DB.char then HSQ.DB.char.profEmptied = nil end
   self.myDigest = nil
   if c then
-    c.known[profName] = c.known[profName] or {}
+    -- the list as it is now, never added to an older one: a wrong reading does not stay
+    c.known[profName] = {}
     for _, id in ipairs(all) do c.known[profName][id] = true end
     self:Store(HSQ.Members.me, self:Summary())
   end
@@ -390,6 +507,44 @@ function Professions:ForgetMine(prof)
   return true
 end
 
+-- My saved main professions that are not on my character sheet go: one I dropped, or a
+-- guildmate's that 1.1.1 and older read from a link in the chat as my own. The guild hears
+-- of it once. Only after two looks at the sheet some seconds apart that say the same, so a
+-- sheet the game is still filling in takes nothing away. Returns what does not belong.
+Professions.LOOK_AGAIN = 10
+function Professions:NotMine()
+  local sheet, out = Professions.Sheet(), {}
+  if not sheet then return out end
+  for prof, p in pairs(mine()) do
+    local line = Professions.LineOf(prof, type(p) == "table" and p.recipes or nil)
+    if MAIN[line] and not onSheet(sheet, prof, line) then out[#out + 1] = prof end
+  end
+  table.sort(out)
+  return out
+end
+function Professions:CheckMine()
+  if self.looking then return end
+  local first = self:NotMine()
+  if #first == 0 then return end
+  self.looking = true
+  C_Timer.After(Professions.LOOK_AGAIN, function()
+    Professions.looking = nil
+    local still, gone = {}, false
+    for _, prof in ipairs(Professions:NotMine()) do still[prof] = true end
+    local p, c = mine(), cache()
+    for _, prof in ipairs(first) do
+      if still[prof] then
+        p[prof] = nil
+        if c then c.known[prof] = nil end
+        gone = true
+      end
+    end
+    if not gone then return end
+    if next(p) == nil and HSQ.DB.char then HSQ.DB.char.profEmptied = Util.Now() end
+    mineChanged(Professions)
+  end)
+end
+
 -- The skill a recipe scroll asks for and the profession it names, read from the scroll's
 -- own tooltip line ("Requires Alchemy (275)": the game's ITEM_MIN_SKILL, in whichever
 -- language the game runs). data: the game's tooltip data. nil when there is no such line.
@@ -502,6 +657,55 @@ local function numbers(list)
   return out
 end
 
+-- A guildmate's lists against their character sheet, which travels with their gear: a main
+-- profession that is not on it is put aside (person.aside) and shown nowhere. A member on
+-- 2.0.2 or older still shares lists that were never theirs, or that they dropped. Nothing is
+-- judged without a sheet, or by a sheet in a language I cannot read. A list read after the
+-- sheet was made may be a profession they have just learned: it stays, unless that makes
+-- more than two main ones. True when something changed.
+function Professions:Judge(name)
+  local c = cache()
+  local person = c and c.people[name]
+  if type(person) ~= "table" or type(person.profs) ~= "table" or name == HSQ.Members.me then return false end
+  local all, main = {}, 0
+  for _, set in ipairs({ type(person.aside) == "table" and person.aside or {}, person.profs }) do
+    for prof, p in pairs(set) do if type(p) == "table" and type(p.r) == "table" then all[prof] = p end end
+  end
+  local gear = HSQ.Gear and HSQ.Gear:Get(name)
+  local sheet, readable, mains = {}, true, 0
+  for _, s in ipairs(type(gear) == "table" and type(gear.profs) == "table" and gear.profs or {}) do
+    local line = lineByName(s.n)
+    if not line then readable = false end
+    if MAIN[line] then mains = mains + 1 end
+    sheet[#sheet + 1] = { name = s.n, line = line }
+  end
+  local line = {}
+  for prof, p in pairs(all) do
+    line[prof] = Professions.LineOf(prof, p.r)
+    if MAIN[line[prof]] then main = main + 1 end
+  end
+  local profs, aside = {}, {}
+  for prof, p in pairs(all) do
+    local wrong = readable and mains > 0 and MAIN[line[prof]] ~= nil and not onSheet(sheet, prof, line[prof])
+      and (main > Professions.MAX_MAIN or (tonumber(gear.t) or 0) >= (tonumber(p.t) or tonumber(person.t) or 0))
+    if wrong then aside[prof] = p else profs[prof] = p end
+  end
+  local changed = false
+  for prof in pairs(all) do if (profs[prof] ~= nil) ~= (person.profs[prof] ~= nil) then changed = true end end
+  person.profs, person.aside = profs, next(aside) ~= nil and aside or nil
+  return changed
+end
+
+-- Everything a member shared, also what was put aside: their fingerprint is made of it.
+local function shared(person)
+  if type(person.aside) ~= "table" then return person.profs end
+  local all = {}
+  for _, set in ipairs({ person.aside, person.profs }) do
+    for prof, p in pairs(set) do all[prof] = p end
+  end
+  return all
+end
+
 function Professions:Store(name, data)
   name = fullName(name)
   local c = cache()
@@ -524,6 +728,7 @@ function Professions:Store(name, data)
   -- t = when this copy arrived, ok = when it was last known to equal the member's own lists
   -- (a member who has no list left has no entry)
   c.people[name] = next(clean) ~= nil and { profs = clean, t = now, ok = now } or nil
+  self:Judge(name)
   if self.wanted then self.wanted[name] = nil end -- the lists are here: no need to ask for them
   HSQ:Fire("PROFESSIONS_UPDATED")
 end
@@ -670,6 +875,7 @@ end
 --                 profession (clients of two languages) are one: their lists share
 --                 at least half their recipes. A recipe or two in common is not enough:
 --                 tailors and leatherworkers both make the Synthetic Gordok Ogre Suit.
+--                 Two names the game has different numbers for are never one.
 --                 My own windows come first, so the name is in my language.
 --   all[key]      { [recipe] = true }: the game's full list, learned by somebody or not
 --   of[recipe]    its profession (key)
@@ -714,10 +920,13 @@ local function book(ix)
   -- (put together again when somebody joined or left: only members are counted)
   local stamp = HSQ.Members and HSQ.Members.version
   if ix.book and ix.book.stamp == stamp then return ix.book end
-  local b = { stamp = stamp, key = {}, all = {}, of = {}, sharers = {}, entry = {}, shared = {}, full = {}, standing = {} }
+  local b = { stamp = stamp, key = {}, line = {}, all = {}, of = {}, sharers = {}, entry = {}, shared = {}, full = {}, standing = {} }
   ix.book = b
   -- the profession these recipes already stand under by another name, or nil
-  local function sameAs(sets)
+  local function sameAs(sets, line)
+    if line then
+      for key, other in pairs(b.line) do if other == line then return key end end
+    end
     local seen, size, hits = {}, 0, {}
     eachId(sets, function(id)
       if type(id) ~= "number" or seen[id] or not inGameOnce(id) then return end
@@ -727,15 +936,17 @@ local function book(ix)
     end)
     local best, most
     for key, n in pairs(hits) do
-      if n * 2 >= math.min(size, Util.Count(b.all[key])) and (not most or n > most or n == most and key < best) then best, most = key, n end
+      if not (line and b.line[key]) and n * 2 >= math.min(size, Util.Count(b.all[key])) and (not most or n > most or n == most and key < best) then best, most = key, n end
     end
     return best
   end
   local function take(prof, sets)
     local key = b.key[prof]
     if not key then
-      key = sameAs(sets) or prof
+      local line = lineByName(prof)
+      key = sameAs(sets, line) or prof
       b.key[prof] = key
+      b.line[key] = b.line[key] or line
     end
     local all = b.all[key]
     if not all then
@@ -1235,7 +1446,7 @@ function Professions:Heard(name, h)
   if type(person) == "table" and type(person.profs) == "table" then
     local mineOfThem = digests[person]
     if mineOfThem == nil then
-      mineOfThem = Professions.Digest(person.profs) or false
+      mineOfThem = Professions.Digest(shared(person)) or false
       digests[person] = mineOfThem
     end
     if mineOfThem == h then person.ok = Util.Now(); return true end
@@ -1514,6 +1725,21 @@ end
 
 function Professions:OnEnable()
   pcall(Professions.DropNameless, Professions)
+  -- my saved list against my character sheet, a while after login and whenever a skill changes
+  HSQ:OnWoW("SKILL_LINES_CHANGED", Util.Throttle(function() pcall(Professions.CheckMine, Professions) end, 5))
+  C_Timer.After(20, function()
+    pcall(Professions.CheckMine, Professions)
+    local changed = false
+    for name in pairs(Professions:People()) do
+      local ok, did = pcall(Professions.Judge, Professions, name)
+      changed = ok and did or changed
+    end
+    if changed then HSQ:Fire("PROFESSIONS_UPDATED") end
+  end)
+  -- a guildmate's sheet arrived with their gear
+  HSQ:On("GEAR_UPDATED", function(name)
+    if type(name) == "string" and Professions:Judge(name) then HSQ:Fire("PROFESSIONS_UPDATED") end
+  end)
   HSQ:OnWoW("TRADE_SKILL_SHOW", function() C_Timer.After(1, function() pcall(Professions.Scan, Professions) end) end)
   HSQ:OnWoW("TRADE_SKILL_LIST_UPDATE", Util.Throttle(function() pcall(Professions.Scan, Professions) end, 5))
   -- a recipe learned with the window closed (a scroll from the bags) counts at once

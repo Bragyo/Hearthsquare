@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.3 (2026-12-28)
+
+### Fixed
+- **Professions, wrong crafters:** members were listed under professions they do not have, for example one player as blacksmith, leatherworker, enchanter and tailor at once. Versions before 1.1.2 read a guildmate's profession from a link in the chat as your own and kept it. Now your character sheet decides: a main profession that is not on it is removed from your list by itself, and the guild is told.
+  - **Guildmates on an older version:** what they still share by mistake is checked against the professions on their character sheet and not shown.
+  - **A profession you dropped** leaves the list by itself too.
+- **Artisan's Row and the Recipe book:** several professions were counted as one, for example "662 of 1999 recipes" on Cooking, Enchanting and Tailoring alike. Each profession has its own count again.
+
 ## 2.0.2 (2026-12-28)
 
 ### Changed
