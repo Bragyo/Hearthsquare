@@ -17,6 +17,17 @@ local function nameOf(id)
   return type(n) == "string" and n ~= "" and n or nil
 end
 
+Reserves.NameOf = nameOf
+
+-- One item with two numbers is the same item for a reserve: a dragon head is
+-- another number for the Alliance than for the Horde, with the same name.
+function Reserves.Same(a, b)
+  if a == nil or b == nil then return false end
+  if a == b then return true end
+  local n = nameOf(a)
+  return n ~= nil and n == nameOf(b)
+end
+
 -- What a reserve is called on screen.
 function Reserves.LabelOf(x)
   if type(x) ~= "table" then return nil end
@@ -27,7 +38,7 @@ end
 -- that, or has all of it in its name.
 function Reserves.Is(x, itemId)
   if type(x) ~= "table" or itemId == nil then return false end
-  if x.id then return x.id == itemId end
+  if x.id then return Reserves.Same(x.id, itemId) end
   local n = type(x.name) == "string" and nameOf(itemId)
   if not n then return false end
   local a, b = low(x.name), low(n)
@@ -39,6 +50,23 @@ function Reserves:Times(itemId)
   local s, out = self:Sheet(), {}
   for name, list in pairs(s and s.list or {}) do
     for _, x in ipairs(list) do if Reserves.Is(x, itemId) then out[name] = (out[name] or 0) + 1 end end
+  end
+  return out
+end
+
+-- Who may still use a reserve on an item that drops now: name -> how many are left.
+-- A reserve is used up by winning the item with it, so a second copy goes to the
+-- next reserver; and somebody who left the raid holds nothing up.
+-- but = the drop being decided (its own winner is not counted against them).
+function Reserves:Due(itemId, but)
+  local run, out = HSQ.RaidLoot.run, self:Times(itemId)
+  for _, d in pairs(run and run.drops or {}) do
+    if d ~= but and d.byRes and d.to and Reserves.Same(d.id, itemId) and (d.state == "won" or d.state == "given") and out[d.to] then
+      out[d.to] = out[d.to] > 1 and out[d.to] - 1 or nil
+    end
+  end
+  if not (run and run.practice) then
+    for n in pairs(out) do if not self:InRaid(n) then out[n] = nil end end
   end
   return out
 end
@@ -302,10 +330,29 @@ HSQ.Comm:Register("SL", function(d, sender, channel)
   local r = Reserves.remote
   if not (r and r.owner == sender and r.live and r.show) then return end
   r.list = Reserves.Unpack(d.l) or {}
-  -- what I have on their sheet, also after a reload
-  Reserves.myRemote = r.list[HSQ.Members.me] or Reserves.myRemote
+  -- what I have on their sheet, also after a reload, and nothing once it is taken back
+  Reserves.myRemote = r.list[HSQ.Members.me] or {}
   HSQ:Fire("RESERVES_CHANGED")
 end, "Reserves")
+
+-- After a reload of the loot master: the last minute goes on, and a sheet of
+-- another day whose raid is long over is put away.
+Reserves.KEEP = 36 * 3600
+function Reserves:Wake()
+  local s = self:Sheet()
+  if not (s and s.live) then return end
+  if not HSQ.RaidLoot:Active() and (self:Age() or 0) > Reserves.KEEP then self:Close(); return end
+  if s.locked and not s.done then self:WatchLate() end
+end
+
+-- A raider who just came or reloaded asks what is up: they get the sheet, the
+-- list, and by whisper what they have on it.
+HSQ:On("LOOT_ASKED", function(sender)
+  local s = Reserves:Sheet()
+  if not (s and s.open) then return end
+  Reserves:Broadcast()
+  HSQ.Comm:Send("SA", { ok = true, list = Reserves:ListFor(sender) }, "WHISPER", sender, "ALERT")
+end)
 
 HSQ:On("RESERVES_CHANGED", function()
   local s = Reserves:Sheet()

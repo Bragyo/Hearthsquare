@@ -37,7 +37,7 @@
 const fs = require("fs"), os = require("os"), path = require("path"), zlib = require("zlib");
 const { execFileSync } = require("child_process");
 const root = path.join(__dirname, "..");
-const VERSION = "0.92.7";
+const VERSION = "0.97.1";
 const FDB = path.join(root, "tools", "data", "foreverdb-companion-" + VERSION);
 const OUT = path.join(root, "addon", "Hearthsquare_LootData", "RecipeSources.lua");
 const KEEP = path.join(root, "tools", "data", "everlook", "recipes.json");

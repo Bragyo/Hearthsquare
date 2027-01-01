@@ -6,7 +6,7 @@
 -- that are not in its lists because their Classic quality is too low (WoW: Forever raised many of them). Do not edit by hand.
 HearthsquareLootData = {
   source = "CMaNGOS Classic DB",
-  built = "2026-12-08",
+  built = "2027-01-01",
   instances = {
     { map = 389, name = "Ragefire Chasm", raid = false, min = 13, max = 22, bosses = {
       { enc = 430, name = "Oggleflint", items = { 1210,1.9,1206,0.92,818,0.72 } },
@@ -56,7 +56,7 @@ HearthsquareLootData = {
       { enc = 471, name = "Archmage Arugal", items = { 6324,40,6392,40,6220,20 } },
       { name = "Deathsworn Captain", items = { 6642,40 } },
       { trash = true, name = "Other drops", items = { 23171,50,23173,50,1318,0.02,1482,0.02,1483,0.02,1484,0.02,1489,0.02,1935,0.02,1974,0.02,2205,0.02,2292,0.02,2807,0.02,3194,0.02 } },
-    }, also = { 5254,6641 } },
+    }, also = { 5254,5943,6341,6641 } },
     { map = 34, name = "The Stockade", raid = false, min = 22, max = 34, bosses = {
       { enc = 536, name = "Targorr the Dread", items = { 1206,0.58,1210,0.22,1705,0.03 } },
       { enc = 537, name = "Kam Deepfury", items = { 2280,1.2,1705,0.13,1206,0.1,1529,0.06,4633,0.04 } },
@@ -142,7 +142,7 @@ HearthsquareLootData = {
       { name = "Dustwraith", items = { 12471,19,8623,1 } },
       { name = "Zerillis", items = { 12470,19,8623,1 } },
       { trash = true, name = "Other drops", items = { 862,0.02,2040,0.02,5616,0.02,6440,0.02,9480,0.02,9481,0.02,9482,0.02,9483,0.02,9484,0.02,9511,0.02,9512,0.02 } },
-    } },
+    }, also = { 12469 } },
     { map = 230, name = "Blackrock Depths", raid = false, min = 48, max = 60, bosses = {
       { enc = 227, name = "High Interrogator Gerstahn", items = { 11624,25,11625,25,11626,25,22240,25 } },
       { enc = 228, name = "Lord Roccor", items = { 11631,25,11632,25,22234,25,22397,25,11630,16,11813,15 } },
@@ -207,7 +207,7 @@ HearthsquareLootData = {
       { name = "Crystal Fang", items = { 13184,33,13185,33,13218,33 } },
       { name = "Jed Runewatcher", items = { 12604,33,12605,33,12930,33 } },
       { trash = true, name = "Other drops", items = { 14513,18,12728,14,18779,15,12834,14,12837,14,13498,14,13502,14,18047,14,18048,14,12607,12,24102,10,16696,7.6,16713,7,16735,6.7,16717,4.5,16673,4.4,16680,4.2,16683,3.5,16703,3.4,16685,2.2,16736,2,16681,1.7,16710,1.2,16716,1.1,18335,0.48,13260,0.08 } },
-    } },
+    }, also = { 13181,13182 } },
     { map = 429, name = "Dire Maul", raid = false, min = 55, max = 60, bosses = {
       { enc = 343, name = "Zevrim Thornhoof", items = { 18401,0.2,18313,20,18319,20,18323,20,18356,0.42,18357,0.42,18358,0.42,18359,0.42,18360,0.42,18361,0.42,18362,0.42,18363,0.42,18364,0.42,18306,20,18308,20,18332,2,18333,2 } },
       { enc = 344, name = "Hydrospawn", items = { 18401,0.2,18317,20,18322,20,18324,10,19268,2,18356,0.42,18357,0.42,18358,0.42,18359,0.42,18360,0.42,18361,0.42,18362,0.42,18363,0.42,18364,0.42,18305,25,18307,25,7080,11,18332,2,18333,2 } },

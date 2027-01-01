@@ -80,9 +80,12 @@ function Settings:List(category)
   return out
 end
 
+-- (the loot options are in Hearthsquare Loot's own window when it is installed: a
+-- category it runs is on no page here, but its settings are the same and count as always)
+local function elsewhere(id) return id == "loot" and HSQ.lootAddon ~= nil end
 function Settings:Categories()
   local out = {}
-  for _, id in ipairs(categoryOrder) do out[#out + 1] = categories[id] end
+  for _, id in ipairs(categoryOrder) do if not elsewhere(id) then out[#out + 1] = categories[id] end end
   return out
 end
 
@@ -94,7 +97,7 @@ function Settings:Search(text)
   for _, key in ipairs(order) do
     local d = defs[key]
     local hay = (L[d.label] .. " " .. L[d.help]):lower()
-    if hay:find(text, 1, true) then out[#out + 1] = d end
+    if not elsewhere(d.category) and hay:find(text, 1, true) then out[#out + 1] = d end
   end
   return out
 end

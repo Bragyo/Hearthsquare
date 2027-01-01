@@ -593,6 +593,8 @@ function MainWindow:Page(id)
 end
 
 function MainWindow:Open(id)
+  -- (Hearthsquare Loot runs the loot: its window opens instead, this one stays on its page)
+  if id == "loot" and HSQ:OpenLoot() then return end
   if not self.frame then self:Build() end
   local s = sections[id]
   if not s or (s.right and not HSQ.Permissions:Can(s.right)) then id = sectionOrder[1]; s = sections[id] end
@@ -621,7 +623,8 @@ function MainWindow:Show()
   self:OnShown()
   HSQ.PlaySound(850)
   if not self.current then
-    self:Open(HSQ.DB.char.lastSection or sectionOrder[1])
+    local last = HSQ.DB.char.lastSection
+    self:Open((last == "loot" and HSQ.lootAddon) and sectionOrder[1] or last or sectionOrder[1])
   elseif sections[self.current] and sections[self.current].onShow
     and not (HSQ.FeatureCover and HSQ.FeatureCover:Section(self.pages[self.current], self.current)) then
     HSQ.SafeCall(sections[self.current].onShow, self.pages[self.current].body, self.pages[self.current])

@@ -77,7 +77,9 @@ local function base36(n)
   return s
 end
 
-local nextId = math.random(0, 1000)
+-- (a second addon of ours on the same prefix counts from far away: two messages of one
+-- player must never carry the same id at the same time)
+local nextId = math.random(0, 1000) + (HSQ.idsFrom or 0)
 local function newMessageId()
   nextId = (nextId + 1) % 1679616 -- 36^4: ids stay 1-4 characters
   return base36(nextId)
@@ -565,11 +567,22 @@ local function versionNumber(v)
   return tonumber(a) * 1000000 + tonumber(b) * 1000 + tonumber(c)
 end
 
+-- The separate addon Hearthsquare Loot has version numbers of its own. They travel in
+-- a field of their own (lv), so nobody ever takes one for the other: v is Hearthsquare's
+-- version ("0.0.0" from a player who has only Hearthsquare Loot: HSQ.lootOnly).
+function Comm.Hello()
+  return { v = HSQ.lootOnly and "0.0.0" or HSQ.version, lv = HSQ.lootVersion }
+end
+
 Comm:Register("HI", function(data)
   if type(data) ~= "table" then return end
-  if not Comm.toldNewer and versionNumber(data.v) > versionNumber(HSQ.version) then
+  if not HSQ.lootOnly and not Comm.toldNewer and versionNumber(data.v) > versionNumber(HSQ.version) then
     Comm.toldNewer = true
     HSQ:Fire("NEWER_VERSION_SEEN")
+  end
+  if HSQ.lootVersion and not Comm.toldNewerLoot and versionNumber(data.lv) > versionNumber(HSQ.lootVersion) then
+    Comm.toldNewerLoot = true
+    HSQ:Fire("NEWER_LOOT_SEEN")
   end
 end)
 
@@ -591,6 +604,6 @@ function Comm:OnEnable()
   -- leaving an instance releases held guild messages
   HSQ:OnWoW("PLAYER_ENTERING_WORLD", function() C_Timer.After(2, function() Comm:Pump() end) end)
   C_Timer.After(Util.Jitter(8, 20), function()
-    Comm:Send("HI", { v = HSQ.version }, "GUILD", nil, "BULK")
+    Comm:Send("HI", Comm.Hello(), "GUILD", nil, "BULK")
   end)
 end

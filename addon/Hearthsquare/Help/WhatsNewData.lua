@@ -24,7 +24,34 @@ local function page(id, tab)
   if tab and bar and bar.Select then bar:Select(tab) end
 end
 
+-- The live loot of a raid: what runs, or its set-up (with Hearthsquare Loot installed, its window).
+local function raidLoot()
+  if HSQ.RaidLoot:Active() then HSQ.RaidLootWindows:ShowList() else HSQ.RaidLootSetup:Open() end
+end
+
 HSQ.WhatsNewData = {
+  {
+    version = "2.0.4", date = "2027-01-01",
+    cards = {
+      {
+        id = "lootaddon", icon = "Interface\\Icons\\INV_Misc_Bag_10",
+        title = L["Hearthsquare Loot, a new addon of its own"],
+        text = L["The whole loot system in a window made only for loot. You do not need it: everything works here as before. If you install it beside Hearthsquare, it runs the loot, Hearthsquare's loot buttons open it, and both keep the same records."],
+      },
+      {
+        id = "council", icon = "Interface\\Icons\\INV_Scroll_03",
+        title = L["Loot council for your raid"],
+        text = L["The loot master ticks who votes, and it does not have to be officers. Raiders roll or press a button to show they want an item. The council sees what they wear and what they won lately, talks it over, and its votes decide."],
+        open = raidLoot,
+      },
+      {
+        id = "hardreserves", icon = "Interface\\Icons\\INV_Misc_Key_03",
+        title = L["Hard reserves in a live raid"],
+        text = L["Keep an item for the guild, for your raid team, or for the players you pick, beside any loot system. Only their rolls count, and the raid is told at the start and when the item drops. If none of them wants it, one click opens it to everybody."],
+        open = raidLoot,
+      },
+    },
+  },
   {
     version = "2.0.2", date = "2026-12-28",
     cards = {

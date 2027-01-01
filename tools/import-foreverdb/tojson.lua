@@ -9,10 +9,8 @@ local src, out = arg[1], arg[2]
 local keys = {}
 for i = 3, #arg do keys[#keys + 1] = arg[i] end
 
-local chunk = assert(loadfile(src))
-setfenv(chunk, { pairs = pairs, tonumber = tonumber })
-local ns = {}
-chunk("ForeverDB", ns)
+local dataFile = dofile("tools/import-foreverdb/loaddata.lua")
+local ns = dataFile(src)
 
 local buf, n = {}, 0
 local function put(s) n = n + 1; buf[n] = s end

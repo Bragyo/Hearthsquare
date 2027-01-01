@@ -2,6 +2,20 @@
 
 The data add-on carries the same version number as Hearthsquare. A version that is not listed here changed nothing in the data: its store text then says so by itself (`tools/publish.config.json`, "noChange").
 
+## 2.0.4 (2027-01-01)
+
+### Changed
+- **Fresh data, 31 December:** rebuilt from the ForeverDB.net Companion 0.97.1 (data of 30 December) and from EverlookDB as read on 31 December: 705 more dungeon and raid drops players saw (69 of them in Blackrock Depths, 65 in Stratholme, 46 in the Sunken Temple) and 2,945 drop chances measured over more kills. 122 drops their players no longer confirm are gone.
+- **The raids:** 35 more drops in Onyxia's Lair, 13 in Hyjal Summit and 11 in The Barrow Deeps.
+- **The open world:** 177 more items with the creature that drops them, 8 more vendors and 21 more rare spawns.
+- **The Barrow Deeps has boss loot for the first time,** and all nine fights: Khalith the Dreadspinner, Well of Sorrow, Del'lynar Songwood, and Ravus and Darlissa were missing from the list.
+- **Hyjal Summit:** seven fights that showed no loot have it now (Time-Lost Battalion, Sylvestris and Stormwraith, Priestess of the Eclipse, The Restoration of Ala'ro, Kathris the Haunted, Council of Thorns and The Wild King).
+- **Both raids:** 123 more items are marked as seen by players. New: Eskhandar's Pelt (Chillhowl) and Eskhandar's Right Claw (Sylvestris and Stormwraith).
+- **Five dungeon drops that were left out by mistake:** Rift Bracers and Eerie Stable Lantern (Shadowfang Keep), Demonskin Gloves and Phase Blade (Blackrock Spire), Mutilator (Zul'Farrak).
+- **Dungeon quests:** the three Enchanted Thorium Platemail quests of Dire Maul, and who takes State Secrets (Alcaz Prison).
+- **Names and colors as in Forever:** nine items have their Forever name and 89 their Forever color before the game has loaded them.
+- **Fresh data, 1 January:** rebuilt from the ForeverDB.net Companion 0.97.1 in its data of 1 January and from EverlookDB as read that day: 31 more dungeon and raid drops players saw (7 of them in Stratholme) and 451 drop chances measured over more kills. Six drops their players no longer confirm are gone. Some items moved to another boss, as the game's item data names them now, and 7 more items have the open-world creature that drops them.
+
 ## 2.0.0 (2026-12-26)
 
 ### New

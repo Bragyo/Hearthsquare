@@ -4,8 +4,11 @@
 //   node tools/publish-curseforge.js --dry-run          shows what would be sent, sends nothing
 //   node tools/publish-curseforge.js --check            asks CurseForge whether the token works and
 //                                                       which number the game version has; sends no file
-//   node tools/publish-curseforge.js                    uploads both zips
+//   node tools/publish-curseforge.js                    uploads Hearthsquare and its Loot Data
 //   ... --only main | --only lootdata                   one project only
+//   ... --only loot                                     Hearthsquare Loot, the separate addon. It has a version
+//                                                       of its own, so it goes up only when it is named here
+//                                                       (build it first: node tools/package.js loot)
 //   ... --since 1.0.1                                   the main project's text covers every version
 //                                                       newer than 1.0.1 (when the store missed one)
 //
@@ -46,24 +49,33 @@ const version = tocVersion("addon/Hearthsquare/Hearthsquare.toc");
 if (!/^\d+\.\d+\.\d+$/.test(version || "")) stop("the toc's version is not three numbers: " + version);
 if (tocVersion("addon/Hearthsquare_LootData/Hearthsquare_LootData.toc") !== version) stop("the two toc files carry different versions.");
 
-const fill = (text) => text.replace(/\{version\}/g, version);
+// A project with "versionFrom" has a version of its own (Hearthsquare Loot); the others carry Hearthsquare's.
+function versionOf(project) {
+  if (!project.versionFrom) return version;
+  const own = (fs.readFileSync(path.join(root, project.versionFrom), "utf8").match(/\bVERSION = "(\d+\.\d+\.\d+)"/) || [])[1];
+  if (!own) stop("no version found in " + project.versionFrom);
+  return own;
+}
+const fill = (text, project) => text.replace(/\{version\}/g, versionOf(project));
 
 // The store text of one project for this version.
 function changelogOf(project) {
   const file = path.join(root, project.changelog);
   const newest = fs.existsSync(file) ? (sections(file)[0] || {}).version : undefined;
-  if (newest === version) return cut(file, project.key === "main" ? since : undefined).text;
-  if (project.noChange) return fill(project.noChange);
-  stop(project.changelog + " has no entry for " + version + " (its newest is " + newest + "). Write the entry first.");
+  const wanted = versionOf(project);
+  if (newest === wanted) return cut(file, project.key === "main" ? since : undefined).text;
+  if (project.noChange) return fill(project.noChange, project);
+  stop(project.changelog + " has no entry for " + wanted + " (its newest is " + newest + "). Write the entry first.");
 }
 
 // The zip of one project, checked against the release manifest.
 function zipOf(project) {
-  const name = fill(project.zip);
+  const name = fill(project.zip, project);
+  const build = "node tools/package.js " + (project.versionFrom ? "loot" : "release"), list = project.manifest || "release-manifest.json";
   const file = path.join(root, "dist", name);
-  if (!fs.existsSync(file)) stop("missing " + name + " in dist. Run: node tools/package.js release");
-  const manifestFile = path.join(root, "dist", "release-manifest.json");
-  if (!fs.existsSync(manifestFile)) stop("dist has no release-manifest.json. Run: node tools/package.js release");
+  if (!fs.existsSync(file)) stop("missing " + name + " in dist. Run: " + build);
+  const manifestFile = path.join(root, "dist", list);
+  if (!fs.existsSync(manifestFile)) stop("dist has no " + list + ". Run: " + build);
   const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
   const entry = (manifest.zips || []).find((z) => z.file === name);
   const data = fs.readFileSync(file);
@@ -105,15 +117,15 @@ async function gameVersionId(token) {
 }
 
 async function main() {
-  const projects = config.projects.filter((p) => !only || p.key === only);
+  const projects = config.projects.filter((p) => (only ? p.key === only : !p.versionFrom));
   const jobs = projects.map((p) => ({ project: p, zip: zipOf(p), changelog: changelogOf(p) }));
 
   if (dryRun) {
-    console.log("Dry run for version " + version + ": nothing is sent.\n");
+    console.log("Dry run for version " + versionOf(projects[0]) + ": nothing is sent.\n");
     for (const j of jobs) {
       console.log("== " + j.project.name + " (project " + j.project.id + ")");
       console.log("file: " + j.zip.name + ", " + j.zip.data.length + " bytes, sha256 " + j.zip.sum.slice(0, 16) + "...");
-      console.log("display name: " + fill(j.project.displayName) + ", " + config.releaseType + ", game version " + config.gameVersion);
+      console.log("display name: " + fill(j.project.displayName, j.project) + ", " + config.releaseType + ", game version " + config.gameVersion);
       console.log("relations: " + (j.project.relations || []).map((r) => r.slug + " (" + r.type + ")").join(", "));
       console.log("changelog (markdown):\n" + j.changelog);
     }
@@ -130,7 +142,7 @@ async function main() {
     const metadata = {
       changelog: j.changelog,
       changelogType: "markdown",
-      displayName: fill(j.project.displayName),
+      displayName: fill(j.project.displayName, j.project),
       gameVersions: [versionId],
       releaseType: config.releaseType,
     };

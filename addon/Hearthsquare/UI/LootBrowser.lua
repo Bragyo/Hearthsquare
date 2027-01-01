@@ -2619,6 +2619,7 @@ end
 
 -- opts: { title, pickLabel, onPick(id, link, row), closeOnPick, inst, lists, list }
 function LootBrowser:Open(opts)
+  if HSQ:OpenLoot("atlas", opts) then return end
   if not self.frame then self:Build() end
   self.opts = opts
   self.frame.setTitle(opts and opts.title or L["Loot Atlas"])

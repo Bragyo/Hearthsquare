@@ -174,6 +174,7 @@ Session.ROLL_STEP = 0.2 -- how often it looks
 -- Does an answer to this item come with a roll? (Sealed bids do not: the
 -- answer buttons make none for them.)
 local function rolls(item)
+  if item.live and item.style == "council" then return true end -- (a roll shows who wants it; the council decides)
   if not ROLL_STYLES[item.style] then return false end
   local preset = item.preset or (item.opts and item.opts.preset)
   return not (item.style == "wm" and preset == "bid")
@@ -414,9 +415,14 @@ function Session:Context(item)
     end
   end
   local streaks = HSQ.Reserves:Streaks(s.team, item.id)
+  if s.live and next(streaks) then
+    -- raid loot: only reserves that are not used up, of players who are here
+    local due = HSQ.Reserves:Due(item.id, HSQ.RaidLoot:DropOf(item))
+    for n in pairs(streaks) do if not due[n] then streaks[n] = nil end end
+  end
   ctx.reserved = next(streaks) ~= nil
   ctx.reservers = streaks
-  ctx.hardFor = sheet and sheet.hard and sheet.hard[item.id]
+  ctx.hardFor = item.hardFor or sheet and sheet.hard and sheet.hard[item.id]
   ctx.hard = ctx.hardFor ~= nil
   -- raid loot: a player counts once their roll is in (see Session.Counted)
   ctx.rolledOnly = item.live or nil
@@ -502,10 +508,13 @@ end
 -- The answers that decide an item. In raid loot a player who only pressed a
 -- button and whose roll never came does not count (and does not tie at 0).
 function Session.Counted(item)
-  if not item.live or not rolls(item) then return item.responses end
+  if not item.live then return item.responses end
+  -- (the council: an answer without a roll shows interest just as well)
+  local all, hard = item.style == "council" or not rolls(item), item.hard
+  if all and not hard then return item.responses end
   local out = {}
   for name, r in pairs(item.responses) do
-    if r.tier == "pass" or r.roll ~= nil then out[name] = r end
+    if (all or r.tier == "pass" or r.roll ~= nil) and (not hard or HSQ.RaidLoot:MayRoll(hard, name)) then out[name] = r end
   end
   return out
 end
@@ -523,6 +532,7 @@ function Session:AddItem(link, boss, how)
   if not boss and not s.practice then boss = HSQ.LootLog:BossFor(desc.id, s.live) end
   local item = { i = nextIndex, link = desc.link or link, id = desc.id, desc = desc, boss = boss, responses = {}, votes = {} }
   item.live = s.live
+  if how and how.hard then item.hard, item.hardFor = how.hard, how.hardFor end
   if how and type(how.desc) == "table" then item.desc = how.desc; desc = how.desc end
   local ctx = self:Context(item)
   local charter = how and how.charter or guildRun(s) and Charter:ForTeam(s.team) or Charter.BUNDLES.sr_roll
@@ -544,10 +554,22 @@ function Session:AddItem(link, boss, how)
   if NO_ANSWERS[item.style] then secs = nil end
   if secs then arm(item, secs) end
   s.items[item.i] = item
-  self:Broadcast("LS", { sid = s.id, owner = s.owner, i = item.i, link = item.link, style = item.style,
+  local council = item.live and item.style == "council" and HSQ.RaidLoot.run ~= nil
+  local only, sure
+  if item.hard then
+    only, sure = HSQ.RaidLoot:HardNames(item.hard)
+    item.only, item.loose = HSQ.RaidLoot.NameSet(only), not sure or nil
+  end
+  item.up = { sid = s.id, owner = s.owner, i = item.i, link = item.link, style = item.style,
     preset = item.opts.preset, rule = item.ruleText, team = s.team, price = item.price, min = item.minBid,
     secs = item.secs, lv = item.live and 1 or nil, rs = item.live and how and how.reservers or nil,
-    open = item.opts.open and 1 or nil, b = HSQ.LootLog.Name(boss) })
+    open = item.opts.open and 1 or nil, b = HSQ.LootLog.Name(boss),
+    hr = only, hx = only and not sure and 1 or nil }
+  if council then
+    HSQ.RaidLoot:SyncCouncil()
+    for k, v in pairs(HSQ.RaidLoot.CouncilFields(s)) do item.up[k] = v end
+  end
+  self:Broadcast("LS", item.up)
   self:Watch()
   self:Recompute(item.i)
   HSQ:Fire("LOOT_SESSION_CHANGED")
@@ -758,7 +780,7 @@ function Session:Award(i, name, charge, how)
   item.awarded = awarded
   if plus then s.plusOnes[name] = (s.plusOnes[name] or 0) + 1 end
   if not s.practice then
-    HSQ.LootLog:Add({ t = awarded.t, item = item.id, link = item.link, to = name, why = why, price = price, boss = record.boss, zone = record.zone,
+    HSQ.LootLog:Add({ t = awarded.t, item = item.id, link = item.link, to = name, why = how and how.own or why, price = price, boss = record.boss, zone = record.zone,
       class = HSQ.RaidLoot:ClassOf(name), sid = s.id, i = item.i, free = not guildRun(s) or nil, guild = guildRun(s) and HSQ.DB:GuildKey() or nil,
       ref = awarded.ref and (awarded.ref.c .. ":" .. awarded.ref.s) or nil })
   end
@@ -955,7 +977,7 @@ function Session:Respond(i, tier, extra)
   -- closed for answers (time up or skipped): nothing is sent
   if item.closed or (type(item.due) == "number" and GetTime() >= item.due) then return end
   local data = { sid = s.id, i = i, tier = tier, note = extra and extra.note,
-    resp = extra and extra.resp, eq = self:EquippedLevel(item) }
+    resp = extra and extra.resp, eq = self:EquippedLevel(item), w = item.live and item.style == "council" and self:Worn(item) or nil }
   local sent = "LR:" .. tostring(s.id) .. ":" .. tostring(i)
   self:Broadcast("LR", data, sent)
   -- a bid is sealed: it goes to the loot master alone
@@ -1018,6 +1040,22 @@ function Session:EquippedLevel(item)
   return d.ilvl
 end
 
+-- The items I wear in that slot, for the council's table: rings, trinkets and
+-- one-hand weapons have two.
+local SECOND = { [11] = 12, [13] = 14, [16] = 17 }
+function Session:Worn(item)
+  local loc = item.desc and item.desc.loc or ""
+  local slot = SLOT_FOR[loc]
+  if not slot or not GetInventoryItemLink then return nil end
+  local out = {}
+  for _, s in ipairs({ slot, loc ~= "INVTYPE_2HWEAPON" and SECOND[slot] or nil }) do
+    local ok, link = pcall(GetInventoryItemLink, "player", s)
+    local id = ok and type(link) == "string" and not Util.IsSecret(link) and Items.IdFromLink(link)
+    if id then out[#out + 1] = id end
+  end
+  return #out > 0 and out or nil
+end
+
 local function sameSession(d)
   local s = Session.current
   return s and type(d) == "table" and d.sid == s.id and type(d.i) == "number" and s.items[d.i]
@@ -1048,7 +1086,7 @@ function Session:OnWhisper(text, sender)
   end
   local item = i and self.current.items[i]
   local who = Util.FullName(sender)
-  if not who or not item or not takesAnswers(item) or (live and rolls(item)) then return end
+  if not who or not item or not takesAnswers(item) or (live and rolls(item) and item.style ~= "council") then return end
   -- an answer comes from my group. When the game names the whole group, a
   -- whisper from anybody else is not an answer (a guildmate at home could
   -- otherwise win on Warmarks alone).
@@ -1130,6 +1168,7 @@ end
 
 function Session:Vote(i, forName)
   local s = self.current
+  if s and s.live and s.council then return HSQ.RaidLoot:CastVote(i, forName) end -- (raid loot: the council the loot master picked)
   if not s or not HSQ.Permissions:Can("loot.council") then return end
   self:Broadcast("LV", { sid = s.id, i = i, f = forName })
 end
@@ -1139,6 +1178,7 @@ local function tallyVotes(item)
   for _, target in pairs(item.votes) do counts[target] = (counts[target] or 0) + 1 end
   for name, r in pairs(item.responses) do r.votes = counts[name] or 0 end
 end
+Session.Tally = tallyVotes
 
 local GROUP_CHANNEL = { RAID = true, PARTY = true, INSTANCE_CHAT = true }
 local MAX_ITEMS = 200       -- items one session may show a raider
@@ -1208,6 +1248,7 @@ function Session:OnEnable()
       if d.lv == 1 then
         s.live = true
         s.items[d.i].reservers = nameSet(d.rs)
+        if type(d.hr) == "table" then s.items[d.i].only, s.items[d.i].loose = nameSet(d.hr) or {}, d.hx == 1 or nil end
       end
       -- the time to answer, counted from now. An older loot master sends
       -- none, and anything that is not a sane number of seconds is no timer.
@@ -1218,6 +1259,7 @@ function Session:OnEnable()
         Session:Watch()
       end
     end
+    if d.lv == 1 and sender ~= me then HSQ.RaidLoot.TakeCouncil(s, d) end
     HSQ:Fire("LOOT_SESSION_CHANGED")
     HSQ:Fire("LOOT_ITEM_UP", d.i)
   end)
@@ -1234,12 +1276,12 @@ function Session:OnEnable()
     -- (main spec to off spec, or pass), never climb.
     if item.live then
       local r = item.responses[sender]
-      if r and r.roll and tier ~= "pass" and not (r.tier == "ms" and tier == "os") then return end
+      if r and r.roll and tier ~= "pass" and item.style ~= "council" and not (r.tier == "ms" and tier == "os") then return end
       if tier == "cosmetic" then return end
     end
     local eq = tonumber(d.eq)
     Session:SetResponse(d.i, sender, { tier = tier, note = type(d.note) == "string" and d.note:sub(1, 60) or nil,
-      resp = short(d.resp, 16), eq = (eq and eq == eq and eq >= 0 and eq < 1e5) and eq or nil })
+      resp = short(d.resp, 16), eq = (eq and eq == eq and eq >= 0 and eq < 1e5) and eq or nil, worn = HSQ.RaidLoot.CleanWorn(d.w) })
   end)
   -- a sealed bid, whispered to me as the loot master
   HSQ.Comm:Register("LB", function(d, sender, channel)
@@ -1253,6 +1295,10 @@ function Session:OnEnable()
   register("LV", function(d, sender, channel)
     local item = sameSession(d)
     if not item or type(d.f) ~= "string" then return end
+    if Session.current.live and Session.current.council then
+      if Session:IsOwner() and channel == "WHISPER" then HSQ.RaidLoot:TakeVote(item, sender, d.f) end
+      return
+    end
     if sender ~= HSQ.Members.me and not GROUP_CHANNEL[channel or ""] then return end
     local isCouncil = sender == HSQ.Members.me and HSQ.Permissions:Can("loot.council") or HSQ.Permissions:Has(sender, "loot.council")
     if not isCouncil then return end
@@ -1388,6 +1434,25 @@ function Session:OnEnable()
       for _ = 1, onCorpse[id] - have do Session:AddItem(linkOf[id]) end
     end
   end)
+  -- somebody in my group came back from a reload: the items that are up go out
+  -- once more (whoever has them already takes no notice)
+  local resend = Util.Throttle(function()
+    local s = Session.current
+    local channel = Session:Channel()
+    if not (s and s.live and s.owner == HSQ.Members.me and channel and HSQ.Comm.enabled) then return end
+    for _, item in pairs(s.items) do
+      local council = item.style == "council"
+      if item.up and not item.awarded and (council or not item.closed) then
+        item.up.secs = item.due and Session.ValidSecs(math.max(Session.SECS_MIN, math.floor(item.due - GetTime()))) or nil
+        if council then for k, v in pairs(HSQ.RaidLoot.CouncilFields(s)) do item.up[k] = v end end
+        HSQ.Comm:Send("LS", item.up, channel, nil, "ALERT")
+        -- (the rolls are over and the council still votes: nobody rolls again)
+        if item.closed then HSQ.Comm:Send("LC", { sid = s.id, i = item.i }, channel, nil, "ALERT") end
+        if council then HSQ.RaidLoot:ShareCouncil(item, true) end
+      end
+    end
+  end, 8)
+  HSQ:On("LOOT_ASKED", function() resend() end)
   -- keep my session across a reload
   HSQ:On("LOOT_SESSION_CHANGED", function() Session:Remember() end)
   -- the guild's records changed (a raid was paid, Warmarks corrected, another

@@ -771,6 +771,8 @@ Help:Add("loot.master", {
   tips = {
     L["Lock the sheet before the pull so nobody changes a reserve."],
     L["Type /hsq raidloot to open Raid loot, and /hsq lootlog to see who got what."],
+    L["Loot council: tick who votes, raiders roll to show they want it, and the votes decide. /hsq council opens the table again."],
+    L["Hard reserves keep an item for the guild, the raid team or players you pick. Only their rolls count."],
   },
   needs = L["Officers and the team's raid leaders only."],
   waits = L["this page fills when a reserve sheet or a loot session is open."],

@@ -20,16 +20,18 @@ Open an issue on the Issues page. Say what you did, what you saw and what you ex
 |---|---|
 | `addon/Hearthsquare` | The add-on. Lua 5.1, no libraries, every window built in Lua. |
 | `addon/Hearthsquare_LootData` | The loot tables as a separate add-on with its own licence file and credits. |
+| `lootaddon` | Hearthsquare Loot, the loot system as an add-on of its own: its window, and the script that builds it out of Hearthsquare's loot files. |
 | `tools` | The scripts that build the release zips and publish them, and the scripts that build the loot tables. |
-| `.github/workflows` | The automatic release: a version tag builds the zips and uploads them. |
+| `.github/workflows` | The automatic release: a version tag builds the zips and uploads them (`v2.0.4` for Hearthsquare, `loot-v1.0.0` for Hearthsquare Loot). |
 
-Each release here is one commit: the source of the two add-ons exactly as it was when that version was built.
+Each release here is one commit: the source of the add-ons exactly as it was when that version was built.
 
 ## Building
 
 You need Node.js and nothing else. From the repository's folder:
 
 - `node tools/package.js release` writes the release zips into `dist`.
+- `node tools/package.js loot` writes the zip of Hearthsquare Loot.
 - `node tools/package.js verify` checks the zips against the list the build wrote.
 
 The release build leaves out the file `Core/Sandbox.lua` and every block between `--@dev@` and `--@end-dev@`: they are helpers for development and never reach players.

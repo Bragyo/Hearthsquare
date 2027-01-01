@@ -285,11 +285,27 @@ local function setTitle(f, view, r, g, b)
   f.titleText = text
 end
 
+-- A picture inside the words of a button slips away from them on a notice that moves in
+-- (seen in the game, 2026-12-28: "Whisper" hung over the edge of its button). So on a
+-- notice the sign is a picture of its own at the button's left, beside plain words.
+local function signBeside(b)
+  local Kit = HSQ.HallKit
+  local path = b.rawText and b.sign and Kit and Kit.Sign(b.sign)
+  if not path then return end
+  Kit:SetSign(b, false)
+  b.signPic = b:CreateTexture(nil, "ARTWORK")
+  b.signPic:SetTexture(path)
+  b.signPic:SetSize(14, 14)
+  b.signPic:SetPoint("LEFT", 8, 0)
+end
+local function fitWords(b) W.WidenToWords(b, b.signPic and 52 or nil) end
+
 -- The Cheer button: one click sends one cheer, then it says so and rests.
 local function cheerButton(f, style)
   local b = W.Button(f, L["Cheer"], 72, nil, style)
   b:SetHeight(20)
-  W.WidenToWords(b)
+  signBeside(b)
+  fitWords(b)
   b:SetScript("OnClick", function(self)
     local view = f.view
     if self.done or not view then return end
@@ -298,7 +314,7 @@ local function cheerButton(f, style)
     local M = HSQ.Milestones
     if M and M.Cheer then HSQ.SafeCall(M.Cheer, M, view.moment) end
     self:SetText(L["Cheered"])
-    W.WidenToWords(self)
+    fitWords(self)
     self:Disable()
   end)
   b:HookScript("OnEnter", function() hold(f) end)
@@ -311,7 +327,7 @@ local function resetCheer(f, view)
   if not b then return end
   b.done = false
   b:SetText(L["Cheer"])
-  W.WidenToWords(b)
+  fitWords(b)
   b:Enable()
   b:SetShown(view.canCheer and true or false)
 end
@@ -320,7 +336,8 @@ end
 local function whisperButton(f)
   local b = W.Button(f, L["Whisper"], 72, nil, "stone")
   b:SetHeight(20)
-  W.WidenToWords(b)
+  signBeside(b)
+  fitWords(b)
   b:SetScript("OnClick", function()
     local view = f.view
     if view then f.seen = true end -- (answered: the recent moments box does not bring it again)
@@ -585,9 +602,9 @@ local function makeBanner()
   local drop = f:CreateAnimationGroup()
   alpha(drop, 1, 0.2, 0, 1)
   move(drop, 1, 0, 0, 60)
-  move(drop, 1, 0.4, 0, -60, "OUT")
-  scale(drop, 2, 0.08, 1, 1.04, "OUT")
-  scale(drop, 3, 0.12, 1.04, 1, "IN")
+  -- (never by scaling: the game lays the words of a scaled frame out wrongly)
+  move(drop, 1, 0.4, 0, -63, "OUT")
+  move(drop, 2, 0.14, 0, 3, "IN_OUT")
   f.intro = drop
   f.groups = { drop, gg, fg }
   return f

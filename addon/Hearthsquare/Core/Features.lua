@@ -185,9 +185,13 @@ local function tidy()
   end
 end
 
+-- Hearthsquare Loot runs the loot when it is installed: that feature is on then, and
+-- its row is locked. The player's own choice is kept for the day it is gone.
+local function lent(id) return id == "loot" and HSQ.lootAddon ~= nil end
+
 -- Is this feature running? (Anything that is not a switch is always on.)
 function Features:On(id)
-  if not byId[id] then return true end
+  if not byId[id] or lent(id) then return true end
   local s = store(false)
   return not (s and s.off[id] == true)
 end
@@ -225,6 +229,7 @@ end
 function Features:Set(id, on, confirmed)
   local def = byId[id]
   if not def then return false, self.ALWAYS[id] and "always" or "unknown" end
+  if lent(id) then return false, "always" end
   on = on and true or false
   if not on and def.warn and confirmed ~= true then return false, "warn" end
   local s = store(true)
@@ -320,7 +325,8 @@ function Features:Rows()
   local rows = {}
   local function add(def, on, locked)
     local messages, ms = self:Cost(def.id)
-    rows[#rows + 1] = { id = def.id, label = def.label, line = def.line, on = on, locked = locked,
+    if lent(def.id) then locked = true end
+    rows[#rows + 1] = { id = def.id, label = def.label, line = lent(def.id) and HSQ.L["Hearthsquare Loot runs this."] or def.line, on = on, locked = locked,
       warn = def.warn or false, messages = messages, ms = ms }
   end
   add(self.CORE, true, true)

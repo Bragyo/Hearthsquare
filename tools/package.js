@@ -6,6 +6,7 @@
 //   node tools/package.js install-release -> copies what the release zips hold into the game (no sandbox),
 //                                            after checking them against dist/release-manifest.json
 //   node tools/package.js install-release --rebuild -> the old way: rebuilds from the working tree first
+//   node tools/package.js loot            -> dist/Hearthsquare_Loot-<its version>.zip (the separate addon)
 //   node tools/package.js verify         -> prints the manifest and re-checks the zips' SHA-256
 //   node tools/package.js unpack <dir>   -> the same unpacking as install-release, into a folder (for tests)
 //
@@ -303,7 +304,7 @@ function buildLootSource() {
   fs.rmSync(stage, { recursive: true, force: true });
   const src = path.join(stage, "Hearthsquare_LootData-source");
   fs.mkdirSync(src, { recursive: true });
-  fs.copyFileSync(path.join(__dirname, "build-lootdata.js"), path.join(src, "build-lootdata.js"));
+  for (const f of ["build-lootdata.js", "forever-items.js", "raid-fights.js"]) fs.copyFileSync(path.join(__dirname, f), path.join(src, f));
   // and the scripts that write ForeverLoot.lua and ForeverWorld.lua from the ForeverDB.net Companion's data files
   const imp = path.join(src, "import-foreverdb");
   fs.mkdirSync(imp, { recursive: true });
@@ -319,7 +320,21 @@ function buildLootSource() {
   return stage;
 }
 
-if (mode === "release") {
+// Hearthsquare Loot, the separate addon (lootaddon/): built and zipped on its own, with its own version.
+if (mode === "loot") {
+  const built = require("child_process").execFileSync(process.execPath, [path.join(__dirname, "../lootaddon/build.js"), "into=stage-loot"], { encoding: "utf8" });
+  process.stdout.write(built);
+  const stage = path.join(dist, "stage-loot");
+  const bad = [];
+  (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.(lua|toc)$/.test(e.name) && /--@dev@|Hearthsquare_Sandbox/.test(fs.readFileSync(p, "utf8"))) bad.push(p); } })(stage);
+  if (bad.length) throw new Error("dev code left in Hearthsquare Loot: " + bad.join(", "));
+  const v = /^## Version: (\S+)/m.exec(fs.readFileSync(path.join(stage, "Hearthsquare_Loot/Hearthsquare_Loot.toc"), "utf8"))[1];
+  const out = path.join(dist, "Hearthsquare_Loot-" + v + ".zip");
+  zip(stage, out);
+  // (its own manifest: the upload checks the zip against it, as it does for Hearthsquare's zips)
+  fs.writeFileSync(path.join(dist, "loot-manifest.json"), JSON.stringify({ addon: "Hearthsquare Loot", version: v, commit: git(["rev-parse", "HEAD"]), zips: [{ file: path.basename(out), size: fs.statSync(out).size, sha256: sha256(out) }] }, null, 2) + "\n");
+  console.log("Hearthsquare Loot build:", out, (fs.statSync(out).size / 1048576).toFixed(1) + " MB");
+} else if (mode === "release") {
   const stage = build(true);
   const out = path.join(dist, `Hearthsquare-${version()}.zip`);
   zip(stage, out);

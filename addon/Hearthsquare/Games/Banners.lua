@@ -11,12 +11,18 @@
 -- A war against the computer survives a reload and a logout. A war with guildmates
 -- lives as long as the table master stays in the game.
 -- Message: BW (whispers only; Games/BannersTable.lua says what is in it).
+-- Message: BH "I have the game": { v = 1, a = answer me, c = class, l = level }.
+--
+-- The separate addon "Banners over Azeroth" is built from this very file (banners/build.js).
+-- It sets Banners.open: there anybody with the game may play, guild or not. When both are
+-- installed, Hearthsquare's own game steps aside for it (Banners:StepAside).
 local _, HSQ = ...
 local Banners = HSQ:NewModule("Banners")
 local Rules, Table, Data = HSQ.BannersRules, HSQ.BannersTable, HSQ.BannersData
 local Util, L, Settings = HSQ.Util, HSQ.L, HSQ.Settings
 
-Banners.MSG = "BW"
+Banners.MSG, Banners.HELLO = "BW", "BH"
+Banners.open = false -- (the separate addon: not only guildmates)
 Banners.MODES = { "cities", "short", "alliance", "secret", "last" }
 Banners.RACES = { "human", "dwarf", "nightelf", "gnome", "orc", "troll", "tauren", "undead" }
 Banners.HOME = { human = 1429, dwarf = 1426, gnome = 1426, nightelf = 1438, orc = 1411, troll = 1411, tauren = 1412, undead = 1420 }
@@ -281,10 +287,12 @@ end
 -- May the table work right now? My guild's name, or nil and why not.
 local function ready()
   local Comm, Members = HSQ.Comm, HSQ.Members
+  if Banners.aside then return nil, "off" end
   if (HSQ.Sandbox and HSQ.Sandbox.active) or not Comm.enabled or not HSQ.Features:On("games") or Comm:Asleep(Banners.MSG) then return nil, "off" end
   if not Settings:Get("gameInvites") then return nil, "invites" end
   if not Table.available() then return nil, "fight" end
   if IsInInstance() then return nil, "instance" end
+  if Banners.open then return HSQ.Games.me and "open" or nil, "roster" end
   if not IsInGuild() then return nil, "guild" end
   local guild = GetGuildInfo("player")
   if Util.IsSecret(guild) or type(guild) ~= "string" or guild == "" or HSQ.DB.activeGuild ~= guild then return nil, "guild" end
@@ -372,12 +380,55 @@ function Banners:Node()
       ready = ready, member = member, send = send, now = GetTime, changed = changed, cancel = cancel,
       members = function()
         local out = {}
-        for _, p in ipairs(HSQ.Games:Players()) do if p.guild then out[#out + 1] = p.name end end
+        for _, p in ipairs(HSQ.Games:Players()) do if p.guild or Banners.open then out[#out + 1] = p.name end end
         return out
       end,
     })
   end
   return node
+end
+
+-- Who of my guild has the game? Asked when the player wants to invite somebody.
+local asked = 0
+function Banners:AskAround()
+  if self.open or not ready() or GetTime() < asked then return false end
+  asked = GetTime() + 30
+  local ok, _, class = pcall(_G.UnitClass, "player")
+  return HSQ.Comm:Send(self.HELLO, { v = 1, a = true, c = ok and class or nil, l = _G.UnitLevel and _G.UnitLevel("player") or nil }, "GUILD")
+end
+
+-- The separate addon is installed too: it runs the game for both. From here on whatever
+-- Hearthsquare asks of its own game (`mod`) is answered by the other one's (`other`).
+local function lend(mod, other)
+  local made = {}
+  for k in pairs(mod) do if k ~= "name" and k ~= "aside" and other[k] ~= nil then mod[k] = nil end end
+  return setmetatable(mod, { __index = function(t, k)
+    local v = other[k]
+    if type(v) ~= "function" then return v end
+    made[k] = made[k] or function(self, ...)
+      if self == t then return v(other, ...) end
+      return v(self, ...)
+    end
+    return made[k]
+  end })
+end
+-- api: { Banners =, War = } of the separate addon. Gives back the table the wars and the
+-- records are kept in, so both addons show the same.
+function Banners:StepAside(api)
+  if self.aside or type(api) ~= "table" or type(api.Banners) ~= "table" or type(api.War) ~= "table" then return nil end
+  if self.game and not self.game.network then self:Save() end
+  if node then node.disable() end
+  local kept = store()
+  if self.driver then self.driver:Hide() end
+  local War = HSQ.BannersWar
+  if War then
+    if War:IsOpen() then War:Close() end
+    War.aside = true
+    lend(War, api.War)
+  end
+  self.aside, self.game = true, nil
+  lend(self, api.Banners)
+  return kept, function() if HSQ.GameHall then HSQ.GameHall:Refresh() end end
 end
 
 -- Open a table: I am the table master in seat 1; players: how many seats are for people.
@@ -440,6 +491,22 @@ function Banners:OnEnable()
     if not allow(name) or (d.op == "invite" and not invites(name)) then return end
     self:Node().receive(d, name, channel)
   end)
+  -- "I have the game": a guildmate with Hearthsquare or with the separate addon
+  if not self.open then
+    local hello = Util.Limiter(60, 4)
+    HSQ.Comm:Register(self.HELLO, function(d, name, channel)
+      if type(name) ~= "string" or (channel ~= "GUILD" and channel ~= "WHISPER") or type(d) ~= "table" or d.v ~= 1 then return end
+      if not hello(name) or not ready() or HSQ.Members:Get(name) == nil then return end
+      HSQ.Games:Heard(name)
+      fire("ready")
+      if d.a ~= true then return end
+      C_Timer.After(Util.Jitter(0.3, 3), function()
+        if not ready() then return end
+        local ok, _, class = pcall(_G.UnitClass, "player")
+        HSQ.Comm:Send(self.HELLO, { v = 1, c = ok and class or nil, l = _G.UnitLevel and _G.UnitLevel("player") or nil }, "WHISPER", name)
+      end)
+    end)
+  end
   -- the table lives on while its window is hidden: its clocks and its resends
   local driver, waited = CreateFrame("Frame"), 0
   driver:SetScript("OnUpdate", function(_, dt)
@@ -460,7 +527,11 @@ function Banners:OnEnable()
     if node then node.disable() end
     if self.game and self.game.network then self.game, self.names = nil, {}; fire("war") end
   end)
-  HSQ:OnWoW("PLAYER_LOGOUT", function() self:Save() end)
+  HSQ:OnWoW("PLAYER_LOGOUT", function()
+    if self.aside then return end
+    self:Save()
+    store().t = Util.Now() -- (which copy is the newer one, when the separate addon joins in later)
+  end)
 end
 -- The table master stops the war for a moment, or lets it go on.
 function Banners:Pause()

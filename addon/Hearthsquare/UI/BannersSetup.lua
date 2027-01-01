@@ -85,7 +85,7 @@ function War:BuildSetup()
   end
   s.rules = K.Button(s, 236, 48, "stone", L["War rules"], function() War:Overlay("rules") end, 16)
   s.start = K.Button(s, 350, 60, "crimson", "", function() War:Begin() end, 21)
-  s.invite = K.Button(s, 236, 48, "stone", L["Invite guildmates"], function() War:Overlay("invite") end, 16)
+  s.invite = K.Button(s, 236, 48, "stone", L["Invite guildmates"], function() B:AskAround(); War:Overlay("invite") end, 16)
   s.start:SetPoint("BOTTOM", 0, 24)
   s.rules:SetPoint("RIGHT", s.start, "LEFT", -22, 0)
   s.invite:SetPoint("LEFT", s.start, "RIGHT", 22, 0)
@@ -141,6 +141,7 @@ end
 -- The sheets that lie over the window
 ---------------------------------------------------------------------------
 local make = {}
+War.sheetMakers = make -- (the separate addon adds the match finder to one of them)
 function War:Overlay(name, info)
   if name == "" then name = nil end
   self.over = name
@@ -426,7 +427,7 @@ function make.invite(parent)
       end
     end
     local list = {}
-    for _, x in ipairs(HSQ.Games:Players()) do if x.guild and x.runs then list[#list + 1] = x end end
+    for _, x in ipairs(HSQ.Games:Players()) do if x.runs and (x.guild or B.open) then list[#list + 1] = x end end
     self.list = list
     self.at = math.max(0, math.min(self.at, #list - ROWS))
     self.none:SetShown(#list == 0)
@@ -438,7 +439,7 @@ function make.invite(parent)
         local c = _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[x.class]
         if c then r.fill:SetColorTexture(c.r * 0.45, c.g * 0.45, c.b * 0.45, 1) else r.fill:SetColorTexture(K.Color("wine")) end -- fixed color: the class of the player
         r.name:SetText(x.name)
-        r.line:SetText(fmt(L["Level %d"], x.level or 0) .. (x.zone and ", " .. x.zone or ""))
+        r.line:SetText((x.level and fmt(L["Level %d"], x.level) or "") .. (x.zone and ", " .. x.zone or "") .. (x.tie and (x.level and ", " or "") .. x.tie or ""))
         r.act:SetText(L["Invite"])
       end
     end

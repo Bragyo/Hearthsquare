@@ -191,6 +191,7 @@ function War:Open(what)
   else
     self:ShowSetup()
     if what == "invite" or what == "invited" then self:Overlay(what) end
+    if what == "invite" then B:AskAround() end
   end
   return true
 end
@@ -1172,9 +1173,11 @@ function War:OnEnable()
   end)
   -- never open in a fight; it comes back after, when the player wants that
   HSQ:OnWoW("PLAYER_REGEN_DISABLED", function()
+    if War.aside then return end
     if War:IsOpen() then War:Close(); War.comeBack = B:Opt("back") end
   end)
   HSQ:OnWoW("PLAYER_REGEN_ENABLED", function()
+    if War.aside then return end
     if War.comeBack then War.comeBack = nil; War:Open() end
   end)
 end

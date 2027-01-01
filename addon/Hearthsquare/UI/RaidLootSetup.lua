@@ -237,6 +237,20 @@ function Setup:BuildRules()
   line("open", L["Items nobody reserved"], sr, drop("open", function()
     return { { value = "msos", label = L["MS/OS roll"] }, { value = "plusone", label = L["Roll +1"] }, { value = "open", label = L["One open roll for everyone"] } }
   end), setDrop)
+  local function council() return RL:UsesCouncil(d()) end
+  local who = K.Button(f, L["Choose"], function() HSQ.RaidLootCouncil:ShowPick(d(), function() Setup:ShowRules() end) end)
+  line("council", L["Who votes"], council, who, function()
+    local n = Util.Count(d().council or {})
+    who:SetLabel(n > 0 and string.format(L["Choose (%d)"], n) or L["Choose"])
+  end)
+  line("votes", L["Votes are seen by"], council, drop("votes", function()
+    return { { value = "council", label = L["The council: who voted for whom"] }, { value = "secret", label = L["Nobody: secret, only the count"] }, { value = "public", label = L["The whole raid"] } }
+  end), setDrop)
+  line("selfVote", L["A member may vote for themself"], council, switch("selfVote"), setDrop)
+  line("tell", L["The raid is told"], council, drop("tell", function()
+    return { { value = "winner", label = L["Only the winner"] }, { value = "why", label = L["The winner and why"] }, { value = "count", label = L["The winner, why, and how many votes"] },
+      { value = "votes", label = L["All of it, and who voted for whom"], off = d().votes == "secret" } }
+  end), setDrop)
   line("minQ", L["Items from"], always, drop("minQ", function()
     return { { value = 2, label = L["Green and better"] }, { value = 3, label = L["Blue and better"] }, { value = 4, label = L["Purple and better"] } }
   end), setDrop)
@@ -278,6 +292,13 @@ function Setup:BuildRules()
   line("blocked", L["Blocked items"], res, blocked, function()
     local n = Util.Count(d().blocked or {})
     blocked:SetLabel(n > 0 and string.format(L["Choose (%d)"], n) or L["Choose"])
+  end)
+
+  local hard = K.Button(f, L["Choose"], function() HSQ.RaidLootHard:Show(d(), function() Setup:ShowRules() end) end)
+  K.Tip(hard, L["Hard reserves"], L["Items only the guild, your raid team or players you pick can roll for."])
+  line("hard", L["Hard reserves"], always, hard, function()
+    local n = Util.Count(d().hard or {})
+    hard:SetLabel(n > 0 and string.format(L["Choose (%d)"], n) or L["Choose"])
   end)
 
   f.try = K.Button(f, L["Try it alone"], function()
@@ -338,9 +359,13 @@ function Setup:Begin(setup, first)
   local run, err = RL:StartRun(setup)
   if not run then HSQ:Print(err); return false end
   if RL:UsesReserves(run) then
-    if first then HSQ.Reserves:SendOpen() end
+    if first then HSQ.Reserves:SendOpen(); RL:SayHard() end
     HSQ.RaidLootWindows:ShowReserves()
-  elseif not first then HSQ.RaidLootWindows:ShowList() end -- (the rules were changed: back to the loot)
+  elseif first then
+    RL:SayHard()
+    -- (a council nobody was picked for: that comes first)
+    if run.sys == "council" and not next(run.council) then HSQ.RaidLootCouncil:ShowPick() end
+  else HSQ.RaidLootWindows:ShowList() end -- (the rules were changed: back to the loot)
   HSQ.RaidLootWindows:UpdateBar()
   return true
 end

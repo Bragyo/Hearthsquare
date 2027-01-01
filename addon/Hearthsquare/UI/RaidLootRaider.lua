@@ -15,6 +15,7 @@ local function fight() return _G.InCombatLockdown ~= nil and _G.InCombatLockdown
 ---------------------------------------------------------------------------
 -- May I answer? Reserved items are for the players who reserved them.
 local function mine(item)
+  if item.only and not item.loose and not item.only[HSQ.Members.me] then return false end -- (hard reserved for others)
   if item.style == "sr" then return item.reservers == nil or item.reservers[HSQ.Members.me] == true end
   return item.style ~= "hard" and item.style ~= "give" and item.style ~= "group"
 end
@@ -27,7 +28,7 @@ function Raider:Current()
   if not s or not s.items then return nil end
   local up, done
   for i, item in pairs(s.items) do
-    if item.live and mine(item) then
+    if item.live and (mine(item) or item.awarded and item.awarded.to == HSQ.Members.me) then
       if item.awarded then
         if self.wonAt and self.wonAt[item] and (not done or i > done.i) and GetTime() - self.wonAt[item] < self.WON_SHOWN then done = item end
       elseif not up or i > up.i then up = item end
@@ -72,6 +73,18 @@ local function buildCard()
   end, "gold", 88)
   f.os = K.Button(top, L["Off spec"], answer("os"), nil, 80)
   f.pass = K.Button(top, L["Pass"], answer("pass"), nil, 62)
+  -- the council wants to know how much, and why
+  local function want(key, tier) return function()
+    local it = f.shownItem
+    if it then Session:Respond(it.i, tier, { resp = key, note = f.note.edit:GetText() ~= "" and f.note.edit:GetText() or nil }) end
+  end end
+  f.answers = {}
+  for i, r in ipairs(Session.COUNCIL_RESPONSES) do
+    if r.key ~= "cosmetic" then f.answers[#f.answers + 1] = K.Button(top, L[r.label], want(r.key, r.tier), i == 1 and "gold" or nil, 62) end
+  end
+  f.note = K.Input(top, L["Note for the council, if you like"], function() end, nil, true); f.note.edit:SetMaxLetters(60)
+  f.note:SetPoint("TOPLEFT", 12, -62); f.note:SetPoint("RIGHT", -12, 0)
+  f.see = K.Button(top, L["See the votes"], function() HSQ.RaidLootCouncil:Open() end)
   f.bid = K.Input(top, L["Bid"], function() end); f.bid:SetWidth(88)
   f.bid.edit:SetNumeric(true); f.bid.edit:SetMaxLetters(6)
   f.clock = K.Fill(top, "gold", "OVERLAY"); f.clock:SetHeight(2); f.clock:SetPoint("BOTTOMLEFT", 5, 3)
@@ -79,12 +92,13 @@ local function buildCard()
   function f:Refresh()
     local it = Raider:Current()
     if not it or it.myHidden then self.shownItem = nil; self:Hide(); return end
-    if it ~= self.shownItem then self.bid.edit:SetText("") end
+    if it ~= self.shownItem then self.bid.edit:SetText(""); self.note.edit:SetText("") end
     self.shownItem = it
     self.item:SetItem(it.desc and it.desc.name and { id = it.id, link = it.link, name = it.desc.name, quality = it.desc.quality, icon = it.desc.icon } or { link = it.link, id = it.id })
     K.Tone(self.sub, "dim")
     local show, text = {}, ""
     self.bidding = it.style == "wm" and (it.preset or it.opts and it.opts.preset) == "bid"
+    local council = it.style == "council"
     local closed = it.closed or (type(it.due) == "number" and GetTime() >= it.due)
     local me = HSQ.Members.me
     local roll = it.myRoll or (it.responses[me] and it.responses[me].roll)
@@ -94,12 +108,19 @@ local function buildCard()
     else
       local n = it.reservers and Util.Count(it.reservers) or 0
       self.sub:SetText(it.style == "sr" and (n > 1 and Util.Plural(n - 1, L["Reserved by you and 1 other"], L["Reserved by you and %d others"]) or L["Reserved by you"])
-        or it.style == "council" and L["The loot council decides"] or it.boss or L["Up for loot"])
+        or it.style == "council" and L["The loot council decides"]
+        or it.only and it.only[me] and (Util.Count(it.only) > 1 and string.format(L["Hard reserved: %d can roll, you are one of them"], Util.Count(it.only)) or L["Hard reserved for you"]) or it.boss or L["Up for loot"])
       if it.myResponse == "pass" then text = L["You passed."]
       elseif it.myResponse then
-        text = self.bidding and L["Your bid is in."] or it.style == "council" and L["Your answer is in."]
+        text = self.bidding and L["Your bid is in."] or council and (roll and string.format(L["You rolled %d. The council decides."], roll) or L["Your answer is in."])
           or roll and string.format(L["You rolled %d."], roll) or L["Rolling..."]
-      elseif closed then text = L["Closed. The master looter checks the rolls."]
+      elseif closed then text = council and L["Closed. The council votes."] or L["Closed. The master looter checks the rolls."]
+      elseif council then
+        show.want = true
+        -- (they see what I wear in that place: said here, before I answer)
+        local worn = {}
+        for _, id in ipairs(Session:Worn(it) or {}) do worn[#worn + 1] = Items.Name(id) end
+        if #worn > 0 then self.sub:SetText(string.format(L["The council decides, and sees that you wear %s"], table.concat(worn, ", "))) end
       else
         show.ms, show.pass = true, true
         show.os = it.style ~= "sr" and not (it.opts and it.opts.open)
@@ -117,12 +138,16 @@ local function buildCard()
     if news ~= self.news then self.news = news; self.sweep:Run() end
     K.Show(self.ms, show.ms); K.Show(self.os, show.os); K.Show(self.pass, show.pass)
     self.bid:SetShown(show.ms and self.bidding or false)
-    local buttons = { self.ms, self.os, self.pass }
+    for _, b in ipairs(self.answers) do K.Show(b, show.want) end
+    self.note:SetShown(show.want or false)
+    K.Show(self.see, council and not show.want and not it.awarded and Session.current and Session.current.votes == "public" or false)
+    local buttons = { self.ms, self.os, self.pass, self.see }
+    if show.want then buttons = self.answers end
     local w = 24
     for _, b in ipairs(buttons) do if b.on then w = w + (b:GetWidth() or 80) + 8 end end
     if self.bidding and show.ms then w = w + 96 end
     self:SetWidth(math.max(330, w))
-    K.Flow(self, buttons, 12, 14, 600)
+    self:SetHeight((show.want and 118 or 96) + math.max(26, K.Flow(self, buttons, 12, 14, 600))) -- (long words: a second row)
     if show.ms and self.bidding then self.bid:ClearAllPoints(); self.bid:SetPoint("RIGHT", self.ms, "LEFT", -8, 0) end
     self:Clock()
   end
@@ -258,6 +283,8 @@ local function itemWindow(key, title, h, page)
   end
   return f
 end
+
+Raider.ItemWindow = itemWindow
 
 ---------------------------------------------------------------------------
 -- Reserve (everyone with Hearthsquare)

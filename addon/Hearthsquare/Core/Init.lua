@@ -310,6 +310,36 @@ function public.Toggle()
   if HSQ.MainWindow and HSQ.MainWindow.Toggle then HSQ.MainWindow:Toggle() end
 end
 
+-- The separate addon "Banners over Azeroth" runs the war game for both when it is
+-- installed too (Games/Banners.lua, StepAside).
+function public.LendBanners(api)
+  if HSQ.Banners and HSQ.Banners.StepAside then return HSQ.Banners:StepAside(api) end
+end
+
+-- The separate addon "Hearthsquare Loot" (lootaddon/, docs/LOOT-ADDON-PLAN.md) is the
+-- face of everything about loot when it is installed too. There is only one engine then,
+-- this one: it gets the namespace, and Hearthsquare's own loot pages and loot options
+-- step aside. It asks while the addons load, before anything has started.
+--   api = { version, level = what its window needs of the engine, Open(page, opts),
+--           Import(root, char) }  (Import: Core/DB.lua, before anything reads saved data)
+-- Returns the namespace, or nil when the two do not fit: Hearthsquare then runs the loot
+-- as always, and Hearthsquare Loot stays asleep.
+HSQ.LOOT_LEVEL = 1 -- goes up when the engine offers the window something new
+function public.LendLoot(api)
+  if started or HSQ.lootAddon or type(api) ~= "table" or type(api.Open) ~= "function" then return nil end
+  if type(api.level) ~= "number" or api.level > HSQ.LOOT_LEVEL then return nil end
+  HSQ.lootAddon, HSQ.lootVersion = api, api.version
+  return HSQ
+end
+
+-- Open Hearthsquare Loot when it runs the loot pages; false when it is not there.
+function HSQ:OpenLoot(page, opts)
+  local api = self.lootAddon
+  if not api then return false end
+  HSQ.SafeCall(api.Open, page, opts)
+  return true
+end
+
 -- Other addons may listen to a small set of public events.
 local PUBLIC_EVENTS = { READY = true, ROSTER_UPDATED = true, THEME_CHANGED = true, LEDGER_CHANGED = true }
 function public.RegisterCallback(event, fn)

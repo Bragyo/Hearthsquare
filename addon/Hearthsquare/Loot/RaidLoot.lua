@@ -42,7 +42,7 @@ RaidLoot.SYSTEMS = {
   { key = "plusone", icon = "dice", label = "Roll +1", help = "Fewest wins goes first" },
   { key = "msos", icon = "swords", label = "MS/OS", help = "Main spec before off spec" },
   { key = "wm", icon = "coins", label = "Warmarks", help = "Earned points decide", guild = true, bundle = "sr_wm", preset = "sr_wm" },
-  { key = "council", icon = "scales", label = "Loot council", help = "Officers vote", guild = true, bundle = "council" },
+  { key = "council", icon = "scales", label = "Loot council", help = "The players you choose vote", bundle = "council" },
   { key = "bid", icon = "gavel", label = "Bidding", help = "Highest bid wins", guild = true, bundle = "bid", preset = "bid" },
   { key = "ratio", icon = "chart", label = "EPGP-style", help = "Effort against gear", guild = true, bundle = "ratio", preset = "ratio" },
   { key = "prio", icon = "list", label = "Priority lists", help = "The officers' order decides", guild = true, bundle = "prio" },
@@ -59,7 +59,7 @@ RaidLoot.METHODS = {
 }
 RaidLoot.MASTER = 2
 
-local BASE = { sys = "sr", minQ = 3, timer = false, per = 2, twice = false, plus = false, open = "msos", grace = 60, show = true }
+local BASE = { sys = "sr", minQ = 3, timer = false, per = 2, twice = false, plus = false, open = "msos", grace = 60, show = true, votes = "council", tell = "why" }
 
 RaidLoot.run = nil -- the night I run, also in HSQ.DB.char.raidLoot
 
@@ -217,6 +217,9 @@ function RaidLoot:Clean(d)
   out.twice, out.plus, out.show = d.twice == true, d.plus == true, d.show ~= false
   out.de = type(d.de) == "string" and d.de ~= "" and d.de or nil
   out.bank = type(d.bank) == "string" and d.bank ~= "" and d.bank or nil
+  out.votes, out.tell, out.selfVote = among(d.votes, self.VOTES, BASE.votes), among(d.tell, self.TELLS, BASE.tell), d.selfVote == true
+  out.council = RaidLoot.NameSet(d.council, self.MAX_COUNCIL)
+  out.hard = RaidLoot.CleanHard(d.hard)
   out.blocked = {}
   for id, on in pairs(type(d.blocked) == "table" and d.blocked or {}) do if type(id) == "number" and on then out.blocked[id] = true end end
   return out
@@ -347,6 +350,7 @@ local function nameLines(head, names)
   out[#out + 1] = line
   return out
 end
+RaidLoot.NameLines = nameLines
 
 ---------------------------------------------------------------------------
 -- A night
@@ -395,6 +399,13 @@ function RaidLoot:StartRun(setup, practice)
   local team = d.team and Session:CanRun(d.team) and d.team or nil
   local old = self:Active() and self.run or nil
   local run = d
+  -- (named hard reserves made in the Loot Office before the raid count tonight)
+  local sheet0 = not practice and HSQ.Reserves:Sheet()
+  if sheet0 and sheet0.open and sheet0.team == team and (HSQ.Reserves:Age() or 0) < HSQ.Reserves.KEEP then
+    for id, name in pairs(type(sheet0.hard) == "table" and sheet0.hard or {}) do
+      if type(id) == "number" and type(name) == "string" and not self:HardFor(id, run.hard) then run.hard[id] = { who = "names", names = { [name] = true } } end
+    end
+  end
   run.team, run.looter, run.practice = team, setup.looter or me(), practice and true or nil
   local t = team and HSQ.Teams:Get(team)
   run.teamName = t and t.name or nil
@@ -407,6 +418,7 @@ function RaidLoot:StartRun(setup, practice)
   end
   if practice then
     run.players, run.classes, run.specs, run.said = practice.players, practice.classes, practice.specs, {}
+    run.guildies, run.standing = practice.guildies, practice.standing
   end
   self.run = run
   save()
@@ -418,10 +430,13 @@ function RaidLoot:StartRun(setup, practice)
   local s, err = self:EnsureSession()
   if not s then self.run = nil; save(); return nil, err end
   s.roles = roles
+  self:SyncCouncil(true)
   if self:UsesReserves(run) then
     local sheet = HSQ.Reserves:Sheet()
     local how = { per = run.per, twice = run.twice, blocked = run.blocked, show = run.show, grace = run.grace }
-    if old and sheet and sheet.live then
+    -- (a night set up long before the raid can be over by the clock: the reserves
+    -- people already sent in stay)
+    if sheet and sheet.live and not practice and (old or sheet.team == run.team and (HSQ.Reserves:Age() or 0) < HSQ.Reserves.KEEP) then
       sheet.perPlayer, sheet.twice, sheet.blocked, sheet.show, sheet.grace = how.per, how.twice or nil, how.blocked, how.show, how.grace
       HSQ.Reserves:Broadcast()
       HSQ:Fire("RESERVES_CHANGED")
@@ -510,6 +525,10 @@ function RaidLoot:Item(d) -- its item in the live session, or nil
   return s.items[d.i]
 end
 
+function RaidLoot:DropOf(item) -- the drop of an item in the live session, or nil
+  for _, d in pairs(self.run and self.run.drops or {}) do if item.i and d.i == item.i then return d end end
+end
+
 function RaidLoot:Rolling() -- the one item the raid rolls for, or nil
   for _, d in pairs(self.run and self.run.drops or {}) do if d.state == "roll" or d.state == "count" then return d end end
 end
@@ -520,12 +539,25 @@ local function openRule(run)
   return { style = "roll", opts = { open = run.open == "open" or nil }, label = "" }
 end
 function RaidLoot:RuleFor(d)
+  local h = not d.freed and self:HardFor(d.id) or nil
+  if h then
+    local one = RaidLoot.HardOne(h)
+    if one then return { hard = h, hardFor = one, rule = { style = "hard", opts = {}, label = "" } } end
+    if h.open then return { hard = h, rule = { style = "roll", opts = { open = true }, label = "" } } end
+  end
+  local how = self:SystemRule(d, h ~= nil or d.freed)
+  how.hard = h
+  return how
+end
+-- plain = true: soft reserves do not decide it.
+function RaidLoot:SystemRule(d, plain)
   local run = self.run
   if run.sys == "sr" then
-    if next(HSQ.Reserves:Times(d.id)) then return { rule = { style = "sr", opts = { plus = run.plus or nil }, label = "" } } end
+    if not plain and next(HSQ.Reserves:Due(d.id, d)) then return { rule = { style = "sr", opts = { plus = run.plus or nil }, label = "" } } end
     return { rule = openRule(run) }
   elseif run.sys == "plusone" then return { rule = { style = "plusone", opts = {}, label = "" } }
-  elseif run.sys == "msos" then return { rule = { style = "roll", opts = {}, label = "" } } end
+  elseif run.sys == "msos" then return { rule = { style = "roll", opts = {}, label = "" } }
+  elseif run.sys == "council" and not run.team then return { rule = { style = "council", opts = {}, label = "" } } end
   local sys = self.BY_KEY[run.sys]
   return { charter = sys.bundle and Charter.BUNDLES[sys.bundle] or Charter:ForTeam(run.team), preset = sys.preset }
 end
@@ -545,12 +577,13 @@ function RaidLoot:RollLines(d, item)
   local it = RaidLoot.ChatItem(d)
   local style, preset = item.style, item.opts.preset
   if style == "sr" then
-    return nameLines(string.format(L["Roll now: %s. Only those who reserved it, /roll 100: "], it), sorted(HSQ.Reserves:Times(d.id)))
+    return nameLines(string.format(L["Roll now: %s. Only those who reserved it, /roll 100: "], it), sorted(HSQ.Reserves:Due(d.id, d)))
+  elseif item.opts.open and item.hard then return { string.format(L["Roll now: %s. /roll 100."], it) }
   elseif item.opts.open then return { string.format(L["Roll now: %s. Everyone /roll 100."], it) }
   elseif style == "plusone" then
     return { string.format(L["Roll now: %s. Main spec /roll 100, off spec /roll 99. Fewest wins tonight goes first."], it) }
   elseif style == "council" then
-    return { string.format(L["Now up: %s. The loot council decides. Without the addon whisper me: need, os or pass."], it) }
+    return { string.format(L["Now up: %s. The loot council decides. Roll if you want it: main spec /roll 100, off spec /roll 99."], it) }
   elseif style == "wm" and preset == "bid" then
     return { string.format(L["Now up: %s. Sealed bids. Without the addon whisper me: bid and your number."], it) }
   elseif style == "wm" then
@@ -572,7 +605,11 @@ function RaidLoot:Roll(k)
   if d.state == "check" and d.i then Session:TakeDown(d.i) end -- rolled again: the old rolls are void
   self:Facts(d)
   local how = self:RuleFor(d)
-  local times = HSQ.Reserves:Times(d.id)
+  if how.hard then
+    local why = self:HardStop(how.hard)
+    if why then return false, why end
+  end
+  local times = how.hard and {} or HSQ.Reserves:Due(d.id, d)
   how.secs = self.run.timer or nil
   how.reservers = self.run.show and next(times) and sorted(times) or nil
   if d.name then how.desc = Items.Describe(d.link or d.id) end
@@ -580,10 +617,12 @@ function RaidLoot:Roll(k)
   local item = i and s.items[i]
   if not item then return false, L["This item could not be put up."] end
   d.i, d.log, d.pick, d.cut, d.unread = i, {}, nil, nil, nil
+  d.reason = nil
   if SETTLED[item.style] then
     d.state = "check"
   else
     d.state = "roll"
+    for _, line in ipairs(item.hard and self:HardPrefix(d, item.hard) or {}) do self:Say(line) end
     for _, line in ipairs(self:RollLines(d, item)) do self:Say(line) end
     self:Tick()
   end
@@ -646,7 +685,7 @@ function RaidLoot:CancelRoll(k)
   if not d or not (d.state == "roll" or d.state == "count" or d.state == "check") then return false end
   local told = d.state ~= "check"
   if d.i then Session:TakeDown(d.i) end
-  d.state, d.i, d.log, d.pick, d.zero = "wait", nil, nil, nil, nil
+  d.state, d.i, d.log, d.pick, d.zero, d.freed, d.reason = "wait", nil, nil, nil, nil, nil, nil
   d.count = (d.count or 0) + 1
   if told then self:Say(string.format(L["The roll for %s is called off."], RaidLoot.ChatItem(d))) end
   self:Changed()
@@ -677,7 +716,7 @@ RaidLoot.ReadRoll = readRoll
 RaidLoot.WHY = {
   second = L["Second roll, not counted"], odd = L["Not a roll of 100 or 99, not counted"], notres = L["Did not reserve it, not counted"],
   late = L["Too late, not counted"], tie = L["Not in the tie, not counted"], off = L["Reserved: roll 100, not counted"],
-  left = L["Not in the raid, not counted"],
+  left = L["Not in the raid, not counted"], used = L["Reserve already used, not counted"],
 }
 
 -- One /roll of somebody. Returns true when it counted.
@@ -709,10 +748,14 @@ function RaidLoot:TakeRoll(name, roll, lo, hi)
     return true
   end
   if lo ~= 1 or (hi ~= 100 and hi ~= 99) then return no("odd") end
+  if item.hard then
+    local ok, why = self:MayRoll(item.hard, name)
+    if not ok then return no(why) end
+  end
   local allowed = 1
   if item.style == "sr" then
-    local times = HSQ.Reserves:Times(d.id)
-    if not times[name] then return no("notres") end
+    local times = HSQ.Reserves:Due(d.id, d)
+    if not times[name] then return no(HSQ.Reserves:Times(d.id)[name] and "used" or "notres") end
     if hi ~= 100 then return no("off") end
     allowed = times[name]
   elseif item.opts.open and hi ~= 100 then return no("odd") end
@@ -785,6 +828,13 @@ end
 -- rules. Returns the entry, its place, and the names of a tie for first place.
 function RaidLoot:Proposed(d)
   local order = self:Order(d)
+  local item = self:Item(d)
+  if item and item.style == "council" and not d.pick then
+    -- (nobody voted: nobody is proposed)
+    local top = 0
+    for _, r in pairs(Session.Counted(item)) do top = math.max(top, r.votes or 0) end
+    if top == 0 then return nil, nil, nil, order end
+  end
   if d.pick then
     for i, x in ipairs(order) do if x.name == d.pick then return x, i, nil, order end end
     return { name = d.pick }, nil, nil, order
@@ -845,6 +895,8 @@ local function tierText(tier) return tier == "os" and L["off spec"] or L["main s
 function RaidLoot:HowText(d, name)
   local item = self:Item(d)
   local r = item and item.responses[name]
+  if item and item.style == "council" then return (self:CouncilSays(d, name)) end
+  if item and item.style == "hard" and item.hardFor == name then return L["hard reserved"] end
   if not (r and r.roll) then return nil end
   if item.style == "wm" and r.tier == "ms" then
     local st = Session:RuleStandings()
@@ -886,17 +938,23 @@ function RaidLoot:ConfirmWinner(k, name, kind)
   local why = kind == "bank" and L["Guild bank"] or kind == "de" and L["Disenchant"] or kind == "gift" and L["Given by the master looter"] or nil
   Session:Recompute(d.i)
   local suggested = item.result and item.result.winner == name
+  local own
+  local council = item.style == "council" and not kind
+  local votes = council and self:VoteLines(d) or {}
+  if council then how, why, own = self:CouncilSays(d, name) end
   if not why and not suggested and how then why = string.format(L["Chosen by the master looter (%s)"], how) end
   if kind and not r then item.responses[name] = {} end -- (somebody the game does not name: the master looter vouches)
   local plus = not kind and not item.opts.open and (r == nil or r.tier ~= "os")
-  local ok, err = Session:Award(d.i, name, nil, { why = why, plus = plus })
+  local ok, err = Session:Award(d.i, name, nil, { why = why, plus = plus, own = own })
   if not ok then return false, err end
+  d.byRes = not kind and item.style == "sr" or nil
   d.state, d.to, d.kind, d.how, d.roll, d.tier, d.won = "won", name, kind, how, r and r.roll or nil, r and r.tier or nil, Util.Now()
   local it = RaidLoot.ChatItem(d)
   if kind == "bank" then self:Say(string.format(L["%s goes to the bank (%s)."], it, name))
   elseif kind == "de" then self:Say(string.format(L["%s will be disenchanted (%s)."], it, name))
   elseif how then self:Say(string.format(L["%s goes to %s (%s)."], it, name, how))
   else self:Say(string.format(L["%s goes to %s."], it, name)) end
+  for _, line in ipairs(votes) do self:Say(line) end
   if name == me() and d.where == "bags" then d.state = "given"
   elseif d.where == "bags" then self:TellWinner(d) end
   self:Changed()
@@ -923,7 +981,7 @@ function RaidLoot:UndoWinner(k)
   d.state = self:Item(d) and "check" or "wait"
   if d.state == "wait" then d.i = nil end
   told[d] = nil
-  d.to, d.kind, d.how, d.pick, d.ended = nil, nil, nil, nil, nil
+  d.to, d.kind, d.how, d.pick, d.ended, d.byRes = nil, nil, nil, nil, nil, nil
   self:Say(string.format(L["Correction: %s does not go to %s."], RaidLoot.ChatItem(d), was))
   self:Changed()
   return true
@@ -975,7 +1033,6 @@ function RaidLoot:EndRaid(report)
     local s = HSQ.Reserves:Sheet()
     if s and s.live then
       HSQ.Reserves:Close()
-      HSQ.Reserves:Broadcast()
     end
   end
   run.ended = Util.Now()
@@ -996,6 +1053,8 @@ function RaidLoot:Restore()
     return false
   end
   run.wins, run.blocked = type(run.wins) == "table" and run.wins or {}, type(run.blocked) == "table" and run.blocked or {}
+  run.hard, run.council = RaidLoot.CleanHard(run.hard), RaidLoot.NameSet(run.council, self.MAX_COUNCIL)
+  run.votes, run.tell = among(run.votes, self.VOTES, BASE.votes), among(run.tell, self.TELLS, BASE.tell)
   self.run = run
   self:Settle()
   return true
@@ -1016,6 +1075,7 @@ function RaidLoot:Settle()
       elseif d.state == "count" or (d.state == "roll" and item.closed) then d.state = "roll"; item.closed, item.due, item.secs = nil, nil, nil end
     end
   end
+  self:SyncCouncil(true)
   self:Tick()
   self:Changed()
 end
@@ -1025,7 +1085,10 @@ function RaidLoot:OnEnable()
   self:PutBack() -- (the game was reloaded in the middle of a practice raid)
   HSQ:OnWoW("CHAT_MSG_SYSTEM", function(text) RaidLoot:OnSystem(text) end)
   HSQ.DB:WhenGuildKnown(function()
-    if not RaidLoot.run then C_Timer.After(0, function() if not RaidLoot.run then RaidLoot:Restore() end end) end
+    C_Timer.After(0, function()
+      if not RaidLoot.run then RaidLoot:Restore() end
+      HSQ.Reserves:Wake()
+    end)
   end)
   HSQ:On("LOOT_SESSION_CHANGED", function() if RaidLoot.run then RaidLoot:Changed() end end)
 end

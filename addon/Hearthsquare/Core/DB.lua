@@ -139,6 +139,10 @@ function DB:OnInitialize()
   end
   Util.ApplyDefaults(root, { profiles = { Default = {} }, guilds = {}, chars = {}, account = {} })
   self.root = root
+  -- what Hearthsquare Loot kept while it ran alone (Core/Init.lua, LendLoot): before
+  -- anything reads the saved data. Never into a save this version must not write to.
+  local lent = HSQ.lootAddon
+  if lent and lent.Import and not self.newerSave and not self.sandboxRoot then HSQ.SafeCall(lent.Import, root, char) end
 
   -- This character, by its full name ("Neo Andersons"). Saves from before
   -- surnames were kept used the first name alone.

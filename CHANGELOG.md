@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.4 (2027-01-01)
+
+### Added
+- **Hearthsquare Loot, a new addon of its own:** the whole loot system in a window made only for loot. You do not need it. If you install it beside Hearthsquare, it runs the loot, Hearthsquare's loot buttons open it, and both keep the same records.
+- **Loot council:** the loot master ticks who votes. They do not need to be officers, and it can change between two items. Raiders roll or press a button to show they want an item, with a note if they like, and the votes decide who gets it.
+  - **One table for the council:** who wants it, how much, what they wear, what they won lately and how often they raid. The council can talk there without the raid reading it.
+  - **You choose who sees the votes:** the council, the whole raid, or nobody but the count. You also choose what the raid is told about the winner.
+- **Hard reserves in a live raid:** keep an item for the guild, for your raid team, or for the players you pick, beside any loot system. Hearthsquare looks through the raid and counts only their rolls. The raid is told at the start and when the item drops.
+  - **Open to all:** if none of them is there or wants it, one click opens the item to everybody.
+
+### Improved
+- **Banners over Azeroth, inviting:** the invite page asks your guild who has the game when you open it, so guildmates show up in the list sooner.
+
+### Fixed
+- **Soft reserves, a second copy:** whoever won an item with their reserve can no longer win the next copy with the same reserve. It goes to the next player who reserved it.
+- **Soft reserves, players who left:** an item reserved only by somebody who left the raid is open to everybody again.
+- **Soft reserves after a reload:** a raider who reloads gets the sheet and the item that is up again, and the last minute for late reserves goes on when the loot master reloads.
+- **Soft reserves by whisper:** talk such as "reserved that, thanks" is no longer taken for a reserve.
+- **Head of Onyxia and Head of Nefarian:** both heads exist once for the Alliance and once for the Horde. A soft reserve on one now counts for the other.
+- **Soft reserves, a new night:** your reserves of the last raid no longer show on the new sheet, closing a sheet closes it for the whole raid, and reserves sent in long before the raid stay.
+- **The big banner for a milestone:** the word on its Whisper or Cheer button no longer hangs over the button's edge.
+
 ## 2.0.3 (2026-12-28)
 
 ### Fixed

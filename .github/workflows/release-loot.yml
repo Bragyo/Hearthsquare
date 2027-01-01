@@ -1,0 +1,92 @@
+# Builds Hearthsquare Loot, the separate loot addon, and publishes it: to CurseForge and
+# as a GitHub release of its own.
+#
+# It runs by itself when a tag such as loot-v1.0.0 is pushed. It can also be started by
+# hand (Actions, Release Loot, "Run workflow"):
+#   dry-run   builds the zip and shows what would be sent. Sends nothing.
+#   publish   the real thing, built from the pushed tag of the version on the main branch.
+#             Never for a version CurseForge has already: it would list two files.
+#
+# The CurseForge token is the repository secret CF_API_TOKEN, the same as for "Release".
+# This file is written by the release export; edit it at its source, not here.
+name: Release Loot
+
+on:
+  push:
+    tags:
+      - "loot-v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to do"
+        type: choice
+        default: dry-run
+        options:
+          - dry-run
+          - publish
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-loot
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      MODE: ${{ github.event_name == 'push' && 'publish' || inputs.mode }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Version and tag
+        run: |
+          VERSION=$(sed -n 's/.*VERSION = "\([0-9.]*\)".*/\1/p' lootaddon/build.js | head -1)
+          TAG="loot-v$VERSION"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Version $VERSION, mode $MODE"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$TAG" ]; then
+            echo "The tag $GITHUB_REF_NAME does not match the version $VERSION."
+            exit 1
+          fi
+          if [ "$MODE" = "publish" ] && [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
+            git checkout --detach "refs/tags/$TAG"
+            grep -q "VERSION = \"$VERSION\"" lootaddon/build.js
+          fi
+
+      - name: Build the zip
+        run: node tools/package.js loot
+
+      - name: Show what would be sent
+        run: node tools/publish-curseforge.js --dry-run --only loot
+
+      - name: Upload to CurseForge
+        if: env.MODE == 'publish'
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: node tools/publish-curseforge.js --only loot
+
+      - name: GitHub release
+        if: env.MODE == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Install"
+            echo
+            echo "Hearthsquare Loot is a raid loot addon for WoW: Forever. Get it on CurseForge: https://www.curseforge.com/wow/addons/hearthsquare-loot"
+            echo
+            echo 'Or unzip the file attached below into `Interface\AddOns` of your game folder.'
+            echo
+            awk '/^## [0-9]/ { n++ } n == 1' CHANGELOG-LOOT.md
+          } > notes.md
+          ZIP="dist/Hearthsquare_Loot-$VERSION.zip"
+          # (not "latest": that stays Hearthsquare's own release)
+          gh release create "$TAG" "$ZIP" --title "Hearthsquare Loot $VERSION" --notes-file notes.md --verify-tag --latest=false

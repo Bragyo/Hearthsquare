@@ -493,7 +493,7 @@ function RaidLoot:HandTo(name, setup, done)
   local blocked = {}
   for id in pairs(setup.blocked or {}) do if #blocked < 60 then blocked[#blocked + 1] = id end end
   local d = self:Clean(setup)
-  d.blocked, d.team = blocked, setup.team
+  d.blocked, d.team, d.hard = blocked, setup.team, RaidLoot.PackHard(setup.hard)
   local me = { to = name, done = done }
   asked = me
   HSQ.Comm:Send("YL", { d = d }, "WHISPER", name, "ALERT")

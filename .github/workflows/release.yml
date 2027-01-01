@@ -132,7 +132,7 @@ jobs:
             echo
             echo "Hearthsquare is a guild addon for WoW: Forever. Get it on CurseForge: https://www.curseforge.com/wow/addons/hearthsquare"
             echo
-            echo 'Or unzip the files attached below into `Interface\AddOns` of your game folder. Hearthsquare Loot Data is an extra for the Loot Atlas and needs Hearthsquare.'
+            echo 'Or unzip the files attached below into `Interface\AddOns` of your game folder. Hearthsquare Loot Data is an extra for the Loot Atlas.'
             echo
             cat "dist/curseforge-changelog-$VERSION.md"
           } > notes.md

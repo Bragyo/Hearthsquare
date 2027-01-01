@@ -91,6 +91,7 @@ end
 
 function Reserves:Close()
   HSQ.DB.char.sheet = nil
+  self:Broadcast() -- (the raiders' screens let go of it too)
   HSQ:Fire("RESERVES_CHANGED")
 end
 
@@ -144,10 +145,11 @@ function Reserves:Add(name, link, words)
   end
   if not id and not byName then return false, L["Link the item first (shift-click it)."] end
   if id and s.live and s.blocked and s.blocked[id] then return false, L["That item cannot be reserved in this raid."] end
+  if id and s.live and HSQ.RaidLoot:HardFor(id) then return false, L["That item is hard reserved in this raid."] end
   local mine = s.list[name] or {}
   local same = 0
   for _, r in ipairs(mine) do
-    if (id and r.id == id) or (byName and r.name and r.name:lower() == byName:lower()) then same = same + 1 end
+    if (id and r.id and Reserves.Same(r.id, id)) or (byName and r.name and r.name:lower() == byName:lower()) then same = same + 1 end
   end
   if same > 0 and not (s.twice and same < 2) then return false, L["You already reserved that."] end
   if #mine >= s.perPlayer then
@@ -308,7 +310,7 @@ function Reserves:Streaks(teamId, itemId)
   -- winning the item ends the run, whichever of the player's characters won it
   local won = {}
   for _, e in ipairs(HSQ.Session.Awards()) do
-    if e.d.team == teamId and e.d.item == itemId then
+    if e.d.team == teamId and Reserves.Same(e.d.item, itemId) then
       local who = main(e.d.to)
       won[who] = math.max(won[who] or 0, e.t)
     end
@@ -320,7 +322,7 @@ function Reserves:Streaks(teamId, itemId)
       if wonAt and wonAt >= e.t then break end
       local had = false
       local list = e.d.r[name]
-      for _, id in ipairs(type(list) == "table" and list or {}) do if id == itemId then had = true end end
+      for _, id in ipairs(type(list) == "table" and list or {}) do if Reserves.Same(id, itemId) then had = true end end
       if not had or not attended(e, name) then break end
       out[name] = out[name] + 1
     end
@@ -340,7 +342,7 @@ end
 function Reserves:Broadcast()
   local s, channel = self:Sheet(), self:GroupChannel()
   if not channel then return end
-  HSQ.Comm:Send("SO", s and { owner = HSQ.Members.me, per = s.perPlayer, locked = s.locked, open = s.open,
+  HSQ.Comm:Send("SO", s and { owner = HSQ.Members.me, id = tonumber(s.opened), per = s.perPlayer, locked = s.locked, open = s.open,
     lv = s.live and 1 or nil, tw = s.live and s.twice and 1 or nil, sh = s.live and s.show and 1 or nil } or { open = false },
     channel, nil, "ALERT")
   if s and s.live then self:ShareList() end
@@ -362,16 +364,24 @@ function Reserves.Parse(text, words)
   for _, w in ipairs(words) do
     local escaped = w:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
     local rest = lower:match("^%s*" .. escaped .. "%s*(.*)$")
+    -- the command is a word of its own: "reserved that, ty" or "result?" is talk
+    if rest and w:find("^%w") and lower:match("^%s*" .. escaped .. "[%w\128-\255']") then rest = nil end
     if rest then
       local links = Items.LinksIn(text)
       if rest:match("^list") or rest:match("^info") then return "list" end
       -- the third value is what was typed after the command, in its own letters
       local typed = Util.Trim(text:sub(#lower - #rest + 1))
       if rest:match("^cancel") or rest:match("^remove") then return "cancel", links[1], Util.Trim(typed:sub(7)) end
-      return "add", links[1], typed
+      return "add", links[1], typed, not w:find("^%w")
     end
   end
   return nil
+end
+
+-- An item in an answer goes by its name in brackets: half a link (its color taken
+-- off) is something the game may refuse to send.
+function Reserves.Plain(text)
+  return (text:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:|]+:", ""):gsub("|r", ""))
 end
 
 local replyQueue, replying = {}, false
@@ -383,7 +393,7 @@ local function pumpReplies()
 end
 function Reserves:Reply(to, text)
   if not Settings:Get("srAutoReply") then return end
-  replyQueue[#replyQueue + 1] = { to = to, text = "[Hearthsquare] " .. text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") }
+  replyQueue[#replyQueue + 1] = { to = to, text = "[Hearthsquare] " .. Reserves.Plain(text) }
   if not replying then replying = true; pumpReplies() end
 end
 
@@ -395,8 +405,11 @@ function Reserves:OnWhisper(text, sender)
     HSQ:Fire("RESERVES_CHANGED")
     return
   end
-  local action, link, words = Reserves.Parse(text, commandWords())
+  local action, link, words, sure = Reserves.Parse(text, commandWords())
   if not action then return end
+  -- a plain word ("reserve ...") without a link is only a reserve when the rest
+  -- is an item we know; "reserve me a spot" is talk, and talk gets no answer
+  if action == "add" and not link and not sure and not (s.live and self:Resolve(words)) then return end
   local name = Util.FullName(sender)
   if s.live and not self:InRaid(name) then return end
   local ok, msg
@@ -435,6 +448,7 @@ end
 ---------------------------------------------------------------------------
 -- Raider side: reserve through the addon
 ---------------------------------------------------------------------------
+Reserves.ASK_AFTER = 6 -- seconds after a login or reload before I ask what is up
 Reserves.remote = nil -- the sheet someone else is running: { owner, per, locked, open }
 
 function Reserves:RequestReserve(link, cancel)
@@ -464,11 +478,15 @@ function Reserves:OnEnable()
     if d.open then
       local per = tonumber(d.per)
       per = (per and per == per) and math.floor(math.max(1, math.min(6, per))) or 2
-      local list = r and r.owner == sender and r.list or nil
-      Reserves.remote = { owner = sender, per = per, locked = d.locked and true or false, open = true,
+      -- another sheet than the one I knew: what I had on that one is over
+      local id = tonumber(d.id)
+      local same = r ~= nil and r.owner == sender and r.id == id
+      if not same then Reserves.myRemote = nil end
+      local list = same and r.list or nil
+      Reserves.remote = { owner = sender, id = id, per = per, locked = d.locked and true or false, open = true,
         live = d.lv == 1 or nil, twice = d.tw == 1 or nil, show = d.sh == 1 or nil, list = d.sh == 1 and list or nil }
     else
-      Reserves.remote = nil
+      Reserves.remote, Reserves.myRemote = nil, nil
     end
     HSQ:Fire("RESERVES_CHANGED")
   end)
@@ -499,6 +517,17 @@ function Reserves:OnEnable()
     Reserves.myRemote = list
     if HSQ.Notify and type(d.msg) == "string" then HSQ.Notify:Show({ title = L["Reserves"], text = d.msg:sub(1, 300) }) end
     HSQ:Fire("RESERVES_CHANGED")
+  end)
+  -- "What is up?": I just logged in or reloaded in a group. Whoever runs the loot
+  -- there answers with the sheet and the items that are up.
+  HSQ.Comm:Register("LA", function(d, sender, channel)
+    if type(d) ~= "table" or (channel ~= "RAID" and channel ~= "PARTY" and channel ~= "INSTANCE_CHAT") then return end
+    if sender == HSQ.Members.me or Util.IsSecret(sender) then return end
+    HSQ:Fire("LOOT_ASKED", sender)
+  end)
+  C_Timer.After(Reserves.ASK_AFTER, function()
+    local channel = Reserves:GroupChannel()
+    if channel and HSQ.Comm.enabled then HSQ.Comm:Send("LA", { v = 1 }, channel, nil, "ALERT") end
   end)
   -- a newly joined raider learns the sheet is open
   HSQ:OnWoW("GROUP_ROSTER_UPDATE", HSQ.Util.Throttle(function()

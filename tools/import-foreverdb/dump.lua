@@ -2,9 +2,11 @@
 -- and, when given, Data/Raids.lua) and prints the dungeons and raids that are new in
 -- WoW: Forever as plain lines for import.js. The files are data only; each runs in an
 -- empty environment, so nothing in them can reach this PC.
---   lua5.1 dump.lua <Loot.lua> <Dungeons.lua> [Raids.lua]
+--   lua5.1 dump.lua <Loot.lua> <Dungeons.lua> [Raids.lua] [GearSources.lua]
 -- From Raids.lua only four facts are read per raid: its map number, its size, its
 -- level and whether a boss there has loot rows. Never its tips, abilities or lists.
+-- From GearSources.lua only the drops its own label calls seen in Forever, and only in
+-- the new raids: map, item and the creature that dropped it.
 -- Output, tab separated:
 --   V <built>
 --   I <map> <min> <max> <name> <kind> <size>   kind = dungeon or raid, size = players (0 = not known)
@@ -17,16 +19,11 @@
 --                                          for other drops), by the game's quality
 --   W <map> <rows> <name>                  Raids.lua has loot rows not marked as Classic for a new
 --                                          raid that Loot.lua has no rows for (import.js warns)
+--   S <map> <item> <name>                  GearSources.lua: players saw this creature of a new raid drop it
 -- After every new dungeon, the older ones follow.
-local lootPath, dungeonPath, raidsPath = arg[1], arg[2], arg[3]
+local lootPath, dungeonPath, raidsPath, gearPath = arg[1], arg[2], arg[3], arg[4]
 
-local function load(path)
-  local chunk = assert(loadfile(path))
-  setfenv(chunk, {})
-  local ns = {}
-  chunk("ForeverDB", ns)
-  return ns
-end
+local load = dofile("tools/import-foreverdb/loaddata.lua")
 
 local function split(s, sep)
   local out, from = {}, 1
@@ -117,6 +114,26 @@ if raidsPath then
   end
 end
 
+-- the drops seen from a named creature in a new raid: "item|name|groups|flags|side|twin|limit|sources",
+-- the item's number in base 36, the sources "kind^map^creature^chance^count^label" joined by "~";
+-- kind d = a drop, label s = seen in Forever (the other labels are not taken)
+local function gearSeen(raids)
+  if not gearPath then return end
+  local text = load(gearPath).gfItemText
+  assert(type(text) == "string", "GearSources.lua: no gfItemText")
+  for _, row in ipairs(split(text, "\n")) do
+    local p = split(row, "|")
+    local id = #p >= 8 and tonumber(p[1], 36)
+    for _, src in ipairs(id and split(table.concat(p, "|", 8), "~") or {}) do
+      local s = split(src, "^")
+      if s[1] == "d" and s[6] == "s" and raids[tonumber(s[2]) or 0] and (s[3] or "") ~= "" then
+        print(string.format("S\t%s\t%d\t%s", s[2], id, clean(s[3])))
+      end
+    end
+  end
+end
+
+local newRaids = {}
 print("V\t" .. clean(db.built or ""))
 for _, inst in ipairs(db.inst) do
   if inst.forever == true and type(inst.id) == "number" and type(inst.name) == "string" then
@@ -134,6 +151,7 @@ for _, inst in ipairs(db.inst) do
     local size = (r and r.size > 0 and r.size) or (type(d) == "table" and tonumber(d.size)) or 0
     print(string.format("I\t%d\t%s\t%s\t%s\t%s\t%d", inst.id, min or "0", max or "0", clean(inst.name), raid and "raid" or "dungeon", size))
     place(inst)
+    if raid then newRaids[inst.id] = true end
     if r and r.rows > 0 then
       local own = 0
       for _, b in ipairs(inst.bosses or {}) do own = own + #rows(b.loot) end
@@ -147,3 +165,4 @@ for _, inst in ipairs(db.inst) do
     place(inst, atLeast(2), atLeast(3))
   end
 end
+gearSeen(newRaids)

@@ -19,6 +19,7 @@
 //   "Game data read from EverlookDB (https://everlookdb.com)".
 const fs = require("fs");
 const path = require("path");
+const RAID = require("../raid-fights.js").names; // the new raids: the creature the item data names -> its fight
 
 const root = path.join(__dirname, "..", "..");
 const KEEP = path.join(root, "tools", "data", "everlook");
@@ -40,7 +41,7 @@ const PLACES = {
   "Scarlet Monastery - Graveyard": [189, "Scarlet Monastery"], "Scarlet Monastery - Library": [189, "Scarlet Monastery"],
   "Scarlet Monastery - Armory": [189, "Scarlet Monastery"], "Scarlet Monastery - Cathedral": [189, "Scarlet Monastery"],
   "Razorfen Downs": [129], "Maraudon": [349], "Uldaman": [70], "Zul'Farrak": [209], "Blackrock Depths": [230],
-  "Sunken Temple": [109, "The Temple of Atal'Hakkar"],
+  "Sunken Temple": [109, "The Temple of Atal'Hakkar"], "The Temple of Atal'hakkar": [109, "The Temple of Atal'Hakkar"],
   "Blackrock Spire": [229], "Lower Blackrock Spire": [229, "Blackrock Spire"], "Upper Blackrock Spire": [229, "Blackrock Spire"],
   "Dire Maul": [429], "Dire Maul (East)": [429, "Dire Maul"], "Dire Maul (North)": [429, "Dire Maul"], "Dire Maul (West)": [429, "Dire Maul"],
   "Scholomance": [289], "Stratholme": [329], "Onyxia's Lair": [249],
@@ -58,6 +59,7 @@ const BOSSES = {
   "Ruins of Lordaeron": { "The Baron": "The Butcher" },
   "City of Dalaran": { "Arcanic Enigma": "Mana Elemental" },
   "Blackrock Depths": { "Doom'rel": "Chest of The Seven" },
+  "The Barrow Deeps": RAID[3052], "Barrow Deeps": RAID[3052], "Hyjal Summit": RAID[2981],
 };
 // Holiday items the game's item data files under a boss (Hallow's End, Winter
 // Veil, Love is in the Air). The loot tables leave holiday rows out (docs/LOOT-AUDIT.md).
@@ -102,6 +104,12 @@ function luaString(s) {
     fs.mkdirSync(KEEP, { recursive: true });
     fs.writeFileSync(RAW, JSON.stringify({ from: API, read, rows }));
   }
+  // whole bosses the site once listed and then left out (last-seen.json): an item of
+  // theirs stays as it was, until the site names the item again, wherever that is
+  const named = new Set(rows.map((r) => r[0]));
+  const seen = JSON.parse(fs.readFileSync(path.join(__dirname, "last-seen.json"), "utf8")).rows.filter((r) => !named.has(r[0]));
+  if (seen.length) console.log(seen.length + " items kept from an earlier read (last-seen.json)");
+  rows = rows.concat(seen).sort((a, b) => a[0] - b[0]);
   // dungeon -> boss -> items, each in the order of the lowest item number
   const places = new Map(), maps = new Map(), unknown = new Set();
   let kept = 0;

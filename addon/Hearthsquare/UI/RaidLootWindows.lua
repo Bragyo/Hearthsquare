@@ -36,7 +36,7 @@ end
 
 local GO = {
   loot = function() Win:ShowList() end, reserves = function() Win:ShowReserves() end, log = function() Win:ShowLog() end,
-  rules = function() HSQ.RaidLootSetup:Open(true) end, ending = function() Win:ShowEnd() end,
+  rules = function() HSQ.RaidLootSetup:Open(true) end, hard = function() HSQ.RaidLootHard:Show() end, council = function() HSQ.RaidLootCouncil:ShowPick() end, ending = function() Win:ShowEnd() end,
 }
 -- Only the tabs there is something behind right now. No loot running: no tabs.
 local function tabs()
@@ -46,6 +46,8 @@ local function tabs()
   local on, out = RL:Active(), { { key = "loot", label = L["Loot"], hot = false } }
   for _, d in ipairs(RL:Drops()) do if d.state == "check" then out[1].hot = true end end
   if on and RL:UsesReserves(run) then out[#out + 1] = { key = "reserves", label = L["Soft reserves"] } end
+  if on and RL:UsesCouncil(run) then out[#out + 1] = { key = "council", label = L["Council"] } end
+  if on then out[#out + 1] = { key = "hard", label = L["Hard reserves"] } end
   if on and not run.practice then out[#out + 1] = { key = "rules", label = L["Rules"] } end
   out[#out + 1] = { key = "log", label = L["Loot log"] }
   out[#out + 1] = { key = "ending", label = run.practice and L["End practice"] or on and L["End raid"] or L["Tonight's loot"] }
@@ -71,6 +73,8 @@ function Win.Page(f, tab)
 end
 
 local function reservedText(d, names)
+  local h = not d.freed and RL:HardFor(d.id)
+  if h then return L["Hard reserved"] .. ": " .. RL.HardText(h, names and K.Name, names and 4 or 1), 0 end
   if not RL:UsesReserves(RL.run) then return d.boss or "", 0 end
   local list = {}
   for n in pairs(Reserves:Times(d.id)) do list[#list + 1] = n end
@@ -337,15 +341,15 @@ local function rollRows(d)
   local item = RL:Item(d)
   if not item then return {}, 0 end
   local rows, counted = {}, 0
+  local council = item.style == "council" -- (its players stand in a table of their own)
   local plus = item.style == "plusone" or (item.style == "sr" and item.opts.plus)
   local stand = item.style == "wm" and HSQ.Session:RuleStandings() or nil
-  for i, x in ipairs(RL:Order(d)) do
+  for i, x in ipairs(council and {} or RL:Order(d)) do
     local r = item.responses[x.name] or {}
     counted = counted + 1
     local mid = plus and ("+" .. tostring(HSQ.Session.current.plusOnes[x.name] or 0)) or ""
     if stand and item.opts.preset ~= "bid" then mid = tostring(stand[x.name] and stand[x.name].bal or 0) end
     local num = r.roll
-    if item.style == "council" then num = r.votes and Util.Plural(r.votes, L["1 vote"], L["%d votes"]) or "" end
     if item.style == "wm" and item.opts.preset == "bid" then num = r.bid end
     if r.tb then num = string.format("%d / %d", r.roll or 0, r.tb) end
     -- (share: how full the bar behind the roll is)
@@ -368,7 +372,7 @@ local function isBid(item) return item.style == "wm" and (item.preset or item.op
 local function leftLine(d)
   if d.state == "won" or d.state == "given" then return STATE[d.state] .. ": " .. K.Name(d.to) end
   if d.state ~= "wait" then return STATE[d.state] end
-  if RL:UsesReserves(RL.run) then return (reservedText(d)) end
+  if RL:UsesReserves(RL.run) or not d.freed and RL:HardFor(d.id) then return (reservedText(d)) end
   return Win.WhereText(d)
 end
 function Win.WhereText(d) return d.where == "boss" and L["Still on the boss"] or d.hand and L["Added by hand"] or L["In your bags"] end
@@ -446,9 +450,17 @@ local function buildMain()
     local least = bid and tonumber(item.minBid)
     if least and bid < least then own.text:SetText(string.format(L["Minimum bid: %d"], least)); K.Tone(own.text, "bad"); return end
     K.Tone(own.text, "text")
-    HSQ.Session:Respond(item.i, tier, bid and { bid = bid } or nil); f:Refresh()
+    HSQ.Session:Respond(item.i, tier, bid and { bid = bid } or item.style == "council" and { resp = tier } or nil); f:Refresh()
   end end
-  own.ms = K.Button(own, L["Main spec"], answer("ms")); own.os = K.Button(own, L["Off spec"], answer("os")); own.pass = K.Button(own, L["Pass"], answer("pass"), nil, 56)
+  own.ms = K.Button(own, L["Main spec"], function(self)
+    local d = RL:Get(f.sel)
+    local item = d and RL:Item(d)
+    if not (item and item.style == "council") then answer("ms")(); return end
+    -- how much I want it
+    local opts = {}
+    for _, r in ipairs(HSQ.Session.COUNCIL_RESPONSES) do if r.tier == "ms" then opts[#opts + 1] = { value = r.key, label = L[r.label] } end end
+    K.OpenMenu(self, opts, nil, function(key) HSQ.Session:Respond(item.i, "ms", { resp = key }); f:Refresh() end)
+  end); own.os = K.Button(own, L["Off spec"], answer("os")); own.pass = K.Button(own, L["Pass"], answer("pass"), nil, 56)
   own.bid = K.Input(own, L["Bid"], function() end); own.bid:SetWidth(88); own.bid.edit:SetNumeric(true); own.bid.edit:SetMaxLetters(6)
   f.own = own
 
@@ -465,11 +477,7 @@ local function buildMain()
     r:SetScript("OnClick", function(self)
       local d = RL:Get(f.sel)
       if not (d and self.data) or self.data.gray then return end
-      if d.state == "check" then RL:Pick(d.k, self.data.name)
-      else -- the council votes with a click on a name
-        local item = RL:Item(d)
-        if item and item.style == "council" and d.state == "roll" then HSQ.Session:Vote(item.i, self.data.name) end
-      end
+      if d.state == "check" then RL:Pick(d.k, self.data.name) end
     end)
   end, function(r, x)
     r.name:SetText(K.Name(x.name, x.gray)); K.Tone(r.name, x.gray and "off" or "text")
@@ -489,6 +497,28 @@ local function buildMain()
   end)
   f.foot = K.Text(f, 13, "dim"); f.foot:SetWordWrap(true); f.foot:SetJustifyH("CENTER")
 
+  -- the council: who wants it, why the winner gets it, and the talk
+  f.table = HSQ.RaidLootCouncil.Table(f, false, function(name)
+    local d = RL:Get(f.sel)
+    if d and d.state == "check" then RL:Pick(d.k, name) end
+  end)
+  f.talk = HSQ.RaidLootCouncil.Talk(f)
+  local why = CreateFrame("Frame", nil, f); why:SetHeight(26)
+  why:SetPoint("TOPLEFT", SIDE + 10, -K.HEAD - BELOW); why:SetPoint("RIGHT", -10, 0)
+  why.text = K.Text(why, 13, "dim"); why.text:SetPoint("LEFT", 4, 0); why.text:SetText(L["Why"])
+  why.drop = K.Dropdown(why, 170, function()
+    local out = {}
+    for _, t in ipairs({ L["Best in slot"], L["Biggest upgrade"], L["Long without loot"], L["Tank first"], L["Set piece"] }) do out[#out + 1] = { value = t, label = t } end
+    out[#out + 1] = { value = "", label = L["No reason"] }
+    out[#out + 1] = { value = "own", label = L["My own words"] }
+    return out
+  end, function(v) f.words = v == "own" and f.sel or nil; RL:SetReason(f.sel, v ~= "own" and v or why.own.edit:GetText()); f:Refresh() end)
+  why.drop:SetPoint("LEFT", math.max(40, (why.text:GetStringWidth() or 30) + 14), 0)
+  why.own = K.Input(why, L["Why they get it"], function(t) if f.words == f.sel and f.sel then RL:SetReason(f.sel, t) end end, nil, true)
+  why.own.edit:SetMaxLetters(60)
+  why.own:SetPoint("LEFT", why.drop, "RIGHT", 8, 0); why.own:SetPoint("RIGHT")
+  f.why = why
+
   local function act(fn) return function() say(f, fn(f.sel)) end end
   local B = {}
   f.buttons = B
@@ -499,6 +529,8 @@ local function buildMain()
   B.rolloff = K.Button(f, L["Roll off"], act(function(k) return RL:RollOff(k) end), "gold")
   B.next = K.Button(f, L["Next player"], act(function(k) return RL:Next(k) end))
   B.again = K.Button(f, L["Roll again"], act(function(k) return RL:Roll(k) end))
+  B.free = K.Button(f, L["Open to all"], act(function(k) return RL:OpenToAll(k) end))
+  K.Tip(B.free, L["Open to all"], L["Everyone may roll for this one, by the raid's rules."])
   B.bank = K.Button(f, L["Bank"], act(function(k) return RL:ConfirmWinner(k, RL.run.bank, "bank") end))
   B.de = K.Button(f, L["Disenchant"], act(function(k) return RL:ConfirmWinner(k, RL.run.de, "de") end))
   -- any player: picked here, nothing happens before Confirm
@@ -532,7 +564,7 @@ local function buildMain()
     say(f, RL:Remove(k))
   end, "gold")
   B.keep = K.Button(f, L["Keep it"], function() f.asked = nil; f:Refresh() end)
-  local ORDER = { "out", "keep", "yes", "no", "start", "finish", "cancel", "confirm", "rolloff", "give", "next", "again", "take", "other", "bank", "de", "given", "undo" }
+  local ORDER = { "out", "keep", "yes", "no", "start", "finish", "cancel", "confirm", "rolloff", "give", "next", "free", "again", "take", "other", "bank", "de", "given", "undo" }
 
   function f:Choose(k) self.sel, self.look, self.note, self.assign, self.sure, self.asked = k, k, nil, nil, nil, nil; self:Refresh() end
   function f:Ask(k) self:Choose(k); self.asked = k; self:Refresh() end
@@ -573,7 +605,7 @@ local function buildMain()
       x.a, x.b, x.c = K.Name(self.assign.name), L["Given by the master looter"], name
       x.foot = L["Nothing is given until you confirm."]
     elseif st == "wait" then
-      show.start, show.other, show.bank, show.de, show.take = true, true, true, true, d.where == "boss"
+      show.start, show.other, show.bank, show.de, show.take, show.free = true, true, true, true, d.where == "boss", RL:CanOpen(d)
       x.c = Win.WhereText(d)
     elseif st == "roll" or st == "count" then
       show.finish, show.cancel = st == "roll", true
@@ -583,17 +615,27 @@ local function buildMain()
       if st == "count" then x.c = string.format(L["Ending in %d"], RL:CountLeft(d) or 0)
       elseif left then x.c = string.format(L["%d seconds left"], math.ceil(left)) else x.c = L["Rolling until you press Finish"] end
       x.foot = string.format(L["Rolls that count: %d"], counted) .. (#rows > counted and "    " .. string.format(L["Not counted: %d"], #rows - counted) or "")
-      if item and item.style == "council" then x.foot = L["Click a name to vote for it."] end
+      if item and item.style == "council" then
+        local voted, all = RL:Voted(item)
+        x.foot = Util.Plural(#RL:CouncilRows(item), L["1 player wants it"], L["%d players want it"]) .. "    " .. string.format(L["%d of %d voted"], voted, all)
+          .. (#rows > 0 and "    " .. string.format(L["Not counted: %d"], #rows) or "")
+      end
       if item and item.tiebreak then x.b = L["Roll-off between the tied players"] end
     elseif st == "check" then
       local win, _, tie = RL:Proposed(d)
       show.again, show.bank, show.de, show.other = true, true, true, true
+      show.free = RL:CanOpen(d)
       x.foot = L["Nothing is given until you confirm."]
+      local council = item and item.style == "council"
+      if council then
+        local voted, all = RL:Voted(item)
+        x.foot = string.format(L["%d of %d voted"], voted, all) .. ".  " .. x.foot
+      end
       if tie then
         show.rolloff, show.next, x.gold = true, true, true
         x.a, x.b, x.c = L["A tie"], K.Names(tie, 4), L["Only their new rolls will count."]
       elseif win then
-        show.confirm, show.next, x.gold = true, #rows > 1, true
+        show.confirm, show.next, x.gold = true, #rows > 1 and not council, true
         self.shown, x.crown = win.name, true
         local class, spec = RL:ClassOf(win.name), RL:SpecOf(win.name)
         x.a = K.Name(win.name)
@@ -601,11 +643,18 @@ local function buildMain()
         local how = RL:HowText(d, win.name)
         local resp = item and item.responses[win.name]
         x.c = how or win.why or ""
+        if council then
+          local reason = RL:CouncilReason(d, win.name)
+          x.c = (reason and reason .. ", " or "") .. RL:VoteText(item, win.name)
+          self.whyFor = d
+        end
         if item and item.style == "sr" then x.c = string.format(L["Reserved it, rolled %d"], resp and resp.roll or 0)
-        elseif how and resp and item.style ~= "wm" and not item.opts.open then
+        elseif how and not council and item.style ~= "hard" and resp and item.style ~= "wm" and not item.opts.open then
           x.c = string.format(resp.tier == "os" and L["Off spec, rolled %d"] or L["Main spec, rolled %d"], resp.roll)
         end
         if win.price and win.price > 0 then x.c = x.c .. ", " .. string.format(L["pays %d"], win.price) end
+      elseif council and #RL:CouncilRows(item) > 0 then
+        x.b, x.c = L["Nobody voted yet."], L["Wait for the votes, or click a name."]
       else
         x.b = L["Nobody rolled for it."]
       end
@@ -636,8 +685,9 @@ local function buildMain()
     if self.own.item ~= item then self.own.item = item; self.own.bid.edit:SetText(""); K.Tone(self.own.text, "text") end
     self.own.text:SetText(open and (bidding and (least and string.format(L["Minimum bid: %d"], least) or "") or L["Your roll"]) or bidding and item.myResponse ~= "pass" and L["Your bid is in."] or item.myResponse == "pass" and L["You passed."] or item.style == "council" and L["Your answer is in."]
       or roll and string.format(L["You rolled %d."], roll) or L["Rolling..."])
+    if item.style == "council" then self.own.text:SetText(open and L["Your answer"] or item.myResponse == "pass" and L["You passed."] or L["Your answer is in."]) end
     local two = item.style ~= "sr" and not (item.opts and item.opts.open)
-    self.own.ms:SetLabel(bidding and L["Bid"] or two and L["Main spec"] or L["Roll"])
+    self.own.ms:SetLabel(bidding and L["Bid"] or item.style == "council" and L["I want it"] or two and L["Main spec"] or L["Roll"])
     K.Show(self.own.ms, open); K.Show(self.own.os, open and two); K.Show(self.own.pass, open)
     K.Flow(self.own, { self.own.ms, self.own.os, self.own.pass }, 0, 0, RIGHT)
     self.own.bid:SetShown(open and bidding)
@@ -677,7 +727,7 @@ local function buildMain()
     self.items:ClearAllPoints()
     self.items:SetPoint("TOPLEFT", 5, -K.HEAD - 5); self.items:SetPoint("BOTTOMRIGHT", self, "BOTTOMLEFT", SIDE - 5, low + 18)
 
-    self.shown = nil
+    self.shown, self.whyFor = nil, nil
     self.top:SetShown(d ~= nil); self.empty:SetShown(d == nil); self.foot:SetShown(d ~= nil)
     self.empty:SetText(L["Nothing waits. Loot shows up here by itself."] .. "\n\n" .. L["Press the plus to add an item, or drag one here from your bags."])
     local rows, x = {}, { show = {} }
@@ -720,15 +770,33 @@ local function buildMain()
     self.foot:ClearAllPoints()
     self.foot:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", SIDE + 12, h + 18); self.foot:SetPoint("RIGHT", self, "RIGHT", -12, 0)
     local ownH = self:Own(not self.asked and d or nil)
+    -- the council's part: the reason, the table, and the talk under it
+    local item = d and not self.asked and not self.assign and (d.state == "roll" or d.state == "count" or d.state == "check") and RL:Item(d) or nil
+    local council = item and item.style == "council"
+    self.why:SetShown(council and self.whyFor ~= nil or false)
+    if council and self.whyFor then
+      ownH = 32
+      local reason = RL:CouncilReason(d, self.shown)
+      self.why.own:SetShown(self.words == d.k)
+      if self.words == d.k then self.why.drop:Set("own") else self.why.drop:Set(reason or "", reason or L["No reason"]) end
+    end
+    local many = council and #self.table:Put(item, d.state == "check" and self.shown or nil) or 0
+    local tableH = math.min(many, 6) * HSQ.RaidLootCouncil.ROW
+    local s = HSQ.Session.current
+    local talks = council and s and Util.Count(s.council or {}) > 1 or false
+    self.table:SetShown(many > 0); self.talk:SetShown(talks)
+    local talkH = talks and self.talk:Put() + 6 or 0
     local footH = (x.foot or "") ~= "" and math.max(18, math.ceil(self.foot:GetStringHeight() or 16)) or 0
     self.rolls:SetShown(#rows > 0)
     self.rolls:ClearAllPoints()
-    self.rolls:SetPoint("TOPLEFT", SIDE + 8, -K.HEAD - BELOW - ownH); self.rolls:SetPoint("BOTTOMRIGHT", -8, h + footH + 28)
+    self.rolls:SetPoint("TOPLEFT", SIDE + 8, -K.HEAD - BELOW - ownH - tableH); self.rolls:SetPoint("BOTTOMRIGHT", -8, h + footH + 28 + talkH)
+    self.table:ClearAllPoints(); self.table:SetPoint("TOPLEFT", SIDE + 8, -K.HEAD - BELOW - ownH); self.table:SetPoint("RIGHT", -8, 0); self.table:SetHeight(math.max(1, tableH))
+    self.talk:ClearAllPoints(); self.talk:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", SIDE + 10, h + footH + 28); self.talk:SetPoint("RIGHT", self, "RIGHT", -10, 0)
     -- only as tall as what it shows
-    local right = K.HEAD + BELOW + ownH + math.min(math.max(#rows, d and d.state == "roll" and not self.asked and 3 or 0), 8) * 24 + footH + h + 30
+    local right = K.HEAD + BELOW + ownH + math.min(math.max(#rows, d and d.state == "roll" and not self.asked and not council and 3 or 0), council and 4 or 8) * 24 + tableH + talkH + footH + h + 30
     local left = K.HEAD + 10 + math.min(math.max(#list, 1), 6) * ROW + low + 18
     self:SetHeight(math.max(190, right, left))
-    self.rolls:SetData(rows)
+    self.rolls:SetData(rows); self.table:Draw()
   end
   K.Live(f, EVENTS)
   return f

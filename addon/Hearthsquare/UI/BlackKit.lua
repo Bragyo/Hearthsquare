@@ -559,18 +559,20 @@ function K.Dropdown(parent, width, options, onPick)
   return b
 end
 
-function K.Input(parent, hint, onChange, onEnter)
+-- plain: a line to write in, without the magnifying glass.
+function K.Input(parent, hint, onChange, onEnter, plain)
+  local left = plain and 10 or 30
   local box = CreateFrame("Frame", nil, parent)
   box:SetHeight(26)
   K.Nine(box, "round", "row", "BACKGROUND", 1); K.Nine(box, "ring", "edge", "BORDER", 1)
   local e = CreateFrame("EditBox", nil, box)
-  e:SetPoint("TOPLEFT", 30, 0); e:SetPoint("BOTTOMRIGHT", -8, 0)
+  e:SetPoint("TOPLEFT", left, 0); e:SetPoint("BOTTOMRIGHT", -8, 0)
   e:SetAutoFocus(false)
   e:SetFont(fontFile(), 13, "")
   e:SetTextColor(c4("text")) -- fixed color: the black palette
   e:SetMaxLetters(400)
-  local s = K.Symbol(box, "search", 14, "dim"); s:SetPoint("LEFT", 9, 0)
-  local h = K.Text(box, 13, "off"); h:SetPoint("LEFT", 30, 0); h:SetPoint("RIGHT", -8, 0); h:SetText(hint)
+  local s = K.Symbol(box, "search", 14, "dim"); s:SetPoint("LEFT", 9, 0); s:SetShown(not plain)
+  local h = K.Text(box, 13, "off"); h:SetPoint("LEFT", left, 0); h:SetPoint("RIGHT", -8, 0); h:SetText(hint)
   e:SetScript("OnTextChanged", function(self) local t = self:GetText() or ""; h:SetShown(t == ""); onChange(t) end)
   e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   e:SetScript("OnEnterPressed", function(self) self:ClearFocus(); if onEnter then onEnter(self:GetText() or "") end end)
